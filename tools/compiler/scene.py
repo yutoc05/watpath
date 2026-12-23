@@ -33,7 +33,7 @@ PLAIN_LOOK = {"style": 0, "wall": [255, 255, 255], "trim": [255, 255, 255], "gla
 SURROUNDINGS_LEVELS = 2
 
 
-def validate(looks: dict, exteriors: dict, parts: list[dict], codes: set[str], interiors: list[dict]) -> list[Issue]:
+def validate(looks: dict, exteriors: dict, parts: list[dict], codes: set[str]) -> list[Issue]:
     issues = [Issue("error", f"exteriors.json: {problem}") for problem in scene_buildings.validate(exteriors, looks, parts, codes)]
     for name, look in looks["looks"].items():
         if look["style"] not in STYLES:
@@ -46,9 +46,6 @@ def validate(looks: dict, exteriors: dict, parts: list[dict], codes: set[str], i
             issues.append(Issue("error", f"looks.json: unknown building {code}"))
         if dress.get("interior", "default") not in looks["interiors"]:
             issues.append(Issue("error", f"looks.json: {code} has unknown interior {dress['interior']!r}"))
-    for feature in interiors:
-        if feature["properties"].get("code") not in codes:
-            issues.append(Issue("error", f"interiors.geojson: unknown building {feature['properties'].get('code')!r}"))
     return issues
 
 
@@ -110,23 +107,19 @@ def storeys_of(b: dict, outline, plans: Plans, heights: dict, sources: dict, fra
             within = unary_union([outline, storey.outline])
             storey.halls = [hall.intersection(within) for hall in halls]
     if not traced:
+        # Rooms fill a building in. Its halls are left out: a room's edge says nothing about the hall beside it.
         only = made[b["shown"]]
-        own = lambda found: [f for f in found if f["properties"].get("code") == code and f["geometry"]["type"] == "Polygon"]
-        interiors = own(sources["interiors"])
-        for feature in interiors or own(sources["rooms"]):
-            p = feature["properties"]
+        for feature in sources["rooms"]:
+            if feature["properties"].get("code") != code or feature["geometry"]["type"] != "Polygon":
+                continue
+            kind = feature["properties"]["kind"]
             shape = frame.polygon(feature["geometry"]["coordinates"]).intersection(outline)
-            if p["kind"] in scene_inside.OPEN_KINDS:
-                only.halls.append(shape)
-            elif p["kind"] == "stairs" and shape.area > 1.5:
-                only.flights.append((shape, p.get("up") and [frame.point(c) for c in p["up"]]))
-            elif p["kind"] == "elevator" and shape.area > 1:
+            if kind == "stairs" and shape.area > 1.5:
+                only.flights.append(shape)
+            elif kind == "elevator" and shape.area > 1:
                 only.lifts.append(shape)
-            elif p["kind"] in scene_inside.CLOSED_KINDS:
+            elif kind in scene_inside.CLOSED_KINDS:
                 only.rooms.append(shape)
-        if not interiors:
-            # Rooms fill a building in, but a room's edge says nothing about the hall beside it.
-            only.lanes, only.halls = only.lanes, []
     return made
 
 
@@ -235,8 +228,6 @@ def build_scene(
         floors = []
         for order, (name, storey) in enumerate(storeys.items()):
             sourcing[code] = scene_inside.add_storey(inside, storey, looks, look_index)
-            if name == b["shown"]:
-                scene_inside.add_furniture(inside, of(sources["interiors"], code), storey.z, looks, frame)
             scene_inside.add_cover(inside, storey, unary_union([next_door, tunnels]))
             for stair in (*storey.up, *storey.down):
                 if stair.apart:

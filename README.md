@@ -104,8 +104,7 @@ You'll need Xcode 27 (iOS 26 SDK or newer), [XcodeGen](https://github.com/yonask
 ```sh
 make project       # generate WatPath.xcodeproj from project.yml
 make data          # compile data/ into build/CampusBundle
-make data-public   # the same, from only what's in git
-make plans         # trace halls from floor plans, if you have them in data/private
+make plans         # trace the halls again, if you have the floor plans in data/private
 make sim           # build and run in the Simulator
 make test          # Python and Swift unit tests
 make uitest        # UI flow tests in the Simulator
@@ -174,4 +173,4 @@ make readme-media  # record the feature clips and draw this README's images
 
 ## Map data
 
-Building shapes, entrances, footpaths, grounds and most indoor rooms come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. UW floor plans, and the halls traced from them, are never committed (`data/private/` is gitignored).
+Building shapes, entrances, footpaths, grounds and most indoor rooms come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans, with Plant Operations' permission. The plans themselves aren't included.

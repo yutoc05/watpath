@@ -5,44 +5,44 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 
 | Priority | Code | Name | Group | Tier | Floors | Doors (verified) | Connections (verified) | Inside | Photos |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | DC | William G. Davis Computer Research Centre | core | 0 | Basement, 1–3, Penthouse | 31 (0) | 4 (4) | OSM rooms | 0 |
-| 1 | MC | Mathematics & Computer | core | 0 | Basement, 1–6, Penthouse | 8 (0) | 3 (3) | lines, assumed width | 0 |
-| 1 | QNC | Mike & Ophelia Lazaridis Quantum-Nano Centre | core | 0 | Concourse, Mezzanine, 1–6 | 4 (0) | 2 (2) | lines, assumed width | 0 |
-| 1 | SLC | Student Life Centre | core | 0 | Basement, 1–3 | 11 (0) | 3 (2) | lines, assumed width | 0 |
-| 2 | CPH | Carl A. Pollock Hall | core | 0 | Basement, 1–4 | 3 (0) | 2 (2) | lines, assumed width | 0 |
-| 2 | DWE | Douglas Wright Engineering | core | 0 | Basement, 1–3 | 5 (0) | 3 (3) | lines, assumed width | 0 |
-| 2 | E2 | Engineering 2 | core | 0 | Basement, 1–4 | 5 (0) | 5 (5) | lines, assumed width | 0 |
-| 2 | E3 | Engineering 3 | core | 0 | 1–2, 2nd floor mezzanine, 3–4 | 5 (0) | 3 (3) | lines, assumed width | 0 |
+| 1 | DC | William G. Davis Computer Research Centre | core | 0 | Basement, 1–3, Penthouse | 31 (0) | 4 (4) | traced from a plan | 0 |
+| 1 | MC | Mathematics & Computer | core | 0 | Basement, 1–6, Penthouse | 8 (0) | 3 (3) | traced from a plan | 0 |
+| 1 | QNC | Mike & Ophelia Lazaridis Quantum-Nano Centre | core | 0 | Concourse, Mezzanine, 1–6 | 4 (0) | 2 (2) | traced from a plan | 0 |
+| 1 | SLC | Student Life Centre | core | 0 | Basement, 1–3 | 11 (0) | 3 (2) | traced from a plan | 0 |
+| 2 | CPH | Carl A. Pollock Hall | core | 0 | Basement, 1–4 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 2 | DWE | Douglas Wright Engineering | core | 0 | Basement, 1–3 | 5 (0) | 3 (3) | traced from a plan | 0 |
+| 2 | E2 | Engineering 2 | core | 0 | Basement, 1–4 | 5 (0) | 5 (5) | traced from a plan | 0 |
+| 2 | E3 | Engineering 3 | core | 0 | 1–2, 2nd floor mezzanine, 3–4 | 5 (0) | 3 (3) | traced from a plan | 0 |
 | 2 | E5 | Engineering 5 | core | 0 | 1–6 | 1 (0) | 2 (2) | traced from a plan | 0 |
-| 2 | E6 | Engineering 6 | core | 0 | 1–6 | 4 (0) | 1 (1) | lines, assumed width | 0 |
+| 2 | E6 | Engineering 6 | core | 0 | 1–6 | 4 (0) | 1 (1) | traced from a plan | 0 |
 | 2 | PSE | Pearl Sullivan Engineering | core | 0 | 1–8 | 5 (0) | 2 (2) | traced from a plan | 0 |
-| 2 | RCH | J.R. Coutts Engineering Lecture Hall | core | 0 | 1–3 | 6 (0) | 2 (2) | lines, assumed width | 0 |
-| 3 | DP | Dana Porter Library | core | 0 | Basement, 1–10, Penthouse | 3 (0) | 0 (0) | closed | 0 |
-| 3 | PAC | Physical Activities Complex | core | 0 | Basement, 1–3 | 6 (0) | 2 (1) | closed | 0 |
-| 4 | AL | Arts Lecture Hall | core | 0 | Basement, 1–2 | 3 (0) | 2 (2) | lines, assumed width | 0 |
-| 4 | EV1 | Environment 1 | core | 0 | 1–5 | 6 (0) | 3 (3) | lines, assumed width | 0 |
-| 4 | EV2 | Environment 2 | core | 0 | 1–3 | 3 (0) | 2 (2) | lines, assumed width | 0 |
-| 4 | EV3 | Environment 3 | core | 0 | 1–4 | 2 (0) | 1 (1) | lines, assumed width | 0 |
-| 4 | HH | J.G. Hagey Hall of the Humanities | core | 0 | Basement, 1–4 | 4 (0) | 1 (1) | lines, assumed width | 0 |
-| 4 | ML | Modern Languages | core | 0 | Basement, 1–3 | 5 (0) | 1 (1) | lines, assumed width | 0 |
-| 4 | PAS | Psychology, Anthropology & Sociology | core | 0 | 1–5 | 7 (0) | 0 (0) | closed | 0 |
-| 4 | SCH | South Campus Hall | core | 0 | Basement, 1–2, Penthouse | 3 (0) | 1 (1) | lines, assumed width | 0 |
-| 4 | TC | Tatham Centre | core | 0 | Basement, 1–3 | 2 (0) | 2 (2) | lines, assumed width | 0 |
-| 5 | B1 | Biology 1 | core | 0 | Basement, 1–3 | 3 (0) | 2 (2) | lines, assumed width | 0 |
-| 5 | B2 | Biology 2 | core | 0 | Basement, 1–3 | 2 (0) | 3 (3) | lines, assumed width | 0 |
-| 5 | C2 | Chemistry 2 | core | 0 | Basement, 1–4 | 4 (0) | 3 (3) | lines, assumed width | 0 |
-| 5 | EIT | Centre for Environmental and Information Technology | core | 0 | Lower level, 1–7 | 3 (0) | 4 (4) | lines, assumed width | 0 |
-| 5 | ESC | Earth Sciences & Chemistry | core | 0 | Basement, 1–4 | 2 (0) | 4 (4) | lines, assumed width | 0 |
-| 5 | PHY | Physics | core | 0 | Basement, 1–4 | 4 (0) | 2 (2) | lines, assumed width | 0 |
-| 5 | STC | Science Teaching Complex | core | 0 | Basement, Midlevel basement, 1–5 | 3 (0) | 2 (2) | lines, assumed width | 0 |
-| 6 | BMH | B.C. Matthews Hall | core | 0 | Basement, 1–4 | 3 (0) | 2 (2) | lines, assumed width | 0 |
-| 6 | CIF | Columbia Icefield | core | 0 | 1 | 7 (0) | 0 (0) | closed | 0 |
-| 6 | ERC | Energy Research Centre | core | 0 | 1–3 | 2 (0) | 0 (0) | closed | 0 |
-| 6 | EXP | Health Expansion | core | 0 | Basement, 1–4 | 5 (0) | 2 (2) | lines, assumed width | 0 |
-| 6 | LHI | Lyle S. Hallman Institute for Health Promotion | core | 0 | Basement, 1–4 | 0 (0) | 2 (2) | closed | 0 |
-| 6 | M3 | Mathematics 3 | core | 0 | Basement, 1–4 | 2 (0) | 0 (0) | closed | 0 |
-| 6 | NH | Ira G. Needles Hall | core | 0 | Basement, 1–4 | 3 (0) | 1 (1) | lines, assumed width | 0 |
-| 6 | OPT | School of Optometry & Vision Science | core | 0 | 1–4 | 3 (0) | 0 (0) | closed | 0 |
+| 2 | RCH | J.R. Coutts Engineering Lecture Hall | core | 0 | 1–3 | 6 (0) | 2 (2) | traced from a plan | 0 |
+| 3 | DP | Dana Porter Library | core | 0 | Basement, 1–10, Penthouse | 3 (0) | 0 (0) | traced from a plan | 0 |
+| 3 | PAC | Physical Activities Complex | core | 0 | Basement, 1–3 | 6 (0) | 2 (1) | traced from a plan | 0 |
+| 4 | AL | Arts Lecture Hall | core | 0 | Basement, 1–2 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 4 | EV1 | Environment 1 | core | 0 | 1–5 | 6 (0) | 3 (3) | traced from a plan | 0 |
+| 4 | EV2 | Environment 2 | core | 0 | 1–3 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 4 | EV3 | Environment 3 | core | 0 | 1–4 | 2 (0) | 1 (1) | traced from a plan | 0 |
+| 4 | HH | J.G. Hagey Hall of the Humanities | core | 0 | Basement, 1–4 | 4 (0) | 1 (1) | traced from a plan | 0 |
+| 4 | ML | Modern Languages | core | 0 | Basement, 1–3 | 5 (0) | 1 (1) | traced from a plan | 0 |
+| 4 | PAS | Psychology, Anthropology & Sociology | core | 0 | 1–5 | 7 (0) | 0 (0) | traced from a plan | 0 |
+| 4 | SCH | South Campus Hall | core | 0 | Basement, 1–2, Penthouse | 3 (0) | 1 (1) | traced from a plan | 0 |
+| 4 | TC | Tatham Centre | core | 0 | Basement, 1–3 | 2 (0) | 2 (2) | traced from a plan | 0 |
+| 5 | B1 | Biology 1 | core | 0 | Basement, 1–3 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 5 | B2 | Biology 2 | core | 0 | Basement, 1–3 | 2 (0) | 3 (3) | traced from a plan | 0 |
+| 5 | C2 | Chemistry 2 | core | 0 | Basement, 1–4 | 4 (0) | 3 (3) | traced from a plan | 0 |
+| 5 | EIT | Centre for Environmental and Information Technology | core | 0 | Lower level, 1–7 | 3 (0) | 4 (4) | traced from a plan | 0 |
+| 5 | ESC | Earth Sciences & Chemistry | core | 0 | Basement, 1–4 | 2 (0) | 4 (4) | traced from a plan | 0 |
+| 5 | PHY | Physics | core | 0 | Basement, 1–4 | 4 (0) | 2 (2) | traced from a plan | 0 |
+| 5 | STC | Science Teaching Complex | core | 0 | Basement, Midlevel basement, 1–5 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 6 | BMH | B.C. Matthews Hall | core | 0 | Basement, 1–4 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 6 | CIF | Columbia Icefield | core | 0 | 1 | 7 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | ERC | Energy Research Centre | core | 0 | 1–3 | 2 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | EXP | Health Expansion | core | 0 | Basement, 1–4 | 5 (0) | 2 (2) | traced from a plan | 0 |
+| 6 | LHI | Lyle S. Hallman Institute for Health Promotion | core | 0 | Basement, 1–4 | 0 (0) | 2 (2) | traced from a plan | 0 |
+| 6 | M3 | Mathematics 3 | core | 0 | Basement, 1–4 | 2 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | NH | Ira G. Needles Hall | core | 0 | Basement, 1–4 | 3 (0) | 1 (1) | traced from a plan | 0 |
+| 6 | OPT | School of Optometry & Vision Science | core | 0 | 1–4 | 3 (0) | 0 (0) | traced from a plan | 0 |
 
 ## Bridges and tunnels with no line
 
@@ -55,7 +55,7 @@ Known, but not drawn on the Path Map, because their route isn't mapped.
 Buildings with no lines: routes end at their doors. Doors that are missing a join are
 still on the map, but routes can't go through them on that side.
 
-- Buildings with no lines: CIF, DP, ERC, LHI, M3, OPT, PAC, PAS
-- Doors with no way to a corridor: DC-n1932758473, DC-n1932758483, DC-n1932758543, DC-n1932758580, DC-n2882855806, DC-n2882855808, DC-n2883965005, DC-n7074160863, HH-n1983517462, HH-n3725314869, PSE-n11987866686
+- Buildings with no lines: none
+- Doors with no way to a corridor: DP-n7805254135, PSE-n11987866686
 - Doors with no way to a footpath: B1-n1993243529, BMH-n2738049703, DC-n1924311188, DC-n1926390111, DC-n7074160817, DC-n7074160863, EV1-n3726203962, EXP-n3859440766, EXP-n591407990
 - Doors cut off from everything: none

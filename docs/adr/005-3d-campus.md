@@ -40,23 +40,20 @@ wrong way.
 | Lawns, paths, water, trees | OpenStreetMap |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
-| Halls and stairs, on 148 floors in all 38 buildings, on a computer that has UW's floor plans | `data/private/plans.geojson`, traced by `tools/floor_plans`. Never in git |
-| Without those plans: E5 and PSE | `data/campus/interiors.geojson`, traced from the architects' published Level 3 plan, to about 2 m |
-| Without those plans: DC | OpenStreetMap's indoor rooms |
-| Without those plans: everywhere else | `lines.geojson`. Where they run is mapped, but their 3.2 m width is assumed |
+| Halls, doors and stairs, on 148 floors in all 38 buildings | `data/campus/plans.geojson`, traced from UW's floor plans by `tools/floor_plans` |
+| A building with no plan, if one is added | OpenStreetMap's indoor rooms, and the corridors in `lines.geojson`, at an assumed width of 3.2 m |
 
-`docs/coverage.md` lists the source for each building, without the plans. An entrance hall is
-cut from a door to the nearest corridor only if they're within 15 m. Past that the route's line
-is a stand-in, and the building stays closed.
+`docs/coverage.md` lists the source for each building. An entrance hall is cut from a door to the
+nearest corridor only if they're within 15 m. Past that the route's line is a stand-in, and the
+building stays closed.
 
 ## Halls from the university's floor plans
 
 UW's floor plans are behind a sign-in. Plant Operations lets this project use them as long as the
-documents themselves aren't made public. So the tool is in git, and the plans are in `data/private`,
-which isn't. The choices made from them and the traced shapes are kept there too for now.
+documents themselves aren't made public. So the tool and what it traces are in git, and the plans
+stay in `data/private`, which git ignores. The choices made from them (`halls.json`) stay there too,
+as they're no use without the plans.
 
-- `make data` uses the traced halls when they're there, and says so. `make data-public` builds from
-  what's in git, as CI does, and only it writes `docs/coverage.md`. The demo and the README's clips are recorded from it too.
 - **`make plans` traces them.** It reads a plan's line work, fits one floor to the building's
   mapped outline and lays the others over it by their walls (`stack.py`). Sheets of one building can
   differ by a few percent, so each floor is then lined up with the next, a piece at a time
@@ -85,14 +82,14 @@ which isn't. The choices made from them and the traced shapes are kept there too
   open floor are joined, or a route would go all the way around. Nobody squeezes through a gap under
   half a meter, such as between a stair and the wall beside it.
 - **The plans also say what the map can't:** which floor a door opens on where the ground slopes,
-  which is in `plans.geojson` with the halls, and which buildings touch rather than have a bridge
+  which is in `plans.geojson` too, and which buildings touch rather than have a bridge
   between them, which is in `connections.json`.
 - **Good to a meter or two**, and 2.3 m at worst. That's how closely the plans' outer walls follow
   the mapped outlines, on average, building by building.
 - **The plans change the routes as well as the picture.** Corridors go from 3.1 km on 38 floors to
   35.2 km on 148, joined by 421 stairs, and every building has some. PAC joins SLC indoors, and LHI
   joins BMH and EXP.
-- **Without them, a building shows one floor**, with a known set of corridors and no stairs to
+- **Without a plan, a building shows one floor**, with a known set of corridors and no stairs to
   other floors.
 
 ## Details that matter

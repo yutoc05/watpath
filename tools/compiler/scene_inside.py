@@ -2,15 +2,14 @@
 
 What you can walk through is carved out of a solid block: halls, atriums, stairs and
 bridges have floors and walls, and everything else (classrooms, offices, labs) stays
-closed. Four sources, best first:
+closed. Three sources, best first:
 
-1. data/private/plans.geojson: every floor's halls, doors and stairs from the university's floor
-   plans, only on a computer that has them (plans.py).
-2. data/campus/interiors.geojson: halls, stairs and elevators traced from published plans.
-3. data/osm/rooms.geojson: the rooms OSM has, which is most of DC's first floor.
-4. data/campus/lines.geojson: only where the corridors run, so their width is a guess.
+1. data/campus/plans.geojson: every floor's halls, doors and stairs, from the university's floor
+   plans (plans.py).
+2. data/osm/rooms.geojson: the rooms OSM has.
+3. data/campus/lines.geojson: only where the corridors run, so their width is a guess.
 
-The last three only know one floor of a building, the one it's shown on.
+The last two are for a building with no plan, and only know the floor it's shown on.
 """
 
 from __future__ import annotations
@@ -67,7 +66,6 @@ LEDGE = 3.0             # square meters of floor by an opening that nobody walks
 STAIR_STEPS = 9
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
-OPEN_KINDS = {"hall", "corridor", "area", "atrium", "lobby"}
 CLOSED_KINDS = {"room", "toilet", "lecture", "conference", "equipment", "common"}
 # Clutter in a traced hall, in meters: stubs of walls and slots in them no larger than this.
 STUB_WIDTH, STUB_LENGTH = 0.75, 2.6
@@ -190,7 +188,7 @@ class Storey:
     up: list[Stair] = field(default_factory=list)
     down: list[Stair] = field(default_factory=list)
     rooms: list[Polygon] = field(default_factory=list)
-    flights: list[tuple[Polygon, list | None]] = field(default_factory=list)  # stairs to nobody knows which floor
+    flights: list[Polygon] = field(default_factory=list)  # stairs to nobody knows which floor
     lifts: list[Polygon] = field(default_factory=list)
 
     @property
@@ -310,14 +308,11 @@ def reaching(path: LineString, built) -> LineString:
     return LineString(points)
 
 
-def add_flight(mesh: Mesh, shape: Polygon, z: float, color, along=None) -> None:
-    """A flight rising along the shape's long side, or along `along` if the plan says, as far as
-    the cut: where it goes isn't known."""
+def add_flight(mesh: Mesh, shape: Polygon, z: float, color) -> None:
+    """A flight rising along the shape's long side as far as the cut: where it goes isn't known."""
     frame = shape.minimum_rotated_rectangle.exterior.coords
     edges = sorted(((math.dist(a, b), a, b) for a, b in zip(frame, frame[1:])), key=lambda e: -e[0])
     _, a, b = edges[0]
-    if along is not None:
-        a, b = along
     direction = np.array([b[0] - a[0], b[1] - a[1]])
     direction /= np.linalg.norm(direction)
     side = np.array([-direction[1], direction[0]])
@@ -382,7 +377,7 @@ def carve(storey: Storey) -> Polygon:
     lanes = [line.intersection(outline) for line in storey.lanes]
     if storey.halls:
         # The plan says how wide its halls are. Only what joins them still has to be carved.
-        known = unary_union([*storey.halls, *stairs, *(s for s, _ in storey.flights)]).buffer(0.2)
+        known = unary_union([*storey.halls, *stairs]).buffer(0.2)
         lanes = [piece for lane in lanes for piece in getattr(lane.difference(known), "geoms", [lane.difference(known)]) if piece.length > 0.1]
     width = LINK_WIDTH if storey.halls else CORRIDOR_WIDTH
     lanes = [lane.buffer(width / 2, cap_style="square", join_style="mitre") for lane in lanes]
@@ -630,7 +625,7 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
         walk = unary_union([walk, doorways])
         walk = unary_union([walk, *(p.buffer(0.02, join_style="mitre") for p in polygons(outline.difference(walk)) if p.area < CRUMB and p.distance(doorways) < 0.5)]).intersection(outline)
     walk = unary_union([walk, *storey.mouths])
-    shafts = unary_union([*(s for s, _ in storey.flights), *storey.lifts]) if storey.flights or storey.lifts else Polygon()
+    shafts = unary_union([*storey.flights, *storey.lifts]) if storey.flights or storey.lifts else Polygon()
     hole = storey.hole = opening_below(storey, walk)
     wells = unary_union([hole, *(s.shape for s in storey.down)])
 
@@ -686,9 +681,9 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
             bar = free.buffer(0.06, cap_style="flat")
             mesh.walls(bar, z, z + RAIL, mix(stair_color, WHITE, 0.55), **plain)
             mesh.flat(bar, z + RAIL, mix(stair_color, WHITE, 0.8), **plain)
-    for shape, along in storey.flights:
+    for shape in storey.flights:
         for piece in polygons(shape):
-            add_flight(mesh, piece, z, stair_color, along)
+            add_flight(mesh, piece, z, stair_color)
     for shape in storey.lifts:
         mesh.flat(shape, z + 0.02, mix(rgb(looks["elevator"]), BLACK, 0.35), **plain)
         car = shape.buffer(-0.3, join_style="mitre")
@@ -763,28 +758,3 @@ def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, lo
             count = int(piece.length // COLUMN_SPACING)
             for i in range(1, count + 1):
                 mesh.walls(piece.interpolate(i * piece.length / (count + 1)).buffer(0.55, quad_segs=3), 0, z - DECK, mix(trim, WHITE, 0.2), shade=(150, 255))
-
-
-def add_furniture(mesh: Mesh, features: list[dict], z: float, looks: dict, frame: MapFrame) -> None:
-    """Tables, benches and plants, only where someone has placed them in interiors.geojson."""
-    for feature in features:
-        p = feature["properties"]
-        if feature["geometry"]["type"] != "Point":
-            continue
-        x, y = frame.point(feature["geometry"]["coordinates"])
-        angle = math.radians(p.get("angle", 0))
-        if p["kind"] == "table":
-            top = Point(x, y).buffer(0.75, quad_segs=3)
-            mesh.walls(top, z + 0.62, z + 0.74, rgb(looks["furniture"]["table"]))
-            mesh.flat(top, z + 0.74, mix(rgb(looks["furniture"]["table"]), WHITE, 0.3))
-            for i in range(4):
-                a = angle + i * math.pi / 2
-                mesh.box((x + 1.15 * math.cos(a), y + 1.15 * math.sin(a)), (0.45, 0.45), a, z, z + 0.45, rgb(looks["furniture"]["chair"]))
-        elif p["kind"] == "bench":
-            mesh.box((x, y), (2.2, 0.7), angle, z, z + 0.45, rgb(looks["furniture"]["bench"]), mix(rgb(looks["furniture"]["bench"]), WHITE, 0.25))
-        elif p["kind"] == "plant":
-            mesh.walls(Point(x, y).buffer(0.4, quad_segs=2), z, z + 0.5, rgb(looks["furniture"]["pot"]))
-            for r, up in ((0.75, 0.5), (0.6, 0.95), (0.35, 1.35)):
-                leaf = Point(x, y).buffer(r, quad_segs=2)
-                mesh.walls(leaf, z + up, z + up + 0.4, rgb(looks["furniture"]["leaf"]), shade=(190, 255))
-                mesh.flat(leaf, z + up + 0.4, mix(rgb(looks["furniture"]["leaf"]), WHITE, 0.2))

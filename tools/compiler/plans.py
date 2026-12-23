@@ -1,9 +1,7 @@
 """Halls, stairs and walking lines traced from the university's own floor plans.
 
-Nobody has said the plans may be published, or what's traced from them: the file lives in
-data/private, which git ignores, and only on a computer that has the plans. Everything here
-is optional. Without the file, or with `compile.py --public`, the campus compiles from what's
-in git (tools/floor_plans writes the file; docs/adr/005-3d-campus.md says why).
+tools/floor_plans writes the file, on a computer that has the plans. A building it doesn't cover
+is drawn from what else is known of it, on one floor (scene_inside.py).
 """
 
 from __future__ import annotations
@@ -13,7 +11,7 @@ from dataclasses import dataclass, field
 from floors import ordinal
 from issues import Issue
 
-PATH = "data/private/plans.geojson"
+PATH = "data/campus/plans.geojson"
 # What a floor can have, and how each is drawn.
 KINDS = {"storey": "Polygon", "hall": "Polygon", "standing": "Polygon", "void": "Polygon", "door": "LineString", "open": "LineString", "corridor": "LineString"}
 

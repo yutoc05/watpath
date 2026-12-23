@@ -6,7 +6,6 @@
   "partition": "#8FC7D6",
   "ground": {"base": "#B9D98F", "grass": "#A6D07A", "garden": "#93C46C", "wood": "#86B867", "water": "#79C6EA", "waterEdge": "#E9DFC2", "pitch": "#5FB87A", "pitchEdge": "#EAF7EC", "track": "#D98A66", "parking": "#A7ABB8", "plaza": "#EBDDC6", "path": "#F6EDDB", "pathEdge": "#DCCFAF", "steps": "#D8C6A4", "service": "#B4B7C3", "serviceEdge": "#E8E4DA", "road": "#8D92A3", "roadEdge": "#F2EEE4", "rail": "#8A7F78"},
   "surroundings": {"wall": "#DDD5C6", "roof": "#E4DDD0"},
-  "furniture": {"table": "#E8B45A", "chair": "#5B6478", "bench": "#C98B52", "pot": "#EDE7DB", "leaf": "#5FAE63"},
   "connections": {
     "bridge": {"wall": "#8CC3E8", "trim": "#5E6B7C", "floor": "#5FA8F0", "pattern": "stripes", "floor2": "#7CBBF7"},
     "tunnel": {"wall": "#C4574B", "trim": "#8C3B33", "floor": "#EE6A5A", "pattern": "stripes", "floor2": "#F58474"}

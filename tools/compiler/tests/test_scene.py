@@ -41,14 +41,14 @@ def polygon(ring, **properties):
     return {"type": "Feature", "properties": properties, "geometry": {"type": "Polygon", "coordinates": [lonlat(ring)]}}
 
 
-def built(surroundings=(), corridors=(), entries=(), plans=None, interiors=()):
+def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=()):
     """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
     levels = [("AA", "2"), ("BB", "2")]
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "interiors": list(interiors), "rooms": [], "parts": [], "landscape": [], "surroundings": list(surroundings)}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "rooms": list(rooms), "parts": [], "landscape": [], "surroundings": list(surroundings)}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     return scene.build_scene({"origin": ORIGIN}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
@@ -80,18 +80,18 @@ def test_a_bridge_mapped_again_as_a_building_is_drawn_once():
 
 def test_looks_are_checked():
     looks = {**LOOKS, "looks": {"brick": {**LOOK, "style": "wavy"}}, "buildings": {"AA": {"interior": "marble"}, "ZZ": {}}}
-    issues = scene.validate(looks, {"AA": EXTERIOR, "BB": EXTERIOR}, [], {"AA", "BB"}, [polygon(square(0, 0, 5), code="QQ")])
-    assert {i.severity for i in issues} == {"error"} and len(issues) == 4
-    assert all(any(word in i.message for i in issues) for word in ("wavy", "marble", "ZZ", "QQ"))
+    issues = scene.validate(looks, {"AA": EXTERIOR, "BB": EXTERIOR}, [], {"AA", "BB"})
+    assert {i.severity for i in issues} == {"error"} and len(issues) == 3
+    assert all(any(word in i.message for i in issues) for word in ("wavy", "marble", "ZZ"))
 
 
 HALLS = [box(1, 8, 15, 12), box(25, 8, 39, 12)]
 def test_the_universitys_plans_come_before_any_other():
     plans = Plans({("AA", "1"): Floor(hall=[[lonlat(h.exterior.coords)] for h in HALLS])})
-    other = polygon([(5, 20), (35, 20), (35, 35), (5, 35), (5, 20)], code="AA", kind="hall")
+    other = polygon([(5, 20), (35, 20), (35, 35), (5, 35), (5, 20)], code="AA", kind="stairs")
     meshes = lambda **more: read(built(**more)[0])[1]
-    assert meshes(plans=plans) == meshes(plans=plans, interiors=[other])
-    assert meshes() != meshes(interiors=[other])
+    assert meshes(plans=plans) == meshes(plans=plans, rooms=[other])
+    assert meshes() != meshes(rooms=[other])
 
 
 def test_every_traced_floor_has_its_own_part_of_the_mesh():

@@ -9,7 +9,6 @@ found on (graph.py). scene.bin: the 3D campus (scene.py).
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import shutil
@@ -260,14 +259,11 @@ def survey_checklist(buildings: list[dict], doors: list[dict], connections: list
     return "\n".join(rows) + "\n"
 
 
-def source_hash(uses_plans: bool) -> str:
-    return subprocess.check_output([str(REPO / "tools/source_hash.sh"), *(["--plans"] if uses_plans else [])], text=True).strip()
+def source_hash() -> str:
+    return subprocess.check_output([str(REPO / "tools/source_hash.sh")], text=True).strip()
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--public", action="store_true", help="compile only what's in git, even if this computer has the floor plans")
-    public = parser.parse_args().public
     campus = load_json(REPO / "data/campus/campus.json")
     inventory = load_json(REPO / "data/campus/inventory.json")["buildings"]
     features = load_json(REPO / "data/osm/buildings.geojson")["features"]
@@ -278,19 +274,17 @@ def main() -> int:
     popular = load_json(REPO / "data/campus/popular.json")["places"]
     lines = load_json(REPO / "data/campus/lines.geojson")["features"]
     footpaths = load_json(REPO / "data/osm/footpaths.geojson")["features"]
-    plans_path = REPO / plans_module.PATH
-    plans = {} if public or not plans_path.exists() else load_json(plans_path)
+    plans = load_json(REPO / plans_module.PATH)
 
     scene_sources = {
         "looks": load_json(REPO / "data/campus/looks.json"),
         "exteriors": load_json(REPO / "data/campus/exteriors.json")["buildings"],
-        "interiors": load_json(REPO / "data/campus/interiors.geojson")["features"],
         **{name: load_json(REPO / f"data/osm/{name}.geojson")["features"] for name in ("parts", "surroundings", "landscape", "rooms")},
     }
 
     issues = validate(inventory, features)
     codes = {entry["code"] for entry in inventory}
-    issues += validate_looks(scene_sources["looks"], scene_sources["exteriors"], scene_sources["parts"], codes, scene_sources["interiors"])
+    issues += validate_looks(scene_sources["looks"], scene_sources["exteriors"], scene_sources["parts"], codes)
     buildings = build_buildings(inventory, features)
     doors = apply_overrides(base_doors(entrances), door_overrides, codes, issues)
     assign_names(doors, {b["code"]: outline_center(b["parts"][0]["outline"]) for b in buildings})
@@ -362,8 +356,7 @@ def main() -> int:
         shutil.copyfile(source, destination)
     manifest = {
         "schemaVersion": SCHEMA_VERSION,
-        "sourceHash": source_hash(bool(plans)),
-        "usesPlans": bool(plans),
+        "sourceHash": source_hash(),
         "buildingCount": len(buildings),
         "doorCount": len(doors),
         "connectionCount": len(connections),
@@ -371,16 +364,12 @@ def main() -> int:
         "graphEdgeCount": len(walking_graph["edges"]),
     }
     (OUTPUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    # The report is in git, so it only ever describes what's in git.
-    if not plans:
-        COVERAGE_PATH.write_text(coverage_report(buildings, doors, connections, routing, scene_stats["sources"]), encoding="utf-8")
+    COVERAGE_PATH.write_text(coverage_report(buildings, doors, connections, routing, scene_stats["sources"]), encoding="utf-8")
     SURVEY_PATH.write_text(survey_checklist(buildings, doors, connections), encoding="utf-8")
     print(
         f"Compiled {len(buildings)} buildings, {len(doors)} doors, {len(connections)} connections, "
         f"{len(walking_graph['edges'])} graph edges, {len(photo_copies)} photos into {OUTPUT_DIR.relative_to(REPO)}"
     )
-    if plans:
-        print(f"Halls on {len(traced.floors)} floors of {len({code for code, _ in traced.floors})} buildings come from {plans_module.PATH}, which isn't in git. `make data-public` leaves them out and updates docs/coverage.md.")
     print(f"3D scene: {scene_stats['triangles']} triangles, {scene_stats['trees']} trees, {scene_stats['bytes'] / 1e6:.1f} MB")
     return 0
 

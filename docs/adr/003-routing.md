@@ -29,7 +29,7 @@ A two-storey bridge is two edges, one for each floor it joins. A link has no len
 
 ### Without the floor plans
 
-Where the stairs are comes from UW's floor plans, which [aren't in git](005-3d-campus.md). A building without them has one known set of corridors. So every floor that a connection reaches gets a copy of it, with stairs between the copies right where the connection comes in. That charges for the climb without claiming to know where it happens.
+Where the stairs are comes from [UW's floor plans](005-3d-campus.md). A building without one has one known set of corridors. So every floor that a connection reaches gets a copy of it, with stairs between the copies right where the connection comes in. That charges for the climb without claiming to know where it happens.
 
 A door opens on the floor nearest the ground, or on every copy where only one floor is known. Door levels from OSM are ignored until a door is surveyed, because OSM counts from 0 and no sign on campus does.
 
