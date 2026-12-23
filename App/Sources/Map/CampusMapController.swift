@@ -251,6 +251,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             let (renderer, scene) = try await SceneRenderer.load(from: directory)
             roofs = Dictionary(uniqueKeysWithValues: scene.buildings.map { ($0.code, $0.height) })
             cutaway = Cutaway(scene)
+            overlay.keepBadges(of: Set(scene.bridges.filter { $0.run.count > 0 }.map(\.id)))
             moveFloors(seconds: .infinity)
             campusScene.show(renderer)
             syncOverlays()

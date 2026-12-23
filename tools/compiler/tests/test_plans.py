@@ -14,9 +14,10 @@ def stairs(lower, upper):
     return feature("stairs", **{"from": lower, "to": upper}, turns=False, path=path)
 
 
-def read(*features):
+def read(*features, doors=None):
     issues = []
-    return plans.read(list(features), BUILDINGS, issues), [i.message for i in issues]
+    document = {"features": list(features), "doors": doors or {}}
+    return plans.read(document, BUILDINGS, [{"id": "MC-door", "building": "MC"}], issues), [i.message for i in issues]
 
 
 def test_everything_traced_goes_to_its_floor():
@@ -47,3 +48,16 @@ def test_whats_not_in_the_data_is_an_error():
 def test_stairs_to_a_floor_that_isnt_traced_are_an_error():
     _, issues = read(feature("hall", floor="1"), stairs("1", "2"))
     assert issues == ["plans.geojson: MC's stairs reach floor 2, which isn't traced"]
+
+
+def test_the_plans_can_say_which_floor_a_door_opens_on():
+    found, issues = read(doors={"MC-door": "2"})
+    assert issues == [] and found.doors == {"MC-door": "2"}
+    _, issues = read(doors={"MC-door": "7", "MC-gone": "2"})
+    assert issues == ["plans.geojson: no door 'MC-door' on a floor '7'", "plans.geojson: no door 'MC-gone' on a floor '2'"]
+
+
+def test_without_plans_there_is_nothing():
+    issues = []
+    found = plans.read({}, BUILDINGS, [], issues)
+    assert issues == [] and not found.floors and not found.stairs and not found.doors

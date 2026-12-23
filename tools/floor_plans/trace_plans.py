@@ -4,17 +4,25 @@
     make plans                                  everything, into data/private/plans.geojson
     make plans ARGS="--spaces MC:3"             a picture of one plan's spaces, to choose halls from
 
-Nobody has said the plans may be published. They, the choices made from them (halls.json) and
-what this writes all stay in data/private, which git ignores; only this tool is in git. Needs a compiled
-campus (`make data`) for the outlines the plans are fitted to.
+The plans must never be published, so they stay in data/private, which git ignores, with the choices
+made from them (halls.json) and what this writes. Needs a compiled campus (`make data`) for the
+outlines the plans are fitted to.
 
-halls.json has `together`, the buildings that share a sheet, and for each building its `floors`, by
-name, the `main` one, which is fitted to the mapped outline and shown first, and `with`, neighbors
-its sheets also draw. A floor has its `sheet`; `scale`, `angle` and `on` (the floor to lay it over)
-where the fit needs a hint, and `crop` where the sheet has more than the floor on it; `gaps` or
-`doorway` if it draws doors as gaps (spaces.split); `cuts`, lines that close a gap; `ways`, lines
-through doors that the tracing alone doesn't join; and the fields of halls.Choice. Points are in the
-pixels of the --spaces picture, which every floor of a building shares.
+halls.json has `together`, the buildings that share a sheet; `doors`, the floor a door opens on, by
+id, where that isn't the one nearest the ground; and for each building its `floors`, by name, the
+`main` one, which is shown first and fitted to the mapped outline (or the `fitted` one is), `with`,
+neighbors its sheets also draw, and `stairs` the tracing gets wrong: the `floors` each joins, from
+the lowest up, and its `box` (its foot's left and right, then its far right and left) and whether it
+`turns`, or the line it goes `along` and its `width` in meters (stairs.Shown).
+If it looks different from the upper floor, `above` has the same for that. `none` is the box of a
+stair that isn't one, such as some steps within a floor.
+
+A floor has its `sheet`; `scale`, `angle` and `on` (the floor to lay it over) where the fit needs a
+hint; `crop` where the sheet has more than the floor on it; `stretch`, across and down the page,
+where the building is mapped a little out of shape; `gaps` or `doorway` if it draws doors as gaps
+(spaces.split); `cuts`, lines that close a gap; `ways`, lines through doors that the tracing alone
+doesn't join, or into the next building; and the fields of halls.Choice. Points are in the pixels of
+the --spaces picture, which every floor of a building shares.
 """
 
 from __future__ import annotations
@@ -39,19 +47,20 @@ sys.path.insert(0, str(HERE.parent / "compiler"))
 import connections as connections_module
 import halls as halls_module
 import network as network_module
+import strips
 from floors import ordinal
 from library import Floor, Library
 from lines import attach_lines
 from scene_mesh import MapFrame
 from spaces import Spaces
-from stairs import Stair, stairs_between
+from stairs import Shown, Stair, by_hand, stairs_between, walls_inside
 from storeys import storey
 from tidy import PIXELS_PER_METER
 
 PLANS = REPO / "data/private/floor-plans"
 OUTPUT = REPO / "data/private/plans.geojson"
 REVIEW = REPO / "build/floor-plans"
-COMMENT = "Traced from the university's floor plans. Never commit or publish this without Plant Operations' permission."
+COMMENT = "Traced from the University of Waterloo's floor plans."
 WORKERS = 6
 TILE = 960  # pixels across one floor in a review picture
 
@@ -67,6 +76,9 @@ class Campus:
             b["code"]: unary_union([self.frame.polygon([p["outline"]]).buffer(0) for p in b["parts"]])
             for b in campus["buildings"]
         }
+        # Where the plans show a door on another floor than the map says.
+        settings = json.loads((PLANS / "halls.json").read_text())
+        self.doors = settings.get("doors", {})
         self.lines = read("data/campus/lines.geojson")["features"]
         issues: list = []
         self.connections = connections_module.apply_overrides(
@@ -147,7 +159,7 @@ class Picture:
             draw(line, (0, 0, 0), 1)
         for stair in stairs:
             color = (0, 120, 255) if stair.lower == name else (255, 120, 0)
-            draw(stair.box, color, 2, True)
+            draw(stair.box_on(name), color, 2, True)
             draw(stair.path, color, 2)
         for hall in traced.halls:
             for ring in (hall.exterior, *hall.interiors):
@@ -158,20 +170,43 @@ class Picture:
         return cv2.putText(image, self.title, (10, TILE - 14), 0, 1, (160, 0, 0), 2, cv2.LINE_AA)
 
 
-def trace_building(job: tuple[str, dict[str, Spaces], dict, object]) -> Traced:
+def shown(hint: dict, place) -> Shown:
+    """How halls.json says a floor shows a stair."""
+    if "along" in hint:
+        line = place(hint["along"])
+        return Shown(tuple(strips.outline(line, hint["width"]).exterior.coords)[:-1], False, line, hint["width"])
+    return Shown(place(hint["box"]), hint["turns"])
+
+
+def trace_building(job: tuple[str, dict[str, Spaces], dict, object, list]) -> Traced:
     """All of a building's floors at once, since a stair is only one where two floors draw it."""
-    code, spaces, settings, outline = job
-    known = {field.name for field in fields(halls_module.Choice)}
+    code, spaces, settings, outline, by_eye = job
+    own = {field.name for field in fields(halls_module.Choice)}
     names = sorted(spaces, key=ordinal)
     try:
-        choices = {n: halls_module.Choice(**{k: v for k, v in settings[n].items() if k in known}) for n in names}
+        choices = {n: halls_module.Choice(**{k: v for k, v in settings[n].items() if k in own}) for n in names}
         found = {n: halls_module.read(spaces[n], choices[n]) for n in names}
-        stairs = stairs_between([(n, found[n].flights) for n in names])
-        shafts = {n: [Polygon(s.box) for s in stairs if n in (s.lower, s.upper)] for n in names}
+        place = lambda points: tuple(halls_module.on_map(spaces[names[0]], points))
+        pairs = [(lower, upper, stair) for stair in by_eye for lower, upper in zip(stair["floors"], stair["floors"][1:])]
+        known = [
+            by_hand(lower, upper, shown(stair, place), shown(stair["above"], place) if "above" in stair else None)
+            for lower, upper, stair in pairs
+            if "none" not in stair
+        ]
+        none = [(lower, Polygon(place(stair["none"]))) for lower, _, stair in pairs if "none" in stair]
+        stairs = stairs_between([(n, found[n].flights) for n in names], lambda name, box: walls_inside(spaces[name], box), known, none)
+        on = {n: [s for s in stairs if n in (s.lower, s.upper)] for n in names}
+        shafts = {n: [Polygon(s.box_on(n)) for s in on[n]] for n in names}
+        before = {n: [s.before(n, halls_module.BEFORE) for s in on[n]] for n in names}
+        clear = {n: [s.before(n, halls_module.CLEAR, halls_module.BESIDE) for s in on[n]] for n in names}
+        spaces = {n: halls_module.around_stairs(spaces[n], shafts[n] + before[n]) for n in names}
+        traced = {n: halls_module.shape(spaces[n], choices[n], found[n], shafts[n], before[n], clear[n]) for n in names}
+        for lower, upper in zip(names, names[1:]):
+            traced[lower].standing = halls_module.not_overhead(traced[lower].standing, traced[upper].voids)
         return Traced(
             code,
-            {n: halls_module.shape(spaces[n], choices[n], found[n], shafts[n]) for n in names},
-            {n: storey(spaces[n], outline, settings[n].get("whole", False)) for n in names},
+            traced,
+            {n: storey(spaces[n], outline, settings[n].get("whole", False), settings[n].get("roof", ())) for n in names},
             stairs,
             {n: [halls_module.on_map(spaces[n], way) for way in settings[n].get("ways", ())] for n in names},
             {n: Picture(Floor(code, n), spaces[n]) for n in names},
@@ -229,6 +264,9 @@ def features(campus: Campus, buildings: list[Traced], lines: dict[tuple[str, str
             for shape in traced.standing:
                 if whole.intersects(shape):
                     add("standing", "Polygon", rings(shape), code, floor=name)
+            for shape in traced.voids:
+                if whole.distance(shape) < 1:
+                    add("void", "Polygon", rings(shape), code, floor=name)
             for kind, edges in (("door", traced.doors), ("open", traced.open)):
                 for edge in edges:
                     if whole.distance(edge) < 0.1:
@@ -242,7 +280,9 @@ def features(campus: Campus, buildings: list[Traced], lines: dict[tuple[str, str
             box = [campus.lonlat(p) for p in stair.box]
             path = [[*campus.lonlat(np.round(p[:2], 3)), round(p[2], 3)] for p in stair.path]  # rounded as the lines are
             ends = {"from": stair.lower, "to": stair.upper, "turns": stair.turns}
-            add("stairs", "Polygon", [[*box, box[0]]], code, **ends, path=path)
+            line = lambda s: {"along": [campus.lonlat(p) for p in s.along], "width": s.width} if s.along else {}
+            above = {"above": {"box": [campus.lonlat(p) for p in stair.above.box], "turns": stair.above.turns, **line(stair.above)}} if stair.above else {}
+            add("stairs", "Polygon", [[*box, box[0]]], code, **ends, path=path, **line(stair), **above)
     return found
 
 
@@ -270,7 +310,7 @@ def main() -> int:
             print(picture.relative_to(REPO))
             return 0
         jobs = [
-            (code, {f.name: spaces[f] for f in floors if f.code == code}, own["floors"], campus.outlines[code])
+            (code, {f.name: spaces[f] for f in floors if f.code == code}, own["floors"], campus.outlines[code], own.get("stairs", []))
             for code, own in library.settings.items()
         ]
         buildings = list(pool.map(trace_building, jobs))
@@ -279,7 +319,7 @@ def main() -> int:
     stairs = [
         {
             "points": [p[:2] for p in stair.path],
-            "box": Polygon(stair.box),
+            "boxes": tuple(Polygon(stair.box_on(floor)) for floor in (stair.lower, stair.upper)),
             "ends": ((b.code, stair.lower), (b.code, stair.upper)),
             "name": f"{network_module.STAIR} between {stair.lower} and {stair.upper}",
         }
@@ -293,7 +333,7 @@ def main() -> int:
 
     mains = {code: own["main"] for code, own in library.settings.items()}
     found = features(campus, buildings, lines, mains)
-    OUTPUT.write_text(json.dumps({"type": "FeatureCollection", "comment": COMMENT, "features": found}, separators=(",", ":")))
+    OUTPUT.write_text(json.dumps({"type": "FeatureCollection", "comment": COMMENT, "doors": campus.doors, "features": found}, separators=(",", ":")))
     for b in buildings:
         tiles = [
             b.pictures[name].drawn(name, floor, b.storeys[name], [s for s in b.stairs if name in (s.lower, s.upper)], lines.get((b.code, name), []))

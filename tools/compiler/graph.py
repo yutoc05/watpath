@@ -473,8 +473,8 @@ def build_graph(
     for door in doors:
         if door["building"] in through:
             candidates = through[door["building"]]
-            if door["verified"] and (door["building"], door["level"]) in plans.floors:
-                own = (door["building"], door["level"])
+            own = (door["building"], door["level"] if door["verified"] and door["level"] else plans.doors.get(door["id"]))
+            if own in plans.floors:
                 candidates = [(i, line) for i, line in candidates if graph.nodes[graph.edges[i].a].level == own]
             join = indoor_join(door, candidates, shapes[door["building"]], graph)
             if join is None:

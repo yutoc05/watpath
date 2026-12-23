@@ -43,11 +43,12 @@ final class CampusOverlayView: UIView {
         var cutaway: Cutaway?
     }
 
-    /// Part of a route: all on one floor, or up one stair.
+    /// Part of a route: all on one floor, up one stair, or from one building to the next.
     private struct RouteLine {
         var points: [SIMD3<Double>]
-        /// Where it is indoors, and nil elsewhere.
-        var floor: FloorPosition?
+        /// The floors it runs between, and nil outdoors.
+        var from: WalkGraph.Level?
+        var to: WalkGraph.Level?
     }
 
     private struct BuildingLabel {
@@ -74,9 +75,12 @@ final class CampusOverlayView: UIView {
 
     /// The floor(s) a bridge or tunnel meets one building at, like "2,3".
     private struct FloorBadge {
+        let connection: String
         let point: SIMD3<Double>
         /// A point a little way along the line, which says which way it runs on screen.
         let inward: SIMD3<Double>
+        /// The floors it joins, once for each one it crosses on.
+        let crossings: [[(building: String, floor: String)]]
         let view: UILabel
     }
 
@@ -155,11 +159,7 @@ final class CampusOverlayView: UIView {
     func show(route: Route?, alternatives: [Route], plane: MapPlane) {
         func place(_ point: RoutePoint) -> SIMD3<Double> { SIMD3(plane.planar(point.coordinate), point.height) }
         selectedLines = route?.spans.filter { $0.points.count > 1 }.map { span in
-            let isInOneBuilding = span.from != nil && span.from?.building == span.to?.building
-            return RouteLine(
-                points: span.points.map(place),
-                floor: isInOneBuilding ? span.from.map { FloorPosition(building: $0.building, from: $0.floor, to: span.to?.floor ?? $0.floor) } : nil
-            )
+            RouteLine(points: span.points.map(place), from: span.from, to: span.to)
         } ?? []
         alternativeLines = alternatives.map { $0.points.map(place) }
         routeStartDot.isHidden = selectedLines.isEmpty
@@ -188,9 +188,11 @@ final class CampusOverlayView: UIView {
             var shown: [[SIMD3<Double>]] = [], hidden: [[SIMD3<Double>]] = []
             var wasShown: Bool?
             for line in selectedLines {
-                let isShown = line.floor.flatMap { floor in
-                    cutaway.flatMap { cut in cut.place(in: floor.building, from: floor.from, to: floor.to).map(cut.shows) }
-                } ?? true
+                let isShown = if let cutaway, let from = line.from, let to = line.to {
+                    cutaway.shows(from: (from.building, from.floor), to: (to.building, to.floor))
+                } else {
+                    true
+                }
                 if isShown == wasShown {
                     if isShown { shown[shown.count - 1] += line.points } else { hidden[hidden.count - 1] += line.points }
                 } else if isShown {
@@ -254,7 +256,7 @@ final class CampusOverlayView: UIView {
         // kept clear of labels and each other.
         let showBadges = distance < Self.floorBadgesVisibleBelowDistance && reveal > 0.5
         for badge in badges {
-            guard showBadges,
+            guard showBadges, cutaway.map({ cut in badge.crossings.contains { cut.shows(from: $0[0], to: $0[$0.count - 1]) } }) ?? true,
                   let end = projector.project(badge.point),
                   let inward = projector.project(badge.inward)
             else {
@@ -408,6 +410,13 @@ final class CampusOverlayView: UIView {
         }
     }
 
+    /// Keeps only the badges of connections there's something to see of. Where two buildings touch,
+    /// their halls run straight on into each other, and a badge would sit on nothing.
+    func keepBadges(of drawn: Set<String>) {
+        for badge in badges where !drawn.contains(badge.connection) { badge.view.removeFromSuperview() }
+        badges.removeAll { !drawn.contains($0.connection) }
+    }
+
     private func addBadge(for connection: Connection, end index: Int, at point: SIMD3<Double>, toward next: SIMD3<Double>) {
         let end = connection.ends[index]
         guard !end.floors.isEmpty else { return }
@@ -428,7 +437,10 @@ final class CampusOverlayView: UIView {
         view.accessibilityLabel = "\(end.building) floor \(view.text ?? "")"
         view.accessibilityIdentifier = "floorBadge-\(connection.id)-\(index)"
         addSubview(view)
-        badges.append(FloorBadge(point: point, inward: point + step / max((step * step).sum().squareRoot(), 0.01), view: view))
+        let crossings = end.floors.indices.map { crossing in
+            connection.ends.filter { !$0.floors.isEmpty }.map { ($0.building, $0.floors[min(crossing, $0.floors.count - 1)]) }
+        }
+        badges.append(FloorBadge(connection: connection.id, point: point, inward: point + step / max((step * step).sum().squareRoot(), 0.01), crossings: crossings, view: view))
     }
 }
 

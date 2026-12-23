@@ -5,26 +5,29 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from arms import polygons
 from scene_mesh import MapFrame, Mesh, mix, rgb
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import unary_union
+from shapely.ops import linemerge, substring, unary_union
 
 PARAPET_WIDTH = 0.5
 PARAPET_HEIGHT = 0.7
 # Roofs take a little of their walls' color, so buildings can be told apart from straight above.
 ROOF_TINT = 0.2
-# Slivers between blocks that don't quite meet aren't worth a wall.
+# Slivers between blocks that don't quite meet aren't worth a wall. Anything thinner than this
+# goes to the block beside it.
 MIN_AREA = 1.0
+SLIVER = 0.9
 CURVE_STRIPS = 14
 BRIDGE_WIDTH = 4.2
 BRIDGE_STOREY = 3.4
 # How far bridges run on into the buildings they join, whose lower storeys may be set back.
 BRIDGE_OVERLAP = 3.6
+BRIDGE_REACH = 17
 COLUMN_SPACING = 17.0
 # How far a panel stands out from its wall, and how far from it one may be written down.
 PANEL_DEPTH = 0.25
@@ -53,6 +56,11 @@ class Block:
     wall: tuple
     roof: tuple
     spec: dict = field(default_factory=dict)
+    base: float = 0.0  # where its storeys are counted from
+
+    @property
+    def peak(self) -> float:
+        return self.top + self.spec.get("rise", 0.0)
 
 
 class Site:
@@ -65,6 +73,8 @@ class Site:
         self.corner = np.array(frame.point(exterior["at"]))
         angle = math.radians(90 - exterior["bearing"])
         self.angle = angle
+        # Some buildings' walls are a few degrees off the line their frame follows.
+        self.turn = exterior.get("turn", 0.0)
         self.u = np.array([math.cos(angle), math.sin(angle)])
         self.v = np.array([-self.u[1], self.u[0]])
 
@@ -80,7 +90,7 @@ class Site:
     def area(self, spec: dict):
         """The ground a block covers."""
         if "area" in spec:
-            shape = self.rectangle(*spec["area"])
+            shape = affinity.rotate(self.rectangle(*spec["area"]), spec.get("turn", self.turn))
         elif "ring" in spec:
             shape = Polygon([self.point(*p) for p in spec["ring"]])
         elif "box" in spec:
@@ -109,7 +119,7 @@ def massing(properties: dict, storey: float, fallback_levels: int) -> tuple[floa
 
 
 def layout(exterior: dict, site: Site, looks: dict) -> list[Block]:
-    """The building's blocks. One that starts on the ground takes the place of whatever came
+    """The building's blocks, no two in the same place. Each takes the place of whatever came
     before it there, so a court is just a low block."""
     blocks: list[Block] = []
     for spec in exterior["blocks"]:
@@ -120,28 +130,66 @@ def layout(exterior: dict, site: Site, looks: dict) -> list[Block]:
         wall = spec.get("wall") or (own if name in (exterior["look"], "plain") else looks["looks"][name]["wall"])
         roof = spec.get("roof") or exterior.get("roof")
         color = rgb(roof) if roof else mix(rgb(looks["roof"]), rgb(wall), ROOF_TINT)
-        block = Block(site.area(spec), spec.get("bottom", 0.0), spec["top"], name, rgb(wall), color, spec)
-        if block.bottom == 0:
-            for earlier in blocks:
-                earlier.shape = earlier.shape.difference(block.shape)
-        blocks.append(block)
+        bottom = spec.get("bottom", 0.0)
+        block = Block(site.area(spec), bottom, spec["top"], name, rgb(wall), color, spec, bottom)
+        if block.bottom > 0:
+            # Something on a roof that runs into a taller part stops at its wall.
+            taller = unary_union([b.shape for b in blocks if "shape" not in b.spec and b.bottom < block.peak < b.peak and block.bottom < b.top])
+            if 0 < block.shape.intersection(taller).area < 0.9 * block.shape.area:
+                block.shape = block.shape.difference(taller)
+        blocks = [piece for earlier in blocks for piece in make_room(earlier, block)] + [block]
+    share_slivers(blocks)
     for block in blocks:
-        block.shape = unary_union([p for p in polygons(block.shape) if p.area > MIN_AREA])
+        # Opened by a centimeter or two, which only spikes with no width don't survive.
+        whole = block.shape.buffer(-0.02, join_style="mitre").buffer(0.02, join_style="mitre")
+        block.shape = unary_union([p for p in polygons(whole) if p.area > MIN_AREA])
     return [b for b in blocks if not b.shape.is_empty]
 
 
-def add_flat_roof(mesh: Mesh, shape, top: float, wall, roof, style: dict) -> None:
-    """A flat roof behind a parapet."""
-    for polygon in polygons(shape):
-        inner = polygon.buffer(-PARAPET_WIDTH, join_style="mitre")
-        if inner.is_empty:
-            mesh.flat(polygon, top, roof, **style)
-            continue
-        cap = mix(mix(wall, roof, 0.6), WHITE, 0.35)
-        mesh.flat(polygon.difference(inner), top + PARAPET_HEIGHT, cap, **style)
-        mesh.walls(polygon, top, top + PARAPET_HEIGHT, cap, **style)
-        mesh.walls(inner, top, top + PARAPET_HEIGHT, mix(wall, roof, 0.4), inward=True, **style)
-        mesh.flat(inner, top, roof, **style)
+def make_room(earlier: Block, block: Block) -> list[Block]:
+    """What's left of a block once a later one has taken its place."""
+    if earlier.peak <= block.bottom or earlier.bottom >= block.peak or earlier.shape.intersection(block.shape).area < 0.01:
+        return [earlier]
+    if block.bottom > 0 and block.bottom >= earlier.bottom and "shape" in earlier.spec:
+        return [earlier]  # a tower can stand in the middle of a sloping roof
+    pieces = [replace(earlier, shape=earlier.shape.difference(block.shape))]
+    if block.bottom > earlier.bottom:
+        shared = earlier.shape.intersection(block.shape)
+        pieces.append(replace(earlier, shape=shared, top=block.bottom))
+        if earlier.top > block.peak:
+            pieces.append(replace(earlier, shape=shared, bottom=block.peak))
+    return pieces
+
+
+def share_slivers(blocks: list[Block]) -> None:
+    """Gives strips too thin to be anything, left where a block's edge and the building's don't
+    quite agree, to the block along their other side."""
+    for block in blocks:
+        bulk = block.shape.buffer(-SLIVER / 2, join_style="mitre").buffer(SLIVER / 2 + 0.02, join_style="mitre")
+        for strip in polygons(block.shape.difference(bulk)):
+            beside = [b for b in blocks if b is not block and b.bottom <= block.bottom and b.top > block.bottom and b.shape.distance(strip) < 0.02]
+            if strip.area < 0.005 or not beside:
+                continue
+            widest = max(beside, key=lambda b: b.shape.buffer(0.05).intersection(strip).area)
+            grown = strip.buffer(0.02, join_style="mitre")
+            block.shape = block.shape.difference(grown)
+            widest.shape = widest.shape.union(grown.intersection(unary_union([strip, widest.shape.buffer(0.03)]))).buffer(0)
+
+
+def add_roof(mesh: Mesh, shape, top: float, above, wall, roof, has_parapet: bool, style: dict) -> None:
+    """A flat roof, with a parapet along its edges but not where a taller part stands on it."""
+    shape = shape.difference(above)
+    curb = Polygon()
+    if has_parapet:
+        inner = shape.buffer(-PARAPET_WIDTH, join_style="mitre")
+        # No parapet around something too small to have one.
+        curb = unary_union([p.difference(inner) for p in polygons(shape) if p.intersects(inner)]) if not inner.is_empty else curb
+        curb = curb.difference(above.buffer(PARAPET_WIDTH + 0.05, join_style="mitre"))
+        curb = unary_union([p for p in polygons(curb) if p.area > PARAPET_WIDTH ** 2])
+    cap = mix(mix(wall, roof, 0.6), WHITE, 0.35)
+    mesh.flat(shape.difference(curb), top, roof, **style)
+    mesh.walls(curb, top, top + PARAPET_HEIGHT, cap, **style)
+    mesh.flat(curb, top + PARAPET_HEIGHT, cap, **style)
 
 
 def add_roof_units(mesh: Mesh, shape, top: float, roof, count: int, angle: float, style: dict) -> None:
@@ -219,10 +267,21 @@ def add_dome(mesh: Mesh, polygon: Polygon, block: Block, style: dict) -> None:
         mesh.lean(lower, upper, block.top + block.spec["rise"] * math.sin(a), block.top + block.spec["rise"] * math.sin(b), block.wall, 1, 1, **style)
 
 
-def add_block(mesh: Mesh, block: Block, site: Site, look: dict, style: dict, plain: dict) -> float:
+def exposed(block: Block, blocks: list[Block]) -> list[tuple[float, object]]:
+    """Which of a block's walls to draw, as (top, what hides them). Where another block just as
+    tall stands against it there's no wall, or only as far up as that block's underside."""
+    against = [b for b in blocks if b is not block and "shape" not in b.spec and b.bottom < block.top and b.top >= block.top - 0.01]
+    against = [(b, b.shape.buffer(0.02, join_style="mitre")) for b in against if b.shape.distance(block.shape) < 0.02]
+    hidden = unary_union([shape for _, shape in against])
+    around = block.shape.buffer(1)
+    return [(block.top, hidden)] + [(b.bottom, around.difference(shape)) for b, shape in against if b.bottom > block.bottom + 0.01]
+
+
+def add_block(mesh: Mesh, block: Block, site: Site, look: dict, style: dict, plain: dict, blocks: list[Block] = ()) -> float:
     kind = block.spec.get("shape", "flat")
     if kind not in SHAPES and block.top > block.bottom:
-        mesh.walls(block.shape, block.bottom, block.top, block.wall, bay=look["bay"], storey=look["storey"], base=block.bottom, **style)
+        for top, hidden in exposed(block, blocks):
+            mesh.walls(block.shape, block.bottom, top, block.wall, bay=look["bay"], storey=look["storey"], base=block.base, hidden=hidden, **style)
     if kind == "flat":
         return block.top
     for polygon in polygons(block.shape):
@@ -253,10 +312,9 @@ def add_hoop(mesh: Mesh, polygon: Polygon, block: Block, across: np.ndarray, at:
 
 
 def on_wall(line: LineString, blocks: list[Block], bottom: float, top: float) -> LineString:
-    """The line moved onto the wall it was meant for, if there's one close by at its height."""
+    """The line moved, straight, onto the wall it was meant for if there's one close by."""
     middle = line.interpolate(0.5, normalized=True)
-    walls = [ring for b in blocks if b.bottom < top and b.top > bottom for p in polygons(b.shape) for ring in (p.exterior, *p.interiors)]
-    near = [ring for ring in walls if ring.distance(middle) < PANEL_REACH]
+    near = [ring for ring in walls_at(blocks, bottom, top, middle) if ring.distance(middle) < PANEL_REACH]
     if not near:
         return line
     ring = min(near, key=lambda ring: ring.distance(middle))
@@ -267,19 +325,73 @@ def on_wall(line: LineString, blocks: list[Block], bottom: float, top: float) ->
     return LineString([a + shift, b + shift])
 
 
+def walls_at(blocks: list[Block], bottom: float, top: float, near) -> list:
+    """The outlines of what stands between two heights: halfway up, or wherever there's a wall
+    beside `near`."""
+    for share in (0.5, 0.25, 0.75, 0.05):
+        z = bottom + (top - bottom) * share
+        standing = unary_union([b.shape.buffer(0.01, join_style="mitre") for b in blocks if b.bottom < z < b.top]).buffer(-0.01, join_style="mitre")
+        rings = [ring for p in polygons(standing) for ring in (p.exterior, *p.interiors)]
+        if any(ring.distance(near) < PANEL_REACH for ring in rings):
+            return rings
+    return []
+
+
+def clad(line: LineString, blocks: list[Block], bottom: float, top: float, reach: float = PANEL_REACH) -> list[LineString]:
+    """The stretches of wall along a panel's line, around their corners. A panel never runs past
+    the end of its wall."""
+    a, b = np.array(line.coords[0]), np.array(line.coords[-1])
+    along = (b - a) / np.linalg.norm(b - a)
+    band = line.buffer(reach, cap_style="flat")
+    found = []
+    for ring in walls_at(blocks, bottom, top, line.interpolate(0.5, normalized=True)):
+        inside = ring.intersection(band)
+        pieces = linemerge([g for g in getattr(inside, "geoms", [inside]) if g.geom_type == "LineString"]) if not inside.is_empty else inside
+        for piece in getattr(pieces, "geoms", [pieces]):
+            points = [np.array(p) for p in piece.coords] if piece.geom_type == "LineString" else []
+            # Walls that only cross the band, or turn away at its ends, aren't part of it.
+            while len(points) > 1 and abs(np.dot(points[1] - points[0], along)) < 0.6 * np.linalg.norm(points[1] - points[0]):
+                points.pop(0)
+            while len(points) > 1 and abs(np.dot(points[-1] - points[-2], along)) < 0.6 * np.linalg.norm(points[-1] - points[-2]):
+                points.pop()
+            if len(points) > 1 and abs(np.dot(points[-1] - points[0], along)) > 0.5:
+                # Just short of the corners, so its ends don't lie in the next wall's face.
+                whole = LineString(points)
+                found.append(substring(whole, 0.06, whole.length - 0.06))
+    return found
+
+
+def panels(exterior: dict, site: Site, blocks: list[Block], looks: dict) -> list[Block]:
+    """The panels as thin blocks on their walls, later ones in place of earlier ones."""
+    placed: list[Block] = []
+    for spec in exterior["blocks"]:
+        if "panel" not in spec:
+            continue
+        name = spec.get("look", exterior["look"])
+        look = looks["looks"][name]
+        wall = rgb(spec.get("wall") or (look["wall"] if "look" in spec else exterior.get("wall", look["wall"])))
+        u0, v0, u1, v1 = spec["panel"]
+        line = LineString([site.point(u0, v0), site.point(u1, v1)])
+        lines = [line] if spec.get("free") else clad(line, blocks, spec["bottom"], spec["top"], spec.get("reach", PANEL_REACH))
+        shape = unary_union([l.buffer(PANEL_DEPTH, cap_style="flat", join_style="mitre") for l in lines])
+        if not spec.get("free"):
+            # Only the outside of the wall, so its ends don't lie in the walls around the corner.
+            middle = (spec["bottom"] + spec["top"]) / 2
+            shape = shape.difference(unary_union([b.shape for b in blocks if b.bottom < middle < b.top]).buffer(-0.02, join_style="mitre"))
+        if shape.is_empty:
+            raise ValueError(f"no wall near panel {spec['panel']}")
+        panel = Block(shape, spec["bottom"], spec["top"], name, wall, mix(wall, WHITE, 0.1), spec, spec["bottom"])
+        placed = [piece for earlier in placed for piece in make_room(earlier, panel)] + [panel]
+    return [p for p in placed if not p.shape.is_empty]
+
+
 def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior: dict, looks: dict, look_index: dict[str, int], index: int) -> None:
-    """Whatever isn't a block: panels, buttresses, pipes, skylights and solar panels."""
+    """Whatever isn't a block or a panel: buttresses, pipes, skylights and solar panels."""
     plain = {"look": 0, "building": index}
     name = spec.get("look", exterior["look"])
     look = looks["looks"][name]
     wall = rgb(spec.get("wall") or (look["wall"] if "look" in spec else exterior.get("wall", look["wall"])))
-    if "panel" in spec:
-        u0, v0, u1, v1 = spec["panel"]
-        line = LineString([site.point(u0, v0), site.point(u1, v1)])
-        shape = on_wall(line, blocks, spec["bottom"], spec["top"]).buffer(PANEL_DEPTH, cap_style="flat")
-        mesh.walls(shape, spec["bottom"], spec["top"], wall, bay=look["bay"], storey=look["storey"], base=spec["bottom"], look=look_index[name], building=index)
-        mesh.flat(shape, spec["top"], mix(wall, WHITE, 0.3), **plain)
-    elif "ribs" in spec:
+    if "ribs" in spec:
         u0, v0, u1, v1 = spec["ribs"]
         line = on_wall(LineString([site.point(u0, v0), site.point(u1, v1)]), blocks, spec["bottom"], spec["top"])
         a, b = (np.array(p) for p in line.coords)
@@ -295,7 +407,8 @@ def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior
         mesh.tube([(*site.point(u, v), z) for u, v, z in spec["pipe"]], spec["radius"], wall, **plain)
     elif "skylights" in spec:
         u0, v0, u1, v1 = spec["skylights"]
-        angle = site.angle + math.atan2(v1 - v0, u1 - u0) * (spec["size"][0] > spec["size"][1])
+        # Long ones lie along their row, and the rest are square to the building.
+        angle = site.angle + (math.atan2(v1 - v0, u1 - u0) if spec["size"][0] > spec["size"][1] else math.radians(site.turn))
         for i in range(spec["count"]):
             t = i / max(1, spec["count"] - 1)
             mesh.box(site.point(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t), spec["size"], angle, spec["z"], spec["z"] + spec["height"], mix(wall, (90, 95, 105), 0.2), wall, **plain)
@@ -311,8 +424,8 @@ def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior
                 mesh.flat(shape, spec["z"] + 0.8, SOLAR, **plain)
 
 
-def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: dict, looks: dict, look_index: dict[str, int], frame: MapFrame) -> float:
-    """Adds one building's outside and returns how tall it is."""
+def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: dict, looks: dict, look_index: dict[str, int], frame: MapFrame) -> tuple[float, list[Block]]:
+    """Adds one building's outside and returns how tall it is, and its blocks."""
     site = Site(exterior, outline, parts, frame)
     plain = {"look": 0, "building": index}
     blocks = layout(exterior, site, looks)
@@ -320,23 +433,25 @@ def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: d
     roofs: dict[tuple, list[Block]] = {}
     for block in blocks:
         style = {"look": look_index[block.look], "building": index}
-        tallest = max(tallest, add_block(mesh, block, site, looks["looks"][block.look], style, plain))
+        tallest = max(tallest, add_block(mesh, block, site, looks["looks"][block.look], style, plain, blocks))
         if "shape" not in block.spec:
             roofs.setdefault((block.top, block.roof, block.spec.get("parapet", True)), []).append(block)
     # Blocks of one height share a roof, so no parapet runs between them.
     for (top, roof, has_parapet), under in roofs.items():
-        shape = unary_union([b.shape.buffer(0.01, join_style="mitre") for b in under])
-        if has_parapet:
-            add_flat_roof(mesh, shape, top, under[0].wall, roof, plain)
-        else:
-            mesh.flat(shape, top, roof, **plain)
+        shape = unary_union([b.shape.buffer(0.03, join_style="mitre") for b in under]).buffer(-0.03, join_style="mitre")
+        above = unary_union([b.shape for b in blocks if b.bottom < top + PARAPET_HEIGHT and b.peak > top + 0.05])
+        add_roof(mesh, shape, top, above, under[0].wall, roof, has_parapet, plain)
         for block in under:
             if block.spec.get("units"):
-                add_roof_units(mesh, block.shape, top, roof, block.spec["units"], site.angle, plain)
+                add_roof_units(mesh, block.shape.difference(above), top, roof, block.spec["units"], site.angle + math.radians(site.turn), plain)
+    for panel in panels(exterior, site, blocks, looks):
+        look = looks["looks"][panel.look]
+        mesh.walls(panel.shape, panel.bottom, panel.top, panel.wall, bay=look["bay"], storey=look["storey"], base=panel.base, look=look_index[panel.look], building=index)
+        mesh.flat(panel.shape, panel.top, panel.roof, **plain)
     for spec in exterior["blocks"]:
-        if any(kind in spec for kind in KINDS):
+        if "panel" not in spec and any(kind in spec for kind in KINDS):
             add_detail(mesh, spec, site, blocks, exterior, looks, look_index, index)
-    return tallest
+    return tallest, blocks
 
 
 def validate(exteriors: dict, looks: dict, parts: list[dict], codes: set[str]) -> list[str]:
@@ -350,18 +465,34 @@ def validate(exteriors: dict, looks: dict, parts: list[dict], codes: set[str]) -
                 problems.append(f"{code} has unknown look {spec['look']!r}")
             if "part" in spec and (code, spec["part"]) not in known:
                 problems.append(f"{code} has no OSM part {spec['part']}")
+            if "ring" in spec and not Polygon(spec["ring"]).is_valid:
+                problems.append(f"{code} has a ring that crosses itself, from {spec['ring'][0]}")
             if spec.get("shape", "hip") not in (*SHAPES, "hip", "dome"):
                 problems.append(f"{code} has unknown shape {spec['shape']!r}")
     return problems
 
 
-def add_bridge(mesh: Mesh, line: LineString, z: float, lowest: bool, look: dict, look_id: int) -> None:
+def way_in(point: np.ndarray, along: np.ndarray, bottom: float, top: float, blocks: list[Block]) -> float:
+    """How far a bridge has to run past the edge of a building to end inside a wall as tall as
+    it is, and not above a low roof or under an overhang."""
+    near = [b for b in blocks if b.shape.distance(Point(point)) < BRIDGE_REACH and b.top > bottom and b.bottom < top]
+    side = np.array([-along[1], along[0]]) * (BRIDGE_WIDTH / 2)
+    heights = np.linspace(bottom + 0.1, top - 0.1, 7)
+    for step in np.arange(0.2, BRIDGE_REACH, 0.2):
+        corners = [Point(point + along * step + side * s) for s in (-1, 0, 1)]
+        if all(any(b.bottom < z < b.top and b.shape.contains(p) for b in near) for p in corners for z in heights):
+            return float(step) + 0.3
+    return BRIDGE_OVERLAP
+
+
+def add_bridge(mesh: Mesh, line: LineString, z: float, lowest: bool, look: dict, look_id: int, blocks: list[Block]) -> None:
     """One storey of a glass tube, level with the floor it leaves from. The lowest stands on
     concrete columns."""
     top = z + BRIDGE_STOREY
     first, last = np.array(line.coords[0]), np.array(line.coords[-1])
     before, after = first - np.array(line.coords[1]), last - np.array(line.coords[-2])
-    ends = first + before / np.linalg.norm(before) * BRIDGE_OVERLAP, last + after / np.linalg.norm(after) * BRIDGE_OVERLAP
+    before, after = before / np.linalg.norm(before), after / np.linalg.norm(after)
+    ends = first + before * way_in(first, before, z, top, blocks), last + after * way_in(last, after, z, top, blocks)
     shape = LineString([ends[0], *line.coords[1:-1], ends[1]]).buffer(BRIDGE_WIDTH / 2, cap_style="flat", join_style="mitre")
     glass, frame_color = rgb(look["wall"]), rgb(look["trim"])
     mesh.walls(shape, z - 0.7, z, frame_color)

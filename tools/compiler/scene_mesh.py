@@ -11,7 +11,7 @@ import math
 import numpy as np
 import shapely
 from arms import polygons
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 
 EARTH_RADIUS = 6_378_137.0
@@ -65,6 +65,26 @@ def mix(a, b, amount: float) -> tuple[int, int, int]:
     return tuple(round(x + (y - x) * amount) for x, y in zip(a, b))
 
 
+def showing(a: np.ndarray, b: np.ndarray, hidden) -> list[tuple[float, float]]:
+    """The stretches of a wall outside `hidden`, as shares of the way along it. Hidden bits too
+    short to matter, as where another wall only meets this one's corner, are left in."""
+    length = float(np.linalg.norm(b - a))
+    if hidden is None or hidden.is_empty:
+        return [(0.0, 1.0)]
+    wall = LineString([a, b])
+    inside = wall.intersection(hidden)
+    spans, start = [], 0.0
+    for piece in sorted((sorted(wall.project(Point(p)) for p in (g.coords[0], g.coords[-1])) for g in getattr(inside, "geoms", [inside]) if g.geom_type == "LineString" and not g.is_empty)):
+        if piece[1] - piece[0] < 0.1:
+            continue
+        if piece[0] - start > 0.05:
+            spans.append((start / length, piece[0] / length))
+        start = max(start, piece[1])
+    if length - start > 0.05:
+        spans.append((start / length, 1.0))
+    return spans
+
+
 class Mesh:
     """An indexed triangle mesh being built up."""
 
@@ -99,15 +119,16 @@ class Mesh:
                         seen[key] = self.vertex((x, y, h), normal, color, (x, y), **style)
                     self.indices.append(seen[key])
 
-    def walls(self, shape, bottom, top, color, bay=1.0, storey=1.0, base=0.0, inward=False, shade=(255, 255), **style) -> None:
-        """Walls around every ring, facing out of the shape (or into it). uv counts window
-        bays along the wall, always a whole number of them, and storeys up it from `base`."""
+    def walls(self, shape, bottom, top, color, bay=1.0, storey=1.0, base=0.0, inward=False, shade=(255, 255), hidden=None, **style) -> None:
+        """Walls around every ring, facing out of the shape (or into it), but not where they're
+        inside `hidden`. uv counts window bays along the wall, always a whole number of them,
+        and storeys up it from `base`."""
         for polygon in polygons(shape):
             polygon = orient(polygon)
             for ring in (polygon.exterior, *polygon.interiors):
-                self._ring(np.array(ring.coords)[:-1, :2], bottom, top, color, bay, storey, base, inward, shade, style)
+                self._ring(np.array(ring.coords)[:-1, :2], bottom, top, color, bay, storey, base, inward, shade, hidden, style)
 
-    def _ring(self, points, bottom, top, color, bay, storey, base, inward, shade, style) -> None:
+    def _ring(self, points, bottom, top, color, bay, storey, base, inward, shade, hidden, style) -> None:
         keep = np.linalg.norm(points - np.roll(points, 1, axis=0), axis=1) > 0.02
         points = points[keep]
         count = len(points)
@@ -140,14 +161,16 @@ class Mesh:
                 walked += lengths[i]
                 n0 = normals[i] + before[i] if position > 0 else normals[i]
                 n1 = normals[i] + normals[j] if position < len(run) - 1 else normals[i]
-                corners = []
-                for p, u, n in ((points[i], u0, n0), (points[j], u1, n1)):
-                    n = n / np.linalg.norm(n)
-                    for limit, dark in ((bottom, shade[0]), (top, shade[1])):
-                        z = height(p, limit)
-                        corners.append(self.vertex((p[0], p[1], z), (n[0], n[1], 0), color, (u, (z - base) / storey), shade=dark, **style))
-                a, b, c, d = corners  # near-bottom, near-top, far-bottom, far-top
-                self.indices += [a, c, d, a, d, b] if not inward else [a, d, c, a, b, d]
+                for near, far in showing(points[i], points[j], hidden):
+                    corners = []
+                    for t in (near, far):
+                        p, n = points[i] * (1 - t) + points[j] * t, n0 * (1 - t) + n1 * t
+                        n = n / np.linalg.norm(n)
+                        for limit, dark in ((bottom, shade[0]), (top, shade[1])):
+                            z = height(p, limit)
+                            corners.append(self.vertex((p[0], p[1], z), (n[0], n[1], 0), color, (u0 * (1 - t) + u1 * t, (z - base) / storey), shade=dark, **style))
+                    a, b, c, d = corners  # near-bottom, near-top, far-bottom, far-top
+                    self.indices += [a, c, d, a, d, b] if not inward else [a, d, c, a, b, d]
 
     def fade(self, shape, source, reach, z, color, alpha) -> None:
         """A level polygon that fades out over `reach` meters from `source`: a shadow in a corner."""

@@ -279,7 +279,7 @@ def main() -> int:
     lines = load_json(REPO / "data/campus/lines.geojson")["features"]
     footpaths = load_json(REPO / "data/osm/footpaths.geojson")["features"]
     plans_path = REPO / plans_module.PATH
-    plans = [] if public or not plans_path.exists() else load_json(plans_path)["features"]
+    plans = {} if public or not plans_path.exists() else load_json(plans_path)
 
     scene_sources = {
         "looks": load_json(REPO / "data/campus/looks.json"),
@@ -302,7 +302,7 @@ def main() -> int:
     corridors = lines_module.attach_lines(connections, lines, issues)
     assign_floors(buildings, connections, issues)
     drop_unknown_levels(doors, buildings)
-    traced = plans_module.read(plans, buildings, issues)
+    traced = plans_module.read(plans, buildings, doors, issues)
     frame = LocalFrame(campus["origin"])
     lines_module.check_corridors_inside(corridors, buildings, frame, issues)
     lines_module.check_lines_meet(lines, frame, issues)
@@ -380,7 +380,7 @@ def main() -> int:
         f"{len(walking_graph['edges'])} graph edges, {len(photo_copies)} photos into {OUTPUT_DIR.relative_to(REPO)}"
     )
     if plans:
-        print(f"Halls on {len(traced.floors)} floors of {len({code for code, _ in traced.floors})} buildings come from {plans_module.PATH}: don't ship this bundle. `make data-public` leaves them out and updates docs/coverage.md.")
+        print(f"Halls on {len(traced.floors)} floors of {len({code for code, _ in traced.floors})} buildings come from {plans_module.PATH}, which isn't in git. `make data-public` leaves them out and updates docs/coverage.md.")
     print(f"3D scene: {scene_stats['triangles']} triangles, {scene_stats['trees']} trees, {scene_stats['bytes'] / 1e6:.1f} MB")
     return 0
 

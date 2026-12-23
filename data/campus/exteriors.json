@@ -1,5 +1,5 @@
 {
-  "comment": "What each building looks like from outside, set by hand by eye. Every building has a frame of its own: `at` is its corner [longitude, latitude], u runs along `bearing` (degrees clockwise from north) and v to the left of u, both in meters. `look`, `wall` and `roof` dress every block that has none of its own; a wall color goes with any look from looks.json. blocks are in order, and one that starts on the ground replaces whatever came before it there. A block covers `area` [u0, v0, u1, v1], a `ring` of points, a `box` [u, v, length, width, degrees], a `circle` [u, v, radius] or an OSM `part`, or else the whole outline, less `inset` meters. `shape` is its roof: flat, or rising by `rise` as a slope, vault (a quarter round), gable, teeth (`count` gables), hip or dome (down to `to` of its size), `toward` the side it rises to. Everything keeps to the outline unless `free`. panel is a facade hung on a wall, ribs are buttresses along a line, and pipe, skylights and solar are what they say.",
+  "comment": "What each building looks like from outside, set by hand by eye. Every building has a frame of its own: `at` is its corner [longitude, latitude], u runs along `bearing` (degrees clockwise from north) and v to the left of u, both in meters. `look`, `wall` and `roof` dress every block that has none of its own; a wall color goes with any look from looks.json. blocks are in order, and one that starts on the ground replaces whatever came before it there. A block covers `area` [u0, v0, u1, v1], turned about its middle by `turn` degrees (its own, or the building's), a `ring` of points, a `box` [u, v, length, width, degrees], a `circle` [u, v, radius] or an OSM `part`, or else the whole outline, less `inset` meters. `shape` is its roof: flat, or rising by `rise` as a slope, vault (a quarter round), gable, teeth (`count` gables), hip or dome (down to `to` of its size), `toward` the side it rises to. Everything keeps to the outline unless `free`. panel is a facade hung along a line on the walls within `reach` meters of it (1.6 if it doesn't say), ribs are buttresses along a line, and pipe, skylights and solar are what they say.",
   "buildings": {
     "AL": {"at": [-80.5419399, 43.4686232], "bearing": 63.76, "look": "concreteFins", "wall": "#997864", "roof": "#B7AFA5", "blocks": [
       {"top": 6},
@@ -31,7 +31,7 @@
       {"area": [28, 21, 36, 26], "bottom": 9, "top": 12, "look": "plain", "wall": "#EDEFEE"},
       {"area": [48, 9, 60, 14], "bottom": 9, "top": 11, "look": "plain", "wall": "#C9CED2"}
     ]},
-    "BMH": {"at": [-80.5457508, 43.4730883], "bearing": 63.45, "look": "orangeBrick", "roof": "#BCB5AC", "blocks": [
+    "BMH": {"at": [-80.5457508, 43.4730883], "bearing": 63.45, "turn": 1.5, "look": "orangeBrick", "roof": "#BCB5AC", "blocks": [
       {"top": 8.4},
       {"part": "way/1028284853", "top": 12.8},
       {"part": "way/1028284859", "top": 8.6},
@@ -43,7 +43,7 @@
       {"area": [64, 60, 78, 72], "top": 11, "look": "skylight", "roof": "#7FA9B8", "parapet": false},
       {"circle": [32, 44, 3.2], "bottom": 8.6, "top": 8.8, "rise": 3, "shape": "hip", "to": 0.35, "look": "plain", "wall": "#B5714A", "roof": "#7A4B32"},
       {"panel": [8, 69.9, 40, 70.6], "bottom": 0.4, "top": 11, "look": "tealRibbon"},
-      {"panel": [9, 87.2, 40, 86], "bottom": 4.4, "top": 11, "look": "ribbonDark"}
+      {"reach": 3, "panel": [9, 87.2, 40, 86], "bottom": 4.4, "top": 11, "look": "ribbonDark"}
     ]},
     "C2": {"at": [-80.5432156, 43.4717745], "bearing": 63.8, "look": "brownBrick", "wall": "#936554", "roof": "#B2A89D", "blocks": [
       {"top": 12},
@@ -70,21 +70,20 @@
       {"area": [207, 9, 247, 50], "top": 11.6, "look": "stairBrick", "wall": "#CDAE84", "roof": "#B2AEA7", "units": 2},
       {"area": [228, 14, 247, 30], "top": 6, "look": "stairBrick", "wall": "#CDAE84"}
     ]},
-    "CPH": {"at": [-80.5400721, 43.4712888], "bearing": 148.47, "look": "brownBrick", "wall": "#A7725A", "roof": "#B9B1A7", "blocks": [
+    "CPH": {"at": [-80.5400721, 43.4712888], "bearing": 148.47, "turn": -5.5, "look": "brownBrick", "wall": "#A7725A", "roof": "#B9B1A7", "blocks": [
       {"top": 8.4},
       {"area": [-1, 15, 56, 50], "top": 11.6},
       {"area": [51, -1, 77, 23.5], "top": 11, "wall": "#AD7259"},
-      {"panel": [52.5, 2.5, 58.5, 0.6], "bottom": 8, "top": 12, "look": "whiteBand"},
-      {"area": [53, 2, 75, 21], "bottom": 11, "top": 12.6, "look": "whiteBand", "wall": "#C6D3DA", "roof": "#E9EAE6"},
+      {"area": [51, -1, 77, 23.5], "inset": 1.2, "bottom": 11, "top": 12.6, "look": "whiteBand", "wall": "#C6D3DA", "roof": "#E9EAE6"},
       {"part": "way/1028284841", "top": 15.8},
       {"area": [100, 19, 125, 41], "bottom": 6, "top": 15.8},
-      {"area": [104, 20, 120, 40], "top": 5.2},
+      {"area": [104, 20, 120, 40], "top": 6},
       {"part": "way/1028284846", "bottom": 5, "top": 12.4},
       {"area": [118, 36, 128, 50], "top": 15.8, "look": "plain"},
+      {"area": [84, 10, 97.6, 22], "top": 13.8, "look": "plain"},
       {"circle": [97, 17, 3.6], "top": 16.6, "look": "plain", "wall": "#B97352", "free": true},
-      {"area": [84, 10, 96, 22], "top": 13.8, "look": "plain"},
       {"skylights": [56, 41, 112, 33], "count": 7, "size": [4, 1.1], "z": 15.8, "height": 0.7, "wall": "#EDEFEE"},
-      {"circle": [54, 51, 3.2], "bottom": 15.8, "top": 16, "rise": 3, "shape": "hip", "to": 0.02, "look": "skylight", "roof": "#8FC6D8"}
+      {"circle": [60.4, 51.4, 3.2], "bottom": 15.8, "top": 16, "rise": 3, "shape": "hip", "to": 0.02, "look": "skylight", "roof": "#8FC6D8"}
     ]},
     "DC": {"at": [-80.5434638, 43.4728094], "bearing": 154.59, "look": "terrace", "roof": "#C0BBB2", "blocks": [
       {"area": [2, 66, 124, 111], "top": 15.4},
@@ -129,10 +128,10 @@
       {"bottom": 8, "top": 8, "rise": 4.8, "shape": "hip", "to": 0.66, "look": "seams", "wall": "#4A5563", "roof": "#4A5563"},
       {"part": "way/513745232", "bottom": 11, "top": 42},
       {"area": [14, 13, 36, 36], "bottom": 42, "top": 42.1, "rise": 4.4, "shape": "hip", "to": 0.6, "look": "plain", "wall": "#7E6A60", "roof": "#9A8878"},
-      {"area": [20, 8.6, 31, 14.6], "bottom": 42, "top": 42.2, "rise": 4, "shape": "slope", "toward": "+v", "look": "skylight"},
+      {"area": [20, 9.4, 31, 15.6], "bottom": 42, "top": 42.2, "rise": 2.6, "shape": "slope", "toward": "+v", "look": "skylight"},
       {"area": [10, 30, 14, 35], "bottom": 42, "top": 44, "look": "plain", "wall": "#8E8279"}
     ]},
-    "DWE": {"at": [-80.5401218, 43.4692974], "bearing": 59.24, "look": "tallWindows", "wall": "#A77158", "roof": "#B9B2A8", "blocks": [
+    "DWE": {"at": [-80.5401218, 43.4692974], "bearing": 59.24, "turn": -4, "look": "tallWindows", "wall": "#A77158", "roof": "#B9B2A8", "blocks": [
       {"top": 11.8},
       {"part": "way/1028284849", "top": 8.6},
       {"area": [118, 38, 150, 48], "bottom": 8.6, "top": 10.8, "look": "whiteBand", "wall": "#D9D6CD", "roof": "#C9C4BA"},
@@ -146,9 +145,9 @@
       {"part": "way/1028284835", "top": 9},
       {"ring": [[0, 8.4], [9.4, 0], [56, 53], [46, 62]], "top": 12, "look": "whiteFins"},
       {"box": [50, 73.5, 34, 8, -40.4], "bottom": 12, "top": 15.6, "look": "whiteBand", "wall": "#B9A28C", "roof": "#B7B0A7"},
-      {"box": [38, 83.6, 8, 5, -40.4], "bottom": 15.6, "top": 17, "look": "plain", "wall": "#C3B7A6"}
+      {"box": [40.9, 81.3, 8, 5, -40.4], "bottom": 15.6, "top": 17, "look": "plain", "wall": "#C3B7A6"}
     ]},
-    "E3": {"at": [-80.5410704, 43.4708569], "bearing": 51.63, "look": "brownBrick", "wall": "#A4745B", "roof": "#BCB5AC", "blocks": [
+    "E3": {"at": [-80.5410704, 43.4708569], "bearing": 51.63, "turn": -11.8, "look": "brownBrick", "wall": "#A4745B", "roof": "#BCB5AC", "blocks": [
       {"top": 5.6, "units": 6},
       {"part": "way/1029073390", "top": 9.6, "wall": "#BC7455", "units": 2},
       {"area": [33, 8, 47, 20], "top": 11.6, "wall": "#BC7455"},
@@ -160,7 +159,8 @@
       {"part": "way/1029073386", "top": 5},
       {"part": "way/1029073387", "top": 8.8, "wall": "#BC7455"},
       {"part": "way/1029073388", "top": 12.4, "wall": "#BC7455"},
-      {"part": "way/1029073382", "top": 14.6, "look": "curtain", "roof": "#C9C1B6"}
+      {"part": "way/1029073382", "top": 15.4, "look": "curtain", "roof": "#C9C1B6"},
+      {"area": [112, 62.8, 119.5, 67.9], "top": 15.4, "look": "curtain", "roof": "#C9C1B6"}
     ]},
     "E5": {"at": [-80.5405099, 43.4732331], "bearing": 152.14, "look": "waves", "roof": "#C4BEB6", "blocks": [
       {"inset": 1.2, "top": 6.6, "look": "darkGlass"},
@@ -172,14 +172,14 @@
       {"circle": [45, 12.5, 2.4], "bottom": 33.5, "top": 34.6, "look": "plain", "wall": "#C9CED2", "roof": "#59636B", "parapet": false},
       {"panel": [52, 0.0, 62, 0.0], "bottom": 10, "top": 18, "look": "darkGlass"},
       {"panel": [104.1, 3, 104.1, 11], "bottom": 6.8, "top": 15, "look": "tealGlass"},
-      {"panel": [104.1, 24, 104.1, 29], "bottom": 6.8, "top": 28.2, "look": "tealGlass"}
+      {"panel": [104.1, 24, 104.1, 28.6], "bottom": 6.8, "top": 28.2, "look": "tealGlass"}
     ]},
     "E6": {"at": [-80.5390364, 43.4731397], "bearing": 152.32, "look": "slatePlain", "roof": "#BEB9B2", "blocks": [
       {"top": 19.4},
       {"area": [4, 5, 48, 31], "bottom": 19.4, "top": 25, "look": "plain", "wall": "#B9C6D2", "roof": "#C6C1B8"},
       {"area": [12, 11, 38, 22], "top": 23.6, "bottom": 19.4, "look": "plain", "wall": "#B9C6D2", "roof": "#ABAFB1"},
-      {"area": [14, 13, 22, 20], "bottom": 25, "top": 27.2, "look": "plain", "wall": "#C9CED2"},
-      {"area": [26, 13, 34, 20], "bottom": 25, "top": 27.2, "look": "plain", "wall": "#C9CED2"},
+      {"area": [14, 13, 22, 20], "bottom": 23.6, "top": 27.2, "look": "plain", "wall": "#C9CED2"},
+      {"area": [26, 13, 34, 20], "bottom": 23.6, "top": 27.2, "look": "plain", "wall": "#C9CED2"},
       {"area": [43, 8, 53, 17], "bottom": 19.4, "top": 23, "look": "plain", "wall": "#C9CED2", "units": 2},
       {"panel": [8, 36.2, 49, 36.2], "bottom": 4, "top": 18.8, "look": "slatePanel"},
       {"panel": [57.1, 12, 57.1, 28], "bottom": 4, "top": 18.8, "look": "slatePanel"},
@@ -198,11 +198,12 @@
       {"area": [20, 60, 32, 71.2], "top": 24.6, "look": "plain", "wall": "#E2E3DF", "roof": "#C9C8C2"},
       {"area": [58, 12, 71, 24], "top": 24, "look": "plain", "wall": "#E2E3DF", "roof": "#C9C8C2"},
       {"area": [44, 60, 54, 68], "bottom": 21, "top": 23.4, "look": "plain", "wall": "#E2E3DF"},
-      {"panel": [20, 38, 20, 58], "bottom": 4, "top": 20.4, "look": "tealGlass"},
+      {"panel": [20, 50.4, 20, 58], "bottom": 4, "top": 20.4, "look": "tealGlass"},
+      {"panel": [20, 38, 20, 50], "bottom": 4, "top": 8.4, "look": "tealGlass"},
       {"panel": [71.2, 38, 71.2, 60], "bottom": 4, "top": 20.4, "look": "tealGlass"},
       {"area": [58, 46, 64, 52], "bottom": 21, "top": 22.8, "look": "plain", "wall": "#C9CED2"}
     ]},
-    "ERC": {"at": [-80.5445318, 43.4733977], "bearing": 65.5, "look": "greyPanel", "roof": "#C8CAC9", "blocks": [
+    "ERC": {"at": [-80.5445318, 43.4733977], "bearing": 65.5, "turn": 2, "look": "greyPanel", "roof": "#C8CAC9", "blocks": [
       {"top": 12.8},
       {"area": [12, 9, 31, 26], "top": 10.6, "roof": "#ABADAD", "units": 5},
       {"area": [0, 0, 7, 7], "top": 15, "look": "plain", "wall": "#AD6C4F"},
@@ -247,16 +248,12 @@
       {"solar": [16, 24, 40, 30], "z": 18.8},
       {"area": [19, 13, 27, 21], "bottom": 18.8, "top": 19.2, "rise": 2.6, "shape": "slope", "toward": "+u", "look": "plain", "wall": "#EDEFEE", "roof": "#BBD4E6"},
       {"area": [30, 13, 38, 21], "bottom": 18.8, "top": 19.2, "rise": 2.6, "shape": "slope", "toward": "+u", "look": "plain", "wall": "#EDEFEE", "roof": "#BBD4E6"},
-      {"pipe": [[24, -0.8, 0], [27, -0.2, 5.6]], "radius": 0.38, "wall": "#EDEFEE"},
-      {"pipe": [[36, -0.8, 0], [39, -0.2, 5.6]], "radius": 0.38, "wall": "#EDEFEE"},
-      {"pipe": [[48, -0.8, 0], [51, -0.2, 5.6]], "radius": 0.38, "wall": "#EDEFEE"},
-      {"pipe": [[60, -0.8, 0], [63, -0.2, 5.6]], "radius": 0.38, "wall": "#EDEFEE"},
       {"panel": [-0.2, 29, -0.2, 35], "bottom": 5.6, "top": 18.8, "look": "plain", "wall": "#C9D94E"}
     ]},
     "EXP": {"at": [-80.5466272, 43.4736477], "bearing": 153.2, "look": "orangeBrick", "roof": "#BFBAB2", "blocks": [
       {"top": 8.6},
       {"part": "way/1028284863", "top": 17.4, "units": 2},
-      {"panel": [-0.2, 0, -0.2, 40], "bottom": 8.4, "top": 17.8, "look": "slatePanel"},
+      {"panel": [0.1, 0, 0.1, 34], "bottom": 8.4, "top": 17.8, "look": "slatePanel"},
       {"panel": [0, -0.2, 40, -0.2], "bottom": 8.4, "top": 17.8, "look": "slatePanel"},
       {"panel": [40.2, 2, 40.2, 26], "bottom": 8.4, "top": 17.8, "look": "slatePanel"},
       {"panel": [40.2, 0, 40.2, 3], "bottom": 0.4, "top": 17.8, "look": "tealGlass"},
@@ -283,7 +280,7 @@
       {"area": [84, 20, 96, 33], "bottom": 12, "top": 15.6},
       {"area": [34, 14, 44, 24], "bottom": 12, "top": 15.6},
       {"area": [52, 42, 60, 50], "bottom": 12, "top": 14.4, "look": "whiteBand", "wall": "#EDEFEE", "roof": "#EDEFEE"},
-      {"area": [60, 28, 63, 38], "top": 9, "look": "plain"},
+      {"area": [61.2, 28, 63.4, 38], "top": 9, "look": "plain"},
       {"skylights": [76, 34, 82, 34], "count": 4, "size": [0.9, 4], "z": 12, "height": 0.6, "wall": "#EDEFEE"}
     ]},
     "LHI": {"at": [-80.5462229, 43.4727881], "bearing": 61.75, "look": "orangeBrick", "roof": "#C0B9B0", "blocks": [
@@ -292,23 +289,23 @@
       {"area": [32, 0, 50, 43], "top": 8.6},
       {"area": [32, 0, 50, 14], "top": 5.4},
       {"area": [38, 14, 50, 24], "top": 7},
-      {"panel": [33, 43.2, 38, 40.2], "bottom": 0.3, "top": 8.2, "look": "tealGlass"},
+      {"panel": [32.9, 43, 36.4, 43], "bottom": 0.3, "top": 8.2, "look": "tealGlass"},
       {"panel": [31.8, 10, 31.8, 20], "bottom": 0.3, "top": 5, "look": "tealGlass"}
     ]},
     "M3": {"at": [-80.5442123, 43.4729051], "bearing": 63.38, "look": "redBrick", "wall": "#C2583C", "roof": "#C4C0B9", "blocks": [
       {"top": 17.6},
-      {"panel": [1.8, 11, 1.8, 36], "bottom": 0.4, "top": 17.2, "look": "tealRibbon"},
+      {"reach": 4, "panel": [1.8, 11, 1.8, 36], "bottom": 0.4, "top": 17.2, "look": "tealRibbon"},
       {"panel": [10, -0.2, 33, -0.2], "bottom": 0.4, "top": 17.2, "look": "tealRibbon"},
       {"panel": [10, 45.3, 37, 45.3], "bottom": 0.4, "top": 17.2, "look": "tealRibbon"},
       {"panel": [46.9, 9, 46.9, 38], "bottom": 0.4, "top": 13, "look": "tealRibbon"},
-      {"panel": [43, 38, 43, 46.8], "bottom": 0.4, "top": 17.2, "look": "tealGlass"},
+      {"panel": [43.5, 40.7, 43.5, 46.8], "bottom": 0.4, "top": 17.2, "look": "tealGlass"},
       {"panel": [43.1, 0.2, 43.1, 6], "bottom": 0.4, "top": 17.2, "look": "tealGlass"},
       {"part": "way/154056476", "top": 17.6},
       {"area": [30, 5, 39, 42], "bottom": 17.6, "top": 21.4, "look": "whiteBand", "wall": "#EDEFEE"},
       {"area": [22, 28, 31, 42], "bottom": 17.6, "top": 21.4, "look": "whiteBand", "wall": "#EDEFEE"},
       {"area": [10, 14, 15, 19], "bottom": 17.6, "top": 19.2, "look": "plain", "wall": "#EDEFEE"}
     ]},
-    "MC": {"at": [-80.5445014, 43.4723549], "bearing": 159.57, "look": "precast", "roof": "#BEB9B0", "blocks": [
+    "MC": {"at": [-80.5445014, 43.4723549], "bearing": 159.57, "turn": 6, "look": "precast", "roof": "#BEB9B0", "blocks": [
       {"inset": 3.2, "top": 11.9, "look": "recess"},
       {"bottom": 11.9, "top": 20.3},
       {"ribs": [9, 6, 3.6, 54], "every": 5.2, "bottom": 0, "top": 11.9},
@@ -328,7 +325,7 @@
       {"area": [17, 5, 33, 20], "bottom": 20.3, "top": 24, "look": "plain"},
       {"area": [51, 46, 65, 60], "bottom": 20.3, "top": 24, "look": "plain"},
       {"area": [59, 7, 75, 24], "bottom": 20.3, "top": 24.4, "look": "plain"},
-      {"skylights": [79, 21, 79, 55], "count": 6, "size": [4.6, 5.4], "z": 17.6, "height": 2.9, "wall": "#5B6A76"},
+      {"skylights": [80.9, 23.3, 77.6, 52.8], "count": 6, "size": [5.2, 2.7], "z": 17.6, "height": 2.9, "wall": "#5B6A76"},
       {"area": [6, 30, 11, 39], "bottom": 20.3, "top": 22, "look": "plain", "wall": "#A9ADB0"}
     ]},
     "ML": {"at": [-80.5432076, 43.4685282], "bearing": 64.89, "look": "concreteFins", "wall": "#9D735C", "roof": "#BAB3A9", "blocks": [
@@ -348,10 +345,10 @@
       {"area": [-1, -1, 38, 48], "top": 12.8, "look": "tealRibbon", "wall": "#AD654D"},
       {"part": "way/1027426951", "top": 6},
       {"part": "way/1027426953", "top": 16.8, "look": "whiteBand", "wall": "#EDEFEE", "roof": "#CDBFAC"},
-      {"panel": [23.5, 2.6, 33, 6.4], "bottom": 0.4, "top": 12, "look": "tealGlass"},
+      {"reach": 5, "panel": [23.5, 2.6, 33, 6.4], "bottom": 0.4, "top": 12, "look": "tealGlass"},
       {"panel": [37.6, 22, 37.8, 34], "bottom": 0.4, "top": 12, "look": "tealGlass"}
     ]},
-    "OPT": {"at": [-80.5465314, 43.4760618], "bearing": 154.56, "look": "brownBrick", "wall": "#976E58", "roof": "#B5AEA6", "blocks": [
+    "OPT": {"at": [-80.5465314, 43.4760618], "bearing": 154.56, "turn": 2, "look": "brownBrick", "wall": "#976E58", "roof": "#B5AEA6", "blocks": [
       {"top": 8.6},
       {"area": [-1, 30, 28, 98], "top": 7.4},
       {"area": [25, 40, 79, 98], "top": 10.6},
@@ -364,7 +361,7 @@
     ]},
     "PAC": {"at": [-80.5457856, 43.4717969], "bearing": 16.64, "look": "brownBrick", "wall": "#A47258", "roof": "#BCB6AD", "blocks": [
       {"top": 7},
-      {"part": "way/1029165526", "top": 17.2, "roof": "#F1F0EA", "look": "plain", "wall": "#D9D3C6"},
+      {"part": "way/1029165526", "top": 17.2, "roof": "#DEDDD6", "look": "plain", "wall": "#D9D3C6"},
       {"part": "way/1029165521", "top": 7.4, "rise": 8.4, "shape": "slope", "toward": "+u", "look": "seams", "wall": "#6C747B"},
       {"part": "way/1029165520", "top": 7.4, "rise": 8.4, "shape": "slope", "toward": "-v", "look": "seams", "wall": "#6C747B"},
       {"part": "way/1029165519", "top": 7.6, "rise": 8, "shape": "slope", "toward": "-u", "look": "seams", "wall": "#6C747B"},
@@ -376,7 +373,7 @@
       {"part": "way/1029165514", "top": 8.4, "roof": "#BCB5AB", "units": 3},
       {"part": "way/1029165516", "top": 5.2, "roof": "#D5D2CA", "units": 5}
     ]},
-    "PAS": {"at": [-80.5432404, 43.4675655], "bearing": 147.64, "look": "brownBrick", "wall": "#A47058", "roof": "#BBB3AB", "blocks": [
+    "PAS": {"at": [-80.5432404, 43.4675655], "bearing": 147.64, "turn": -5.5, "look": "brownBrick", "wall": "#A47058", "roof": "#BBB3AB", "blocks": [
       {"top": 17},
       {"part": "way/1027241360", "top": 4.4, "look": "ribbonDark", "wall": "#A47058", "roof": "#B08468"},
       {"part": "way/1027241355", "top": 8.6},
@@ -387,7 +384,7 @@
       {"ring": [[53, 75], [53, 68], [56, 64], [59, 64], [63, 68], [62, 70], [59, 75]], "top": 20, "look": "plain"},
       {"ring": [[58, 32], [64, 26], [70, 26], [73, 33], [72, 45], [66, 52], [59, 48]], "bottom": 17, "top": 20.4, "look": "concreteBand"},
       {"area": [74, 6, 90, 17], "bottom": 17, "top": 20, "look": "concreteBand"},
-      {"area": [100, 38, 113, 52], "bottom": 17, "top": 20, "look": "concreteBand"},
+      {"area": [104.6, 38, 114, 52], "bottom": 17, "top": 20, "look": "concreteBand"},
       {"area": [4, 40, 11, 48], "bottom": 8.6, "top": 11, "look": "plain", "wall": "#EDEFEE"},
       {"skylights": [18, 45, 46, 45], "count": 4, "size": [1.8, 5], "z": 8.6, "height": 0.8, "wall": "#8FC6D8"}
     ]},
@@ -428,8 +425,8 @@
       {"part": "way/1027581486", "bottom": 8.4, "top": 20.6, "look": "glassFins"},
       {"part": "way/1027581485", "top": 16.6, "look": "glassFins", "roof": "#B5B0A7"},
       {"area": [77, 52, 88, 62], "top": 14, "look": "darkGlass"},
-      {"panel": [14.2, 49.4, 17, 49.4], "bottom": 0.4, "top": 4.2, "look": "plain", "wall": "#C24A38"},
-      {"panel": [17, 41.2, 17, 66], "bottom": 0.3, "top": 4, "look": "plain", "wall": "#C24A38"},
+      {"free": true, "panel": [14.2, 49.4, 17, 49.4], "bottom": 0.4, "top": 4.2, "look": "plain", "wall": "#C24A38"},
+      {"free": true, "panel": [17, 41.2, 17, 49.65], "bottom": 0.3, "top": 4, "look": "plain", "wall": "#C24A38"},
       {"part": "way/1027581491", "top": 24.8, "look": "honeycomb", "roof": "#C4C9CB"},
       {"area": [58, 17, 88, 35], "top": 21, "look": "plain", "wall": "#B4BABD", "roof": "#ABB0B0"},
       {"pipe": [[62, 22, 21], [62, 22, 28.4]], "radius": 0.95, "wall": "#EDEFEE"},
@@ -441,9 +438,9 @@
       {"pipe": [[74, 22, 21], [74, 22, 28.4]], "radius": 0.95, "wall": "#EDEFEE"},
       {"pipe": [[74, 28, 21], [74, 28, 28.4]], "radius": 0.95, "wall": "#EDEFEE"},
       {"area": [77, 20, 86, 32], "bottom": 21, "top": 23.8, "look": "plain", "wall": "#C9CED2"},
-      {"area": [50, 43, 63, 50], "bottom": 20.6, "top": 21.2, "look": "curtain", "roof": "#7FB2D6", "parapet": false}
+      {"area": [54.6, 43.5, 66, 50], "bottom": 20.6, "top": 21.2, "look": "curtain", "roof": "#7FB2D6", "parapet": false}
     ]},
-    "RCH": {"at": [-80.5409991, 43.4699805], "bearing": 68.09, "look": "brownBrick", "wall": "#A4745B", "roof": "#BCB5AC", "blocks": [
+    "RCH": {"at": [-80.5409991, 43.4699805], "bearing": 68.09, "turn": 5.5, "look": "brownBrick", "wall": "#A4745B", "roof": "#BCB5AC", "blocks": [
       {"top": 6},
       {"part": "way/1028424112", "top": 9.4, "look": "seams", "wall": "#4E5964", "roof": "#BAB3AA"},
       {"area": [10, 10, 28, 24], "top": 7.6},
@@ -459,7 +456,7 @@
       {"area": [2, 17, 13, 27], "top": 7},
       {"area": [43, 17, 58, 31], "bottom": 7.4, "top": 9.6, "look": "curtain", "wall": "#DDE6EA", "roof": "#EEF2F3"}
     ]},
-    "SLC": {"at": [-80.544811, 43.4712233], "bearing": 0.36, "look": "brownBrick", "wall": "#976F58", "roof": "#B8B0A7", "blocks": [
+    "SLC": {"at": [-80.544811, 43.4712233], "bearing": 0.36, "turn": -16.5, "look": "brownBrick", "wall": "#976F58", "roof": "#B8B0A7", "blocks": [
       {"top": 4.6},
       {"area": [3, 28, 12, 40], "top": 6.6},
       {"area": [6, 48, 16, 58], "top": 5.6},
@@ -477,25 +474,25 @@
       {"part": "way/1027588306", "top": 11.6, "wall": "#C2AC90", "look": "terrace", "units": 2},
       {"part": "way/1027588307", "top": 6.4, "look": "terrace", "wall": "#D8D3C8", "roof": "#C9C3B8"},
       {"part": "way/951370624", "top": 4.4, "roof": "#6E8050", "look": "terrace", "wall": "#D8D3C8"},
-      {"part": "way/1027588310", "top": 12.4, "look": "slatePanel", "wall": "#4B5563", "roof": "#ECECE7", "units": 2},
-      {"part": "way/1027588309", "top": 16.8, "look": "slatePanel", "wall": "#4B5563", "roof": "#F2F2EE", "units": 1},
+      {"part": "way/1027588310", "top": 12.4, "look": "slatePanel", "wall": "#4B5563", "roof": "#DADBD7", "units": 2},
+      {"part": "way/1027588309", "top": 16.8, "look": "slatePanel", "wall": "#4B5563", "roof": "#E0E1DD", "units": 1},
       {"panel": [95.2, 15.4, 164.6, 52.2], "bottom": 3.6, "top": 13.2, "look": "greenFins"},
-      {"panel": [94, 15.3, 90.5, 31], "bottom": 3.6, "top": 13.2, "look": "tealGlass"},
+      {"reach": 4, "panel": [94, 15.3, 90.5, 31], "bottom": 3.6, "top": 13.2, "look": "tealGlass"},
       {"panel": [164.8, 53.4, 176, 61.4], "bottom": 0.4, "top": 13, "look": "tealGlass"},
       {"skylights": [33, 42, 33, 50], "count": 4, "size": [1.3, 1.3], "z": 10, "height": 0.5, "wall": "#EDEFEE"},
       {"skylights": [36, 42, 36, 50], "count": 4, "size": [1.3, 1.3], "z": 10, "height": 0.5, "wall": "#EDEFEE"},
       {"skylights": [39, 42, 39, 50], "count": 4, "size": [1.3, 1.3], "z": 10, "height": 0.5, "wall": "#EDEFEE"}
     ]},
-    "STC": {"at": [-80.5438197, 43.4701263], "bearing": 65.88, "look": "zigzag", "roof": "#D5D8D6", "blocks": [
+    "STC": {"at": [-80.5438197, 43.4701263], "bearing": 65.88, "turn": 3, "look": "zigzag", "roof": "#D5D8D6", "blocks": [
       {"top": 6.6, "look": "curtain", "wall": "#7FA8BC", "roof": "#C4C8C8"},
       {"part": "way/1027437253", "top": 5},
-      {"ring": [[10, 50], [10, 33], [21, 33], [21, 27.2], [32, 27.2], [32, 20.6], [43, 20.6], [43, 14.2], [54, 14.2], [54, 9.2], [66, 9.2], [66, 3], [80.5, 3], [79, 50.6], [8, 50]], "bottom": 6.4, "top": 21},
+      {"ring": [[10, 47.55], [10, 33], [21, 33], [21, 27.2], [32, 27.2], [32, 20.6], [43, 20.6], [43, 14.2], [54, 14.2], [54, 9.2], [66, 9.2], [66, 3], [80.5, 3], [78.6, 50.9], [55.3, 49.68], [23, 48.15]], "bottom": 6.4, "top": 21},
       {"area": [0, 39, 10, 51], "top": 6},
       {"area": [8, 36, 16, 50.5], "top": 21, "look": "stairBrick"},
       {"area": [66, 0, 81, 9], "top": 7, "look": "stairBrick"},
       {"area": [69, 3, 81, 12], "top": 22.4, "look": "stairBrick"},
-      {"panel": [16, 46.9, 78, 50.4], "bottom": 9, "top": 21.4, "look": "fewWindows", "wall": "#EDEFEE"},
-      {"panel": [80.6, 12, 79.2, 50], "bottom": 9, "top": 21.4, "look": "fewWindows", "wall": "#EDEFEE"},
+      {"reach": 5, "panel": [16, 46.9, 78, 50.4], "bottom": 9, "top": 20.98, "look": "fewWindows", "wall": "#EDEFEE"},
+      {"panel": [80.6, 12, 79.2, 50], "bottom": 9, "top": 20.98, "look": "fewWindows", "wall": "#EDEFEE"},
       {"area": [24, 38, 58, 46], "bottom": 21, "top": 23.2, "look": "plain", "wall": "#C5CBCD", "roof": "#D9DCDB"},
       {"area": [60, 30, 74, 44], "bottom": 21, "top": 23, "look": "plain", "wall": "#C5CBCD", "roof": "#D9DCDB"},
       {"pipe": [[43, 34, 21], [43, 34, 28]], "radius": 0.8, "wall": "#C9CED2"},

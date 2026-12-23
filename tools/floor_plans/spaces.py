@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
 from scipy import ndimage
-from sheet import Fit, Sheet
+from sheet import METERS_PER_POINT, Fit, Sheet
 from tidy import PIXELS_PER_METER, wall_directions
 from treads import Row, rows
 
@@ -15,6 +16,7 @@ PAD = 3  # meters of picture around the building
 PICTURE = 1000  # choices are given in pixels of a picture this wide or tall
 PLUS = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)
 LETTERING = 1.7  # a mark smaller than this that touches nothing is a room number
+LONG = 0.9  # meters: no stroke of a letter is this long
 TREAD = (0.16, 0.46)  # how deep a step is
 SMALLEST_FLIGHT = 1.6  # square meters, on a stair layer
 SMALLEST_ROW = 2.5  # and where only a row of slots says it's a stair
@@ -28,6 +30,7 @@ class Spaces:
     stairs: np.ndarray
     rows: list[Row]  # the treads drawn on them
     inside: np.ndarray  # the building's mapped outline
+    lines: np.ndarray  # the walls that are drawn with long lines: no letter is
     origin: tuple[float, float]  # the picture's top left corner, in map meters
     directions: list[float]
     off: float
@@ -130,6 +133,14 @@ def sized(mask: np.ndarray, smallest: float, inside: np.ndarray) -> np.ndarray:
     return np.isin(found, [i for i in range(1, count) if smallest < sizes[i] < 70])
 
 
+def long_strokes(sheet: Sheet, fit: Fit) -> Sheet:
+    """The sheet with only the strokes that are longer than any part of a letter."""
+    points = LONG / (fit.scale * METERS_PER_POINT)
+    kept = copy.copy(sheet)
+    kept.strokes = [s for s in sheet.strokes if np.hypot(*np.ptp(np.array(s.points, float), axis=0)) > points]
+    return kept
+
+
 def split(
     sheet: Sheet, fit: Fit, outline, cuts: list = (), doorway: float | None = None, gaps: float | None = None
 ) -> Spaces:
@@ -143,6 +154,7 @@ def split(
     draw = lambda *kinds: sheet.picture(set(kinds), lambda p: pixels(fit(p)), size)
 
     walls = draw("wall", "window", "flat")
+    lines = long_strokes(sheet, fit).picture({"wall", "window", "flat"}, lambda p: pixels(fit(p)), size)
     blocked = draw("wall", "window", "stair", "elevator", "flat", *(() if doorway else ("door",)))
     zoom = PICTURE / max(size)
     for a, b in cuts:
@@ -176,4 +188,4 @@ def split(
         labels = split_at_doorways(free, doorway)
     area = np.bincount(labels.ravel()) / PIXELS_PER_METER**2
 
-    return Spaces(labels, area, walls, stairs, treads, inside, origin, directions, fit.off)
+    return Spaces(labels, area, walls, stairs, treads, inside, lines, origin, directions, fit.off)

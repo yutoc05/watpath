@@ -1,6 +1,6 @@
 # WatPath: Project Plan
 
-*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 148 floors traced from floor plans, joined by stairs. Its frame rate hasn't been measured on an iPhone, and the demo video and the README's clips still show the flat one. After that, the rest of polish and the door survey · Last updated 2026-12-23*
+*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 148 floors traced from floor plans, joined by stairs. On an iPhone 12 it's close to 60 fps. The demo video and the README's clips still show the flat one. After that, the rest of polish and the door survey · Last updated 2026-12-23*
 
 WatPath is an iPhone app for getting around the University of Waterloo main campus while staying indoors. It's closely modeled on *Toronto PATH Navigation* (Area 43 Labs). It has two map modes that share one camera, so switching between them feels like x-ray vision:
 
@@ -69,8 +69,8 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
   - With the floor plans, widths are real in every building. Without them they're real in DC, E5 and PSE, and assumed (3.2 m) everywhere else.
   - Corridors stay inside buildings: the compiler rejects one that doesn't. Every corridor leads to a bridge, a tunnel, a door or an adjoining building. Without the floor plans CIF, DP, ERC, LHI, M3, OPT and PAS have none, and PAC only has the SLC corridor reaching its edge.
   - Where OSM drew a bridge as a thin arm of a building's outline (E3's E5 bridge, SLC's MC bridge and others), the arm is cut out, so a bridge is only drawn once.
-  - Where two buildings touch (B1–ESC, CPH–DWE), the bridge is a short blue section of the corridor at the join.
-- [x] Halls and stairs traced from UW's floor plans in all 38 buildings (`make plans`). They stay private: see 5.1.
+  - Where two buildings touch (B1–ESC, CPH–DWE), their halls run straight on into each other, with no bridge between them.
+- [x] Halls and stairs traced from UW's floor plans in all 38 buildings (`make plans`). They aren't in git: see 5.1.
 - [x] The floor(s) a bridge or tunnel meets are labeled at its two ends.
 - [x] The same gestures and controls as Street Map. One exception: one-finger pans are ours, 1:1 with the finger and with no glide on release, since MapKit's fling momentum can't be switched off.
 - [x] Door markers never take touches: a drag that starts on one moves the map, and the map's tap handler hit-tests them. They give way to labels, floor numbers and each other.
@@ -179,8 +179,8 @@ Measure on the phone, with Instruments' Animation Hitches as well as app timers:
 ### 5.1 Sources
 - **OpenStreetMap:** building outlines and 3D parts, entrances, bridges and tunnels, indoor rooms, and the ground and trees. License is ODbL. The app shows "© OpenStreetMap contributors", and `data/` is licensed ODbL.
 - **Plant Operations' floor-plan index** (uwaterloo.ca/plant-operations/floor-plans): the public list of each building's floors, recorded as `floors` in the inventory. EXP isn't listed, and has BMH's floors.
-- **UW floor plans:** 149 sheets, downloaded with a student sign-in. They, and anything traced from them, stay in `data/private/` (gitignored) and never ship. `make data` uses them and `make data-public` doesn't. Keep the GitHub repo **private** until Plant Operations has OK'd publishing.
-- **The architects' published Level 3 plan of E5 and PSE:** traced into `interiors.geojson`. Settle whether that's fine before any public release.
+- **UW floor plans:** 149 sheets, downloaded with a student sign-in. Plant Operations lets this project use them as long as the documents themselves aren't made public, so they stay in `data/private/` (gitignored). What's traced from them is kept there too for now. `make data` uses it and `make data-public` doesn't.
+- **The architects' published Level 3 plan of E5 and PSE:** traced into `interiors.geojson`, for builds without UW's plans. Halls traced from UW's own can replace it.
 - **On-site survey:** verify every door and connection, and take every photo yourself.
 
 ### 5.2 Files
@@ -230,7 +230,7 @@ The output is deterministic. The Xcode build only *checks* that the bundle's sou
 
 The decisions, and why, are in [ADR-003](adr/003-routing.md).
 
-- **Graph:** built by the compiler (`graph.py`) into `graph.json`, about 6,400 nodes and 8,100 edges with the floor plans, on 148 floors.
+- **Graph:** built by the compiler (`graph.py`) into `graph.json`, about 6,700 nodes and 8,700 edges with the floor plans, on 148 floors.
   - **Indoors:** the floor plans' walking lines, or `lines.geojson` without them. Lines share exact vertices, so they split cleanly at every junction, and only on the same floor.
   - **Between floors:** stairs, where the plans have them. Without plans, stairs right where a connection comes in upstairs.
   - **Outdoors:** footpaths imported from OSM, keeping only the largest connected network.
@@ -308,6 +308,6 @@ watpath/
 | A MapKit update changes its camera | Medium | `MapKitFidelityTests` pins the model against recorded MapKit output |
 | Indoor location is inaccurate (Wi-Fi, ~10–30 m, no floor) | Certain | Show an accuracy halo, and never guess the floor; navigation is scrub-based anyway |
 | Campus changes (M4 in 2027, construction closures) | Certain | Data versioned in git; a `closed` flag on connections; recompile |
-| Publishing | Medium | The repo stays private; ask Plant Operations before making it public |
+| UW's plan documents get published | Low | They stay in `data/private/`, which git ignores |
 | 7-day free signing expiry | Certain | Weekly re-sign; demo video as backup for interviews |
 | Looking like a copy of the original | Low | Own name, branding and icon; no UW logos |

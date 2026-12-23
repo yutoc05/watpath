@@ -27,7 +27,7 @@
     {"id": "conn-b1-esc", "kind": "bridge", "ends": {"B1": ["2", "3"], "ESC": ["2", "3"]}, "verified": true},
     {"id": "conn-esc-eit-bridge", "kind": "bridge", "ends": {"ESC": ["3", "4"], "EIT": ["3", "4"]}, "verified": true},
     {"id": "conn-esc-eit-tunnel", "kind": "tunnel", "ends": {"ESC": ["1"], "EIT": ["1"]}, "verified": true},
-    {"id": "conn-cph-dwe", "kind": "bridge", "ends": {"CPH": ["3"], "DWE": ["3"]}, "verified": true},
+    {"id": "conn-cph-dwe", "kind": "link", "ends": {"CPH": ["1", "2"], "DWE": ["1", "2"]}, "verified": true, "note": "The buildings touch. Floors from UW's floor plans."},
     {"id": "conn-tc-sch", "kind": "tunnel", "ends": {"TC": ["B"], "SCH": ["1"]}, "verified": true},
     {"id": "conn-dc-e3", "kind": "link", "ends": {"DC": ["1", "2"], "E3": ["2", "3"]}, "verified": true, "note": "The CIM block is part of DC here; its floor 2 is DC's floor 2. Joined by a half-storey stair."},
     {"id": "conn-b1-b2", "kind": "link", "ends": {"B1": ["2"], "B2": ["2"]}, "note": "Floors confirmed.", "verified": true},

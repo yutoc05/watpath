@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
+from halls import drawn as shaded
 from spaces import Spaces
 from tidy import PIXELS_PER_METER, clean
 from walls import outline
@@ -14,10 +15,11 @@ SMALLEST = 25.0  # square meters: less is a stray mark, not a storey
 WIDEST_OPENING = 2.6  # meters of outer wall a sheet may leave open, for a door
 
 
-def storey(spaces: Spaces, building, whole: bool = False) -> list[Polygon]:
+def storey(spaces: Spaces, building, whole: bool = False, roof=()) -> list[Polygon]:
     """What the drawing's outer walls go around, within the building's mapped outline. Mapped
     outlines are surveyed and drawings are only fitted, so a floor that nearly fills its outline
-    takes all of it. So does a `whole` one, whose drawing leaves its outer walls too open to follow."""
+    takes all of it. So does a `whole` one, whose drawing leaves its outer walls too open to follow.
+    What stands on the `roof` beside it, like skylights, isn't part of it."""
     if whole:
         return [p for p in getattr(building, "geoms", [building])]
     walls = (spaces.walls > 0).astype(np.uint8)
@@ -27,7 +29,7 @@ def storey(spaces: Spaces, building, whole: bool = False) -> list[Polygon]:
     shut = cv2.morphologyEx(drawn, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
     outside = shut.copy()
     cv2.floodFill(outside, None, (0, 0), 2)
-    built = (outside != 2).astype(np.uint8)[pad:-pad, pad:-pad] & spaces.inside
+    built = (outside != 2).astype(np.uint8)[pad:-pad, pad:-pad] & spaces.inside & (1 - shaded(spaces, roof))
     built = cv2.morphologyEx(built, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
     if built.sum() > 0.93 * spaces.inside.sum():
         return [p for p in getattr(building, "geoms", [building])]

@@ -44,4 +44,35 @@ struct CutawayTests {
         cutaway[0] = 0
         #expect(cutaway.shows(basement) && !cutaway.shows(up))
     }
+
+    @Test func bridgesGoWithTheStoreysCutOffBelowThem() {
+        typealias End = SceneFile.Bridge.End
+        var cutaway = Cutaway(codes: ["A", "B"], floors: [[0, 4, 8], [0, 4, 8]], names: [["1", "2", "3"], ["1", "2", "3"]], shown: [1, 2])
+        let low = [End(building: 0, floor: 1), End(building: 1, floor: 1)]
+        let high = [End(building: 0, floor: 2), End(building: 1, floor: 2)]
+        #expect(cutaway.presence(joining: []) == 1)
+        // Both show at first, though one of them comes in over the floor shown in A.
+        #expect(cutaway.presence(joining: low) == 1 && cutaway.presence(joining: high) == 1)
+        // Going down in A takes away what would hang over it.
+        cutaway[0] = 0.75
+        #expect(cutaway.presence(joining: low) == 0.75 && cutaway.presence(joining: high) == 0.75)
+        cutaway[0] = 0
+        #expect(cutaway.presence(joining: low) == 0 && cutaway.presence(joining: high) == 0)
+        // Going down in B leaves nothing that the high one leads to.
+        cutaway[0] = 1
+        cutaway[1] = 1
+        #expect(cutaway.presence(joining: low) == 1 && cutaway.presence(joining: high) == 0)
+    }
+
+    @Test func whatIsOnABridgeShowsWithIt() {
+        var cutaway = Cutaway(codes: ["A", "B"], floors: [[0, 4, 8], [0, 4, 8]], names: [["1", "2", "3"], ["1", "2", "3"]], shown: [1, 1])
+        #expect(cutaway.shows(from: ("A", "2"), to: ("B", "2")) && cutaway.shows(from: ("A", "2"), to: ("A", "2")))
+        #expect(!cutaway.shows(from: ("A", "3"), to: ("B", "3")) && !cutaway.shows(from: ("A", "1"), to: ("A", "1")))
+        // With A taken down a floor, the bridge above it goes, and the stair up to it stays.
+        cutaway[0] = 0
+        #expect(!cutaway.shows(from: ("A", "2"), to: ("B", "2")) && !cutaway.shows(from: ("B", "2"), to: ("A", "2")))
+        #expect(cutaway.shows(from: ("A", "1"), to: ("A", "2")))
+        // Nothing is known about what isn't drawn, so it isn't hidden.
+        #expect(cutaway.shows(from: ("C", "1"), to: ("C", "1")) && cutaway.shows(from: ("C", "1"), to: ("D", "1")))
+    }
 }

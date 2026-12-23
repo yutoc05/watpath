@@ -98,6 +98,6 @@
     {"type": "Feature", "properties": {"kind": "tunnel", "connection": "conn-w187714493", "from": "RCH", "to": "DWE"}, "geometry": {"type": "LineString", "coordinates": [[-80.540682, 43.4700742], [-80.5405553, 43.4698876]]}},
     {"type": "Feature", "properties": {"kind": "bridge", "connection": "conn-esc-eit-bridge", "from": "ESC", "to": "EIT"}, "geometry": {"type": "LineString", "coordinates": [[-80.542411, 43.4711641], [-80.5423995, 43.471168], [-80.5423427, 43.4711886]]}},
     {"type": "Feature", "properties": {"kind": "bridge", "connection": "conn-b1-esc", "from": "B1", "to": "ESC"}, "geometry": {"type": "LineString", "coordinates": [[-80.5430303, 43.4709598], [-80.5429862, 43.4709763], [-80.5429409, 43.4709909]]}},
-    {"type": "Feature", "properties": {"kind": "bridge", "connection": "conn-cph-dwe", "from": "CPH", "to": "DWE"}, "geometry": {"type": "LineString", "coordinates": [[-80.5390362, 43.4704954], [-80.538991, 43.470431]]}}
+    {"type": "Feature", "properties": {"kind": "corridor"}, "geometry": {"type": "LineString", "coordinates": [[-80.5390362, 43.4704954], [-80.538991, 43.470431]]}}
   ]
 }

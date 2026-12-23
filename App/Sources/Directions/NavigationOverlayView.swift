@@ -68,7 +68,7 @@ final class NavigationOverlayView: UIView {
     /// Redraws for the current camera. Each dot is projected from its place in the world,
     /// so the dots stay put as the camera moves. A dash pattern is measured along the line on
     /// screen, which would send them sliding along it. Dots indoors wait until `cutaway` shows
-    /// the floor they're on, and it's nil while buildings are closed.
+    /// the floor or the bridge they're on, and it's nil while buildings are closed.
     func update(projector: PinholeProjector, pose: NavigationRig.Pose, cutaway: Cutaway?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -78,9 +78,9 @@ final class NavigationOverlayView: UIView {
         let visible = bounds.insetBy(dx: -Self.dotSize, dy: -Self.dotSize)
         for index in stride(from: 0, to: dots.count, by: max(1, Int(pose.cameraDistance / Self.metersPerDotSkipped))) {
             let dot = dots[index]
-            if let floor = dot.floor {
-                guard let cutaway else { continue }
-                if let place = cutaway.place(in: floor.building, from: floor.from, to: floor.to), !cutaway.shows(place) { continue }
+            if let from = dot.from, let to = dot.to {
+                let isShown = cutaway.map { $0.shows(from: (from.building, from.floor), to: (to.building, to.floor)) }
+                guard isShown ?? (from.building != to.building) else { continue }
             }
             guard let screen = projector.project(dot.point) else { continue }
             let point = CGPoint(x: screen.x, y: screen.y)

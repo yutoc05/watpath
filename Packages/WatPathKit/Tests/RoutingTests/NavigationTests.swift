@@ -241,10 +241,10 @@ struct RouteTrackTests {
 
     @Test func dotsKnowTheirFloor() throws {
         let dots = climb.dots(every: 1)
-        #expect(dots[10].floor?.from == "1" && dots[10].floor?.to == "1")
-        #expect(dots[53].floor?.from == "1" && dots[53].floor?.to == "2")
-        #expect(dots[100].floor?.from == "2" && dots[100].point.z == 4)
-        #expect(track.dots(every: 10).allSatisfy { $0.floor == nil })
+        #expect(dots[10].from?.floor == "1" && dots[10].to?.floor == "1")
+        #expect(dots[53].from?.floor == "1" && dots[53].to?.floor == "2")
+        #expect(dots[100].from?.floor == "2" && dots[100].point.z == 4)
+        #expect(track.dots(every: 10).allSatisfy { $0.from == nil && $0.to == nil })
     }
 
     /// The stair runs north, then south. The camera goes from facing north to facing east,

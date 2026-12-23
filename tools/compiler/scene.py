@@ -20,7 +20,7 @@ import scene_inside
 from issues import Issue
 from plans import Floor, Plans
 from scene_mesh import MapFrame, Mesh, rgb
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 MAGIC = b"WPSC"
@@ -87,21 +87,28 @@ def storeys_of(b: dict, outline, plans: Plans, heights: dict, sources: dict, fra
         covers = unary_union([outline.buffer(0.01).intersection(frame.polygon(rings)) for rings in floor.storey]) if floor.storey else outline
         made[name] = scene_inside.Storey(
             code, b["index"], heights[code, name], covers, bool(traced),
-            halls=shapes(floor.hall), lanes=lines(floor.corridor), doors=lines(floor.door), bare=lines(floor.open), standing=shapes(floor.standing),
+            halls=shapes(floor.hall), lanes=lines(floor.corridor), doors=lines(floor.door), bare=lines(floor.open), standing=shapes(floor.standing), voids=shapes(floor.void),
         )
     for stair in plans.stairs:
         if stair.code == code:
-            shape = scene_inside.Stair([frame.point(p) for p in stair.box], stair.turns, heights[code, stair.lower], heights[code, stair.upper])
-            made[stair.lower].up.append(shape)
-            made[stair.upper].down.append(shape)
-    for storey in made.values():
+            below = {"box": stair.box, "turns": stair.turns, "along": stair.along, "width": stair.width}
+            for storey, shown in ((made[stair.lower].up, below), (made[stair.upper].down, stair.above or below)):
+                storey.append(scene_inside.Stair(
+                    [frame.point(p) for p in shown["box"]], shown["turns"], heights[code, stair.lower], heights[code, stair.upper],
+                    bool(stair.above), [frame.point(p) for p in shown.get("along", ())], shown.get("width", 0.0),
+                ))
+    for lower, storey in zip(made.values(), list(made.values())[1:]):
+        storey.below = lower.z
+    for storey_name, storey in made.items():
         if storey.traced:
             # Whatever the storey's edge was read as, its halls and stairs have walls around them. A
-            # stair tower may stand just outside the mapped outline.
+            # stair may stand just outside the mapped outline, and so may the floor in front of it.
             wall = scene_inside.OUTER_WALL
-            halls = unary_union(storey.halls).buffer(wall, join_style="mitre").intersection(outline)
-            towers = [s.shape.buffer(wall, join_style="mitre") for s in (*storey.up, *storey.down)]
-            storey.outline = unary_union([storey.outline, halls, *towers]).buffer(0)
+            halls = [frame.polygon(rings) for rings in plans.floors[code, storey_name].hall]
+            around = unary_union(storey.halls).buffer(wall, join_style="mitre").intersection(outline)
+            storey.outline = scene_inside.squared(unary_union([storey.outline, around]), [*storey.up, *storey.down], unary_union(halls))
+            within = unary_union([outline, storey.outline])
+            storey.halls = [hall.intersection(within) for hall in halls]
     if not traced:
         only = made[b["shown"]]
         own = lambda found: [f for f in found if f["properties"].get("code") == code and f["geometry"]["type"] == "Polygon"]
@@ -121,6 +128,19 @@ def storeys_of(b: dict, outline, plans: Plans, heights: dict, sources: dict, fra
             # Rooms fill a building in, but a room's edge says nothing about the hall beside it.
             only.lanes, only.halls = only.lanes, []
     return made
+
+
+def standing_on(outlines: dict, storeys: dict[str, dict[str, scene_inside.Storey]]) -> dict[str, tuple[str, object]]:
+    """Buildings built over another one, by code: which one, and the ground they share. OSM maps
+    both all the way down, as EV3 is over EV2."""
+    codes, over = list(outlines), {}
+    for i, a in enumerate(codes):
+        for b in codes[i + 1:]:
+            shared = outlines[a].intersection(outlines[b])
+            if shared.area > 5:
+                low, high = sorted((a, b), key=lambda code: max(s.z for s in storeys[code].values()))
+                over[high] = (low, shared.buffer(0.01, join_style="mitre"))
+    return over
 
 
 def build_scene(
@@ -148,6 +168,7 @@ def build_scene(
         crossing["lines"] = [scene_inside.reaching(frame.line(points), built) for points in crossing["paths"]]
     # OSM maps some bridges as buildings of their own, which would cover the ones drawn here.
     spans = unary_union([line.buffer(scene_inside.CONNECTION_WIDTH / 2) for c in crossings for line in c["lines"]])
+    tunnels = unary_union([line.buffer(scene_inside.CONNECTION_WIDTH / 2 + 0.4, cap_style="flat", join_style="mitre") for c in crossings if c["z"] < -0.3 for line in c["lines"]])
     ground, outside, around, inside = Mesh(), Mesh(), Mesh(), Mesh()
     others = []
     for feature in sources["surroundings"]:
@@ -162,15 +183,25 @@ def build_scene(
         around.flat(shape, top, pale_roof)
 
     flat_lines = [frame.line(c) for c in corridors]
-    directory, sourcing = [], {}
+    directory, sourcing, blocks = [], {}, []
     run = runs(inside)
     next(run)
+    floors_of = {b["code"]: storeys_of({**b, "index": index}, outlines[b["code"]], plans, heights, sources, frame) for index, b in enumerate(buildings)}
+    over = standing_on(outlines, floors_of)
+    hidden = {low: outlines[high] for high, (low, _) in over.items()}  # what's built over covers it from outside
     for index, b in enumerate(buildings):
         code, outline = b["code"], outlines[b["code"]]
         exterior = sources["exteriors"][code]
-        height = scene_buildings.add_building(outside, index, outline, of(sources["parts"], code), exterior, looks, look_index, frame)
-        storeys = storeys_of({**b, "index": index}, outline, plans, heights, sources, frame)
+        height, own = scene_buildings.add_building(outside, index, outline.difference(hidden.get(code, Polygon())), of(sources["parts"], code), exterior, looks, look_index, frame)
+        blocks += own
+        storeys = floors_of[code]
         names = list(storeys)
+        # Its lowest floors stop where the building it stands on begins.
+        below, shared = over.get(code, (None, Polygon()))
+        beside = [name for name in names if below and storeys[name].z < max(s.z for s in floors_of[below].values()) + 1]
+        for name in beside:
+            storeys[name].outline = storeys[name].outline.difference(shared)
+        next_door = unary_union([o for other, o in outlines.items() if other != code])
         for name, storey in storeys.items():
             if not storey.traced:
                 storey.lanes = [line for line in flat_lines if line.intersection(outline).length > 0.5]
@@ -178,13 +209,17 @@ def build_scene(
             storey.entrances = [Point(way.coords[-1]) for way in storey.ways]
             if not storey.traced:
                 storey.entrances += [Point(frame.point(d["coordinate"])) for d in doors if d["building"] == code]
-            ends = [Point(end) for c in crossings if (code, name) in c["levels"] or (not storey.traced and code in dict(c["levels"])) for line in c["lines"] for end in (line.coords[0], line.coords[-1])]
-            storey.openings = [scene_inside.opening(outline, end, scene_inside.CONNECTION_WIDTH) for end in ends if outline.distance(end) < 1.0]
+            meets = [c for c in crossings if (code, name) in c["levels"] or (not storey.traced and code in dict(c["levels"]))]
+            ends = [(line, Point(end)) for c in meets for line in c["lines"] for end in (line.coords[0], line.coords[-1])]
+            ends = [(line, end) for line, end in ends if outline.distance(end) < 1.0]
+            storey.openings = [scene_inside.opening(outline, end, scene_inside.CONNECTION_WIDTH) for _, end in ends]
+            storey.mouths = [scene_inside.mouth(outline, line, end) for line, end in ends]
             # Where a corridor runs on into the building next door, the wall between them opens.
+            edge = storey.outline if name in beside else outline
             for line in storey.lanes:
-                crossing = line.intersection(outline.boundary)
-                spots = [p for p in getattr(crossing, "geoms", [crossing]) if p.geom_type == "Point"]
-                storey.openings += [scene_inside.opening(outline, p, scene_inside.CORRIDOR_WIDTH) for p in spots]
+                crossing = line.intersection(edge.boundary)
+                spots = [p for p in getattr(crossing, "geoms", [crossing]) if p.geom_type == "Point" and p.distance(next_door) < scene_inside.OPENING_DEPTH]
+                storey.openings += [scene_inside.opening(edge, p, scene_inside.CORRIDOR_WIDTH) for p in spots]
 
         # The closed storeys come first, lowest first, so those under any floor are one run.
         bodies = []
@@ -193,6 +228,8 @@ def build_scene(
         bodies.append(len(inside.indices))
         for name, higher in zip(names, names[1:]):
             scene_inside.add_body(inside, index, storeys[name].outline, storeys[higher].outline, storeys[name].z, storeys[higher].z, exterior, looks, look_index)
+            if name in beside and higher not in beside:
+                scene_inside.add_body(inside, index, shared, storeys[higher].outline, 0, storeys[higher].z, exterior, looks, look_index)
             bodies.append(len(inside.indices))
         body = next(run)
         floors = []
@@ -200,13 +237,17 @@ def build_scene(
             sourcing[code] = scene_inside.add_storey(inside, storey, looks, look_index)
             if name == b["shown"]:
                 scene_inside.add_furniture(inside, of(sources["interiors"], code), storey.z, looks, frame)
-            scene_inside.add_cover(inside, storey, built)
+            scene_inside.add_cover(inside, storey, unary_union([next_door, tunnels]))
+            for stair in (*storey.up, *storey.down):
+                if stair.apart:
+                    scene_inside.add_stair(inside, stair, code, index, looks, up=stair in storey.up)
             floors.append({"name": name, "z": storey.z, "own": next(run), "under": {"start": body["start"], "count": bodies[order] - body["start"]}})
         stairs = []
         for name, storey in storeys.items():
-            for stair in storey.up:
+            shared = [stair for stair in storey.up if not stair.apart]
+            for stair in shared:
                 scene_inside.add_stair(inside, stair, code, index, looks)
-            if storey.up:
+            if shared:
                 stairs.append({"from": names.index(name), **next(run)})
         directory.append({"code": code, "height": round(height, 2), "shown": names.index(b["shown"]), "floors": floors, "stairs": stairs})
 
@@ -219,7 +260,7 @@ def build_scene(
             if crossing["kind"] == "bridge":
                 for piece in getattr(tube, "geoms", [tube]):
                     if piece.length > 1:
-                        scene_buildings.add_bridge(outside, LineString(piece), crossing["z"], crossing["lowest"], {**looks["connections"]["bridge"], "bay": 2.4}, look_index["curtain"])
+                        scene_buildings.add_bridge(outside, LineString(piece), crossing["z"], crossing["lowest"], {**looks["connections"]["bridge"], "bay": 2.4}, look_index["curtain"], blocks)
         ends = []
         for code, name in crossing["levels"]:
             known = [f["name"] for f in directory[numbers[code]]["floors"]]

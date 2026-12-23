@@ -31,7 +31,7 @@ Dots are projected from fixed places along the route, 3.5 m apart. A dash patter
 
 ### Buildings open at the floor the goose is on
 
-Each building along the way is cut open at a floor the route uses, and changes floors as the goose takes the stairs ([ADR-005](005-3d-campus.md)). A dot on a floor that isn't showing is hidden, or the line would float over a roof. The camera rises and falls with the goose, eased like everything else.
+Each building along the way is cut open at a floor the route uses, and changes floors as the goose takes the stairs ([ADR-005](005-3d-campus.md)). A dot on a floor or a bridge that isn't showing is hidden, or the line would float over a roof. The camera rises and falls with the goose, eased like everything else.
 
 Whatever stands between the camera and the goose dissolves. The floor it's on never does: its walls are already cut low enough to see over.
 

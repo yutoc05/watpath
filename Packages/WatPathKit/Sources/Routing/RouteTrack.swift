@@ -72,8 +72,9 @@ public struct RouteTrack: Sendable {
     public struct Dot: Sendable {
         public var distance: Double
         public var point: SIMD3<Double>
-        /// Nil outdoors, and between buildings.
-        public var floor: FloorPosition?
+        /// The floors of the part of the route it's on, as in `Route.Span`: nil outdoors.
+        public var from: WalkGraph.Level?
+        public var to: WalkGraph.Level?
     }
 
     /// Part of the route inside one building, on one floor or one stair.
@@ -95,6 +96,8 @@ public struct RouteTrack: Sendable {
     /// Which way the route runs, in even steps along it. Angles carry on past a full turn.
     private let facings: [Double]
     private let stretches: [Stretch]
+    /// Where each part of the route ends, and the floors it runs between.
+    private let levels: [(end: Double, from: WalkGraph.Level?, to: WalkGraph.Level?)]
     private let outdoorStretches: [ClosedRange<Double>]
 
     public init(route: Route, plane: MapPlane, tuning: NavigationTuning = .standard) {
@@ -107,6 +110,7 @@ public struct RouteTrack: Sendable {
         cameraPath = Self.rounded(line, spacing: tuning.splineSpacing)
 
         var stretches: [Stretch] = []
+        var levels: [(end: Double, from: WalkGraph.Level?, to: WalkGraph.Level?)] = []
         var outdoors: [ClosedRange<Double>] = []
         // Stairs that double back would spin the camera, so for facing they run straight
         // from bottom to top, over the same length of route.
@@ -115,6 +119,7 @@ public struct RouteTrack: Sendable {
         for span in route.spans {
             let range = walked...(walked + span.length)
             walked = range.upperBound
+            levels.append((walked, span.from, span.to))
             if span.kind == .outdoor {
                 if let last = outdoors.last, last.upperBound == range.lowerBound {
                     outdoors[outdoors.count - 1] = last.lowerBound...range.upperBound
@@ -141,6 +146,7 @@ public struct RouteTrack: Sendable {
             }
         }
         self.stretches = stretches
+        self.levels = levels
         outdoorStretches = outdoors.filter { $0.upperBound - $0.lowerBound >= tuning.shortestOutdoorStretch }
         facings = Self.facings(along: MeasuredLine(points: straight.points, offsets: straight.offsets), tuning: tuning)
     }
@@ -187,11 +193,11 @@ public struct RouteTrack: Sendable {
     /// Evenly spaced points along the route, for its dots.
     public func dots(every spacing: Double) -> [Dot] {
         guard length > 0, spacing > 0 else { return [] }
-        let count = Int(length / spacing)
-        return (0...count).map { index in
+        var part = 0
+        return (0...Int(length / spacing)).map { index in
             let distance = Double(index) * spacing
-            let stretch = stretches.first { $0.range.contains(distance) }
-            return Dot(distance: distance, point: point(at: distance), floor: stretch.map { position(on: $0, at: distance) })
+            while part < levels.count - 1, levels[part].end < distance { part += 1 }
+            return Dot(distance: distance, point: point(at: distance), from: levels[part].from, to: levels[part].to)
         }
     }
 

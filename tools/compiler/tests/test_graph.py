@@ -258,8 +258,9 @@ def test_an_exit_only_door_lets_people_out_but_not_in():
 def test_a_door_opens_on_the_floor_nearest_the_ground_unless_someone_checked():
     """Floor 2's hall runs closer to the door, but floor 1 is the one at street level."""
 
-    def floor(verified):
+    def floor(verified, drawn=None):
         plans = traced({("MC", "1"): [[(10, 25), (40, 25)]], ("MC", "2"): [[(10, 28), (40, 28), (48, 25), (90, 25)]]}, [("MC", "1", "2", (40, 25), (48, 25))])
+        plans.doors = {"MC-door": drawn} if drawn else {}
         own = door("MC-door", "MC", 30, 50, level="2", verified=verified)
         graph, _, _ = compile_graph([building("MC", 0, 0, 100, 50)], plans=plans, doors=[own], footpaths=[footpath((0, 70), (100, 70))])
         [stub] = edges_of(graph, "door")
@@ -268,6 +269,9 @@ def test_a_door_opens_on_the_floor_nearest_the_ground_unless_someone_checked():
 
     assert floor(verified=False) == "1"
     assert floor(verified=True) == "2"
+    # Or the floor plans show it, unless someone who was there says otherwise.
+    assert floor(verified=False, drawn="2") == "2"
+    assert floor(verified=True, drawn="1") == "2"
 
 
 def test_a_door_wont_join_a_footpath_through_a_building():

@@ -1,8 +1,9 @@
 """Every floor of every building with a plan: fitted to the map, split into spaces, and cached.
 
-One floor of each building, the `main` one, is fitted to the building's mapped outline (sheet.fit).
-The others are laid over it wall for wall (stack.py), or over the floor their settings say they're
-`on`.
+One floor of each building is fitted to the building's mapped outline (sheet.fit): the `main` one,
+or the `fitted` one if the main floor hasn't the shape that's mapped. The others are laid over it
+wall for wall (stack.py), or over the floor their settings say they're `on`, and then settled one on
+the next, from that floor up and down (settle.py).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from functools import partial
 from pathlib import Path
 
 import numpy as np
+from settle import Ground, settle
 from sheet import METERS_PER_POINT, Fit, Sheet, fit
 from shapely.ops import unary_union
 from spaces import Spaces, split
@@ -45,20 +47,45 @@ class Library:
     def floors(self) -> list[Floor]:
         return [Floor(code, name) for code, own in self.settings.items() for name in own["floors"]]
 
+    def fitted(self, code: str) -> str:
+        """The floor that's laid on the map, for the others to be laid over."""
+        return self.settings[code].get("fitted", self.settings[code]["main"])
+
     def of(self, floor: Floor) -> dict:
         return self.settings[floor.code]["floors"][floor.name]
 
     def load(self, pool: Executor, chosen: list[Floor]) -> dict[Floor, Spaces]:
         """The spaces of some floors, reading only the sheets that changed since last time."""
         codes = sorted({f.code for f in chosen})
-        mains = {c: Floor(c, self.settings[c]["main"]) for c in codes}
+        wanted = [f for f in self.floors() if f.code in codes]
+        mains = {c: Floor(c, self.fitted(c)) for c in codes}
         first = {self.of(f)["sheet"]: f for f in mains.values()}
-        fitted = dict(zip(first, pool.map(partial(self.fit_main), first.values())))
-        others = {self.of(f)["sheet"]: f for f in chosen if self.of(f)["sheet"] not in fitted}
-        jobs = [(f, *fitted[self.of(mains[f.code])["sheet"]]) for f in others.values()]
-        placed = {**{name: found[0] for name, found in fitted.items()}, **dict(zip(others, pool.map(self.fit_other, jobs)))}
-        jobs = [(f, placed[self.of(f)["sheet"]]) for f in chosen]
-        return dict(zip(chosen, pool.map(self.split, jobs)))
+        placed = dict(zip(first, pool.map(partial(self.fit_main), first.values())))
+        others = {self.of(f)["sheet"]: f for f in wanted if self.of(f)["sheet"] not in placed}
+        jobs = [(f, *placed[self.of(mains[f.code])["sheet"]]) for f in others.values()]
+        placed.update(zip(others, pool.map(self.fit_other, jobs)))
+        jobs = [(c, {f.name: placed[self.of(f)["sheet"]][0] for f in wanted if f.code == c}) for c in codes]
+        settled = {Floor(c, name): fit for c, found in zip(codes, pool.map(self.settled, jobs)) for name, fit in found.items()}
+        return dict(zip(chosen, pool.map(self.split, [(f, settled[f]) for f in chosen])))
+
+    def settled(self, job: tuple[str, dict[str, Fit]]) -> dict[str, Fit]:
+        """A building's floors, each lined up with the next one towards the fitted floor."""
+        code, placed = job
+        names, main = list(placed), self.fitted(code)
+        inputs = [self.outlines[code].wkb, json.dumps([names, main]).encode()]
+        inputs += [array.tobytes() for fit in placed.values() for array in (fit.matrix, fit.shift)]
+
+        def make():
+            ground, middle, found = Ground(self.outlines[code]), names.index(main), {main: placed[main]}
+            sheet = lambda name: self.sheet(self.of(Floor(code, name)))
+            first = ground.walls(sheet(main), placed[main])
+            for side in (names[middle + 1 :], names[:middle][::-1]):
+                below = first
+                for name in side:
+                    found[name], below = settle(sheet(name), placed[name], below, ground)
+            return {name: found[name] for name in names}
+
+        return self.kept(f"settled-{code}", inputs, ("sheet", "settle"), make)
 
     def kept(self, name: str, inputs: list[bytes], sources: tuple[str, ...], make: Callable):
         """What `make` returned last time, if nothing it depends on has changed."""
@@ -75,14 +102,22 @@ class Library:
         return made
 
     def sheet(self, own: dict) -> Sheet:
-        return Sheet(self.folder / f"{own['sheet']}.pdf", own.get("crop"))
+        """A floor's sheet, stretched if its building is mapped a little out of shape: halls that
+        stopped short of the mapped walls, or ran past them, wouldn't line up with anything."""
+        sheet = Sheet(self.folder / f"{own['sheet']}.pdf", own.get("crop"))
+        if "stretch" in own:
+            sheet.size = tuple(np.array(sheet.size) * own["stretch"])
+            for stroke in sheet.strokes:
+                stroke.points = [tuple(point) for point in np.array(stroke.points) * own["stretch"]]
+        return sheet
 
     def inputs(self, own: dict, keys: tuple[str, ...]) -> list[bytes]:
         pdf = (self.folder / f"{own['sheet']}.pdf").read_bytes()
-        return [pdf, json.dumps({k: own.get(k) for k in ("crop", *keys)}).encode()]
+        stretch = [json.dumps(own["stretch"]).encode()] if "stretch" in own else []
+        return [pdf, json.dumps({k: own.get(k) for k in ("crop", *keys)}).encode(), *stretch]
 
     def fit_main(self, floor: Floor) -> tuple[Fit, np.ndarray]:
-        """The fit, and points along the floor's walls to lay the others over."""
+        """The fit, and points along the floor's walls on the map, to lay the others over."""
         own = self.of(floor)
         together = [*self.groups.get(floor.code, [floor.code]), *self.settings[floor.code].get("with", [])]
         target = unary_union([self.outlines[c].buffer(0.3) for c in together])
@@ -94,19 +129,19 @@ class Library:
 
         return self.kept(f"fit-{own['sheet']}", [*self.inputs(own, ("scale", "angle")), target.wkb], ("sheet", "stack"), make)
 
-    def fit_other(self, job: tuple[Floor, Fit, np.ndarray]) -> Fit:
+    def fit_other(self, job: tuple[Floor, Fit, np.ndarray]) -> tuple[Fit, np.ndarray]:
         floor, reference, below = job
         own = self.of(floor)
         if "on" in own:
             under = Floor(floor.code, own["on"])
-            reference = self.fit_other((under, reference, below))
-            below = reference(wall_points(self.sheet(self.of(under)), SPACING / (reference.scale * METERS_PER_POINT)))
+            reference, below = self.fit_other((under, reference, below))
         inputs = [*self.inputs(own, ("scale", "angle")), reference.matrix.tobytes(), reference.shift.tobytes()]
 
         def make():
-            found, agreement = stack(self.sheet(own), below, reference, own.get("scale"), own.get("angle"))
+            sheet = self.sheet(own)
+            found, agreement = stack(sheet, below, reference, own.get("scale"), own.get("angle"))
             print(f"{own['sheet']}: agrees {agreement:.2f}, scale {found.scale:.0f}, angle {found.angle:.1f}", flush=True)
-            return found
+            return found, found(wall_points(sheet, SPACING / (found.scale * METERS_PER_POINT)))
 
         return self.kept(f"fit-{own['sheet']}", inputs, ("sheet", "stack"), make)
 

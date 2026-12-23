@@ -8,7 +8,7 @@ public struct Cutaway: Sendable, Equatable {
     public static let wall = 1.5
 
     /// Somewhere in a building: on one floor, or on the stairs between two.
-    public struct Place: Sendable, Equatable {
+    struct Place: Sendable, Equatable {
         var building: Int
         var levels: ClosedRange<Double>
     }
@@ -16,6 +16,8 @@ public struct Cutaway: Sendable, Equatable {
     private let floors: [[Double]]
     private let names: [[String]]
     private let indices: [String: Int]
+    /// The level each building starts out at.
+    private let usual: [Double]
     /// One for each of the scene's buildings.
     public private(set) var levels: [Double]
 
@@ -31,7 +33,8 @@ public struct Cutaway: Sendable, Equatable {
         self.floors = floors
         self.names = names
         indices = Dictionary(uniqueKeysWithValues: codes.enumerated().map { ($1, $0) })
-        levels = shown.map(Double.init)
+        usual = shown.map(Double.init)
+        levels = usual
     }
 
     public subscript(building: Int) -> Double {
@@ -49,16 +52,28 @@ public struct Cutaway: Sendable, Equatable {
         names[building].firstIndex(of: name).map(Double.init)
     }
 
+    /// Whether what runs from one floor to another shows: a hall or a stair where its building is
+    /// cut open to it, and a bridge while there's more of it than not.
+    public func shows(from start: (building: String, floor: String), to end: (building: String, floor: String)) -> Bool {
+        if start.building == end.building {
+            return place(in: start.building, from: start.floor, to: end.floor).map(shows) ?? true
+        }
+        return presence(joining: [start, end].compactMap { side in
+            guard let building = index(of: side.building), let level = level(of: side.floor, in: building) else { return nil }
+            return SceneFile.Bridge.End(building: building, floor: Int(level))
+        }) > 0.5
+    }
+
     /// The place between two floors, which can be the same one. Nil if there's nothing drawn
     /// of either.
-    public func place(in code: String, from: String, to: String) -> Place? {
+    func place(in code: String, from: String, to: String) -> Place? {
         guard let building = index(of: code), let a = level(of: from, in: building), let b = level(of: to, in: building) else { return nil }
         return Place(building: building, levels: min(a, b)...max(a, b))
     }
 
     /// Whether the building is cut open where that place can be seen: its own floor, or for
     /// stairs, the floor at either end.
-    public func shows(_ place: Place) -> Bool {
+    func shows(_ place: Place) -> Bool {
         place.levels.lowerBound - 0.5 < levels[place.building] && levels[place.building] < place.levels.upperBound + 0.5
     }
 
@@ -66,6 +81,17 @@ public struct Cutaway: Sendable, Equatable {
     public func position(_ building: Int) -> (floor: Int, change: Double) {
         let floor = Int(levels[building].rounded(.down))
         return (floor, levels[building] - Double(floor))
+    }
+
+    /// How much of a bridge there is to see, from 0 to 1. One over the floors shown at all its ends
+    /// goes with the storeys cut off there, and so does one over a building taken further down than
+    /// it starts out, whose floor it would hide.
+    func presence(joining ends: [SceneFile.Bridge.End]) -> Double {
+        guard !ends.isEmpty else { return 1 }
+        let left = { (end: SceneFile.Bridge.End, floor: Double) in min(max(levels[end.building] - floor + 1, 0), 1) }
+        let reached = ends.map { left($0, Double($0.floor)) }.max() ?? 1
+        let uncovered = ends.map { left($0, min(Double($0.floor), usual[$0.building])) }.min() ?? 1
+        return min(reached, uncovered)
     }
 
     /// How high the floor someone would stand on is, in meters.

@@ -257,7 +257,7 @@ public final class SceneRenderer {
         return encoder
     }
 
-    /// What of the inside to draw: each building up to its cut, and the bridges.
+    /// What of the inside to draw: each building up to its cut, and the bridges that aren't over it.
     private func pieces(_ cutaway: Cutaway, rise: Float) -> [Piece] {
         var pieces: [Piece] = []
         for (index, building) in buildings.enumerated() where !building.floors.isEmpty {
@@ -266,24 +266,32 @@ public final class SceneRenderer {
             }
             let (floor, change) = cutaway.position(index)
             let own = building.floors[floor]
+            /// How far through the part of the change from `start` to `end` it is.
+            func share(_ start: Double, _ end: Double) -> Float { Float(min(max((change - start) / (end - start), 0), 1)) }
+            // Halfway up, the next floor closes over with the outer walls it stands on, which have no
+            // inside and so never show without it. Its own walls rise, and this floor's go.
             let whole = Slice(base: Float(own.z), rise: rise, cut: Float(cutaway.top(index, rise: Double(rise))))
+            var leaving = whole, storey = whole
+            leaving.presence = 1 - share(0.8, 0.95)
+            storey.presence = share(0.45, 0.8)
             add(own.under, whole)
-            add(own.own, whole)
+            add(own.own, leaving)
             for stairs in building.stairs where stairs.from == floor || stairs.from == floor - 1 {
-                add(stairs.run, whole)
+                add(stairs.run, stairs.from == floor ? whole : leaving)
             }
             if change > 0 {
-                // The storey rises, then its floor closes over and the next one's walls come up.
                 let next = building.floors[floor + 1], grown = own.under.start + own.under.count
-                let storey = SceneFile.Run(start: grown, count: next.under.start + next.under.count - grown)
-                add(storey, whole)
-                let arriving = Float(min(max((change - 0.45) / 0.35, 0), 1))
-                let slice = Slice(base: Float(next.z), rise: rise * Float(min(max((change - 0.5) / 0.5, 0.02), 1)), cut: whole.cut, presence: arriving)
-                add(next.own, slice)
+                add(SceneFile.Run(start: grown, count: next.under.start + next.under.count - grown), storey)
+                let arriving = Slice(base: Float(next.z), rise: rise * max(share(0.5, 1), 0.02), cut: whole.cut, presence: storey.presence)
+                add(next.own, arriving)
+                for stairs in building.stairs where stairs.from == floor + 1 {
+                    add(stairs.run, arriving)
+                }
             }
         }
         for (bridge, box) in zip(bridges, bridgeBoxes) {
-            pieces.append(Piece(run: bridge.run, slice: Slice(base: Float(bridge.z), rise: rise), box: box))
+            let slice = Slice(base: Float(bridge.z), rise: rise, presence: Float(cutaway.presence(joining: bridge.ends)))
+            pieces.append(Piece(run: bridge.run, slice: slice, box: box))
         }
         return pieces.filter { $0.run.count > 0 && $0.slice.presence > 0 }
     }

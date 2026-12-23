@@ -51,27 +51,46 @@ is a stand-in, and the building stays closed.
 
 ## Halls from the university's floor plans
 
-UW's floor plans are behind a sign-in, and nobody has said they may be published, or that what's
-traced from them may be. So the two are kept apart: the tool is in git, and the plans, the
-choices made from them and the traced shapes are in `data/private`, which isn't.
+UW's floor plans are behind a sign-in. Plant Operations lets this project use them as long as the
+documents themselves aren't made public. So the tool is in git, and the plans are in `data/private`,
+which isn't. The choices made from them and the traced shapes are kept there too for now.
 
-- `make data` uses the traced halls when they're there, and says so. **Never ship that bundle**
-  without Plant Operations' permission. `make data-public` builds from what's in git, as CI does,
-  and only it writes `docs/coverage.md`. The demo and the README's clips are recorded from it too.
+- `make data` uses the traced halls when they're there, and says so. `make data-public` builds from
+  what's in git, as CI does, and only it writes `docs/coverage.md`. The demo and the README's clips are recorded from it too.
 - **`make plans` traces them.** It reads a plan's line work, fits one floor to the building's
-  mapped outline and lays the others over it by their walls (`stack.py`), and splits each into the
-  spaces its walls and doors enclose. A person picks which spaces are halls
-  (`make plans ARGS="--spaces MC"` draws a picture to pick from). The rest is worked out: straight
-  walls, columns, doors, stairs, and walking lines that join up with the bridges. Where a door is
-  too tangled to work out, the way through it is marked by hand too.
+  mapped outline and lays the others over it by their walls (`stack.py`). Sheets of one building can
+  differ by a few percent, so each floor is then lined up with the next, a piece at a time
+  (`settle.py`), and split into the spaces its walls and doors enclose. A person picks which spaces
+  are halls (`make plans ARGS="--spaces MC"` draws a picture to pick from). The rest is worked out:
+  straight walls, columns, doors, stairs, and walking lines that join up with the bridges. Where a
+  door is too tangled to work out, the way through it is marked by hand too, and so is the way into
+  the next building where the map has it in the wrong place.
+- **A plan that fits its building badly may have the wrong neighbor's walls in it.** Sheets draw the
+  buildings next door too. The printed scale, the site key and the neighbor's own plans say where a
+  floor really goes. STC is mapped a little out of shape, so its plans are stretched to match, 5%
+  one way and 10% the other. E5's third floor, the one shown first, is shorter than the building,
+  so its first floor is the one fitted to the outline.
 - **Stairs are found, not marked.** A flight is a row of treads (`treads.py`). Two floors that draw
   one in the same place are joined by it, and which ends open onto a hall says whether it runs
-  straight or turns back at a landing (`stairs.py`). A flight only one floor draws leads nowhere
-  anyone can say, so it isn't a stair.
+  straight or turns back at a landing (`stairs.py`). A stair fills the stairwell drawn around it, and
+  stairs over each other share one. A flight only one floor draws leads nowhere anyone can say, so
+  it isn't a stair.
+- **About a quarter are put right by hand:** ones that wind, turn a corner, or come out on another
+  side than they're entered from. So are three dozen that aren't stairs between floors at all, like a
+  few steps within one.
+- **Openings over the floor below** are marked by hand too. They show that floor, with a rail
+  around them.
+- **Lines go around what stands in a hall** (`detours.py`). A wall across the way with another way
+  around it has no door. With none, it has one the plan doesn't show. Two lines that pass close by in
+  open floor are joined, or a route would go all the way around. Nobody squeezes through a gap under
+  half a meter, such as between a stair and the wall beside it.
+- **The plans also say what the map can't:** which floor a door opens on where the ground slopes,
+  which is in `plans.geojson` with the halls, and which buildings touch rather than have a bridge
+  between them, which is in `connections.json`.
 - **Good to a meter or two**, and 2.3 m at worst. That's how closely the plans' outer walls follow
   the mapped outlines, on average, building by building.
 - **The plans change the routes as well as the picture.** Corridors go from 3.1 km on 38 floors to
-  33.6 km on 148, joined by 416 stairs, and every building has some. PAC joins SLC indoors, and LHI
+  35.2 km on 148, joined by 421 stairs, and every building has some. PAC joins SLC indoors, and LHI
   joins BMH and EXP.
 - **Without them, a building shows one floor**, with a known set of corridors and no stairs to
   other floors.
@@ -82,6 +101,18 @@ choices made from them and the traced shapes are in `data/private`, which isn't.
   map does, so the scene sits inside the map view, just under them. Once the buildings are
   fully open it covers everything, and moves above the map so navigation can hide MapKit
   ([ADR-004](004-navigation.md)).
+- **No two outside surfaces are in the same place**, because they flicker as the camera moves. Blocks
+  that overlap are cut along each other, scraps too thin to be anything go to the block beside
+  them, roofs at one height are one roof, and panels follow the wall behind them.
+- **The inside is fitted together after it's traced**, since no two sources agree to the last
+  handful of centimeters. Walls come to the stairs beside them, small steps in a wall are taken out,
+  and slits nobody could walk through are closed. A door is cut right through to the hall behind it,
+  in a straight stretch of wall and clear of its corners.
+- **A bridge goes with the storeys cut off below it.** Otherwise it would hang over the floor shown.
+  Its floor numbers go too, and a route's dots there. Where two buildings touch there's no bridge to
+  see, so no floor numbers either.
+- **Changing floors is one movement.** Halfway up, the next floor closes over together with the outer
+  walls it stands on. Then its own walls and stairs rise, and the floor below goes.
 - **Labels and doors are in a separate view** over the scene, `CampusOverlayView`. The Metal
   layer presents with Core Animation's transaction, so the two can't drift apart.
 - **Whatever hides the walker dissolves**, so navigation can pass under a bridge.
