@@ -1,0 +1,282 @@
+// The 3D campus. Windows, brick courses and floor tiles are drawn here rather than modeled,
+// so a wall is two triangles however many windows it has, and stays sharp at any zoom.
+#include <metal_stdlib>
+using namespace metal;
+
+struct Vertex {
+    packed_float3 position;
+    packed_char4 normal;
+    packed_uchar4 color;
+    packed_float2 uv;
+    packed_uchar4 params;  // look, building, shade
+};
+
+struct Look {
+    float4 wall, trim, glass;
+    float4 shape;  // window width, window height, style
+};
+
+struct Uniforms {
+    float4x4 view;
+    float4x4 sunOutside, sunInside;
+    float4 sun;       // toward the sun
+    float4 eye;
+    float4 options;   // reveal (0 outside, 1 inside), cut height, selected building, texel
+    float4 walker;    // who to keep in view, and how wide to clear the way to them (0 for nobody)
+};
+
+struct Varying {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float4 color;
+    float2 uv;
+    float shade;
+    uint look [[flat]];
+    uint building [[flat]];
+};
+
+constant float3 SKY = float3(0.62, 0.74, 0.98);
+constant float3 BOUNCE = float3(0.74, 0.69, 0.60);
+constant float3 SUN = float3(1.0, 0.93, 0.80);
+constant float3 NIGHT = float3(0.0105, 0.0110, 0.0190);
+constant float3 HONEY = float3(0.90, 0.45, 0.033);
+
+static float3 linear(float3 c) { return pow(c, 2.2); }
+static float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+
+static float noise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3 - 2 * f);
+    return mix(mix(hash(i), hash(i + float2(1, 0)), f.x), mix(hash(i + float2(0, 1)), hash(i + 1), f.x), f.y);
+}
+
+/// How much of a pixel falls where lo < fract(x) < hi: exact enough that windows fade to
+/// their average color with distance rather than shimmer.
+static float band(float x, float lo, float hi) {
+    float w = max(fwidth(x), 1e-5);
+    float f = fract(x);
+    float inside = saturate((f - lo) / w + 0.5) * saturate((hi - f) / w + 0.5);
+    return mix(inside, hi - lo, smoothstep(0.35, 0.9, w));
+}
+
+static float3 glassColor(float3 glass, float2 cell, float2 within, float3 normal, uint building, float night) {
+    float pane = hash(cell + float(building) * 7.0);
+    float sky = 0.62 + 0.42 * within.y + 0.12 * normal.x;  // a hint of sky, brighter up the pane
+    float3 c = glass * (sky + (pane - 0.5) * 0.18);
+    return mix(c, float3(1.0, 0.72, 0.32), night * step(0.55, pane) * 0.8);
+}
+
+/// What an outside wall looks like at `uv`, in bays along and storeys up.
+static float3 facade(Look look, float3 wall, float2 uv, float3 normal, uint building, float night) {
+    int style = int(look.shape.z);
+    float2 cell = floor(uv), f = fract(uv);
+    float2 half_ = look.shape.xy * 0.5;
+    float3 glass = glassColor(look.glass.rgb, cell, f, normal, building, night);
+    float3 trim = look.trim.rgb;
+    float above = saturate((uv.y - 0.0) * 40);  // nothing below the ground
+    switch (style) {
+    case 1: {  // punched: a window in each bay, with a sill and a lintel
+        float w = band(uv.x, 0.5 - half_.x, 0.5 + half_.x), h = band(uv.y, 0.54 - half_.y, 0.54 + half_.y);
+        float frame = band(uv.x, 0.46 - half_.x, 0.54 + half_.x) * band(uv.y, 0.47 - half_.y, 0.58 + half_.y);
+        float mullion = band(uv.x, 0.485, 0.515);
+        wall *= 0.965 + 0.05 * band(uv.y * 9, 0.0, 0.8);  // courses of brick
+        return mix(mix(wall, trim, frame * above), mix(glass, trim, mullion * 0.7), w * h * above);
+    }
+    case 2: {  // ribbon: windows running the length of each floor
+        float h = band(uv.y, 0.56 - half_.y, 0.56 + half_.y);
+        float frame = band(uv.y, 0.50 - half_.y, 0.60 + half_.y);
+        float mullion = band(uv.x * 2, 0.0, 0.07);
+        wall *= 0.965 + 0.05 * band(uv.y * 9, 0.0, 0.8);
+        return mix(mix(wall, trim, frame * above), mix(glass, trim, mullion * 0.8), h * above);
+    }
+    case 3: {  // curtain: all glass, in a grid
+        float pane = band(uv.x, 0.045, 0.955) * band(uv.y, 0.04, 0.96);
+        float transom = band(uv.y, 0.30, 0.34);
+        return mix(wall * 0.55 + trim * 0.35, mix(glass, wall, 0.22 + transom * 0.4), pane);
+    }
+    case 4: {  // slits: Dana Porter's rows of small deep windows between blank bands
+        float w = band(uv.x, 0.5 - half_.x, 0.5 + half_.x), h = band(uv.y, 0.52 - half_.y, 0.52 + half_.y);
+        float joint = 1 - band(uv.x, 0.03, 0.97) * band(uv.y, 0.03, 0.97);
+        float deep = 0.72 + 0.28 * f.y;
+        return mix(mix(wall, wall * 0.86, joint), glass * deep, w * h * above);
+    }
+    case 5: {  // facets: E5 and PSE's folded white panels between bands of glass
+        float h = band(uv.y, 0.02, 0.02 + look.shape.y);
+        float x = abs(fract(uv.x + 0.5 * fmod(cell.y, 2)) * 2 - 1);
+        float y = saturate((f.y - look.shape.y) / (1 - look.shape.y));
+        float fold = smoothstep(-0.02, 0.02, x - y);
+        float3 panel = wall * mix(0.80, 1.03, fold);
+        float w = max(fwidth(uv.x), 1e-5);
+        panel = mix(panel, wall * 0.92, smoothstep(0.2, 0.6, w));
+        return mix(panel, glass, h * above);
+    }
+    case 6: {  // honeycomb: QNC's hexagons
+        float2 p = uv * float2(1.0, 1.15);
+        float2 s = float2(1, 1.732);
+        float2 a = fmod(p + 100 * s, s) - s * 0.5, b = fmod(p + 100 * s + s * 0.5, s) - s * 0.5;
+        float2 g = dot(a, a) < dot(b, b) ? a : b;
+        float edge = 0.5 - max(abs(g.x), dot(abs(g), normalize(s)));
+        float w = max(fwidth(p.x) + fwidth(p.y), 1e-5) * 0.7;
+        float cellIn = mix(saturate((edge - 0.07) / w + 0.5), 0.72, smoothstep(0.35, 0.9, w));
+        return mix(wall, mix(glass, wall, 0.25), cellIn);
+    }
+    case 7: {  // fins: glass behind upright blades
+        float h = band(uv.y, 0.06, 0.06 + look.shape.y);
+        float fin = band(uv.x * 2, 0.0, 0.30);
+        return mix(trim * 0.9, mix(mix(glass, wall, 0.3), mix(wall, trim, 0.55), fin), h);
+    }
+    default:
+        return wall;
+    }
+}
+
+/// Floors inside, in meters across the map.
+static float3 floorPattern(Look look, float2 p) {
+    float3 a = look.wall.rgb, b = look.trim.rgb;
+    switch (int(look.shape.z) - 16) {
+    case 1: {  // checker
+        float x = band(p.x / 3.2, 0, 0.5), y = band(p.y / 3.2, 0, 0.5);
+        return mix(a, b, (x + y - 2 * x * y) * 0.55);
+    }
+    case 2: {  // tiles
+        float line = 1 - band(p.x / 1.2, 0.05, 0.95) * band(p.y / 1.2, 0.05, 0.95);
+        return mix(mix(a, b, hash(floor(p / 1.2)) * 0.35), b * 0.86, line * 0.7);
+    }
+    case 3: {  // planks
+        float row = floor(p.y / 0.5);
+        float board = hash(float2(row, floor(p.x / 3 + hash(float2(row, 3)))));
+        return mix(a, b, board * 0.8) * (1 - 0.10 * (1 - band(p.y / 0.5, 0.05, 0.95)));
+    }
+    case 4:  // terrazzo
+        return mix(a, b, smoothstep(0.55, 0.75, noise(p * 3.2)) * 0.5 + noise(p * 0.35) * 0.25);
+    case 5:  // stripes
+        return mix(a, b, band((p.x + p.y) / 4.0, 0, 0.22) * 0.8);
+    default:
+        return a;
+    }
+}
+
+vertex Varying campusVertex(uint id [[vertex_id]], const device Vertex *vertices [[buffer(0)]],
+                            constant Uniforms &u [[buffer(1)]], constant float &rise [[buffer(2)]]) {
+    Vertex v = vertices[id];
+    Varying out;
+    out.world = float3(v.position) * float3(1, 1, rise);
+    out.position = u.view * float4(out.world, 1);
+    out.normal = normalize(float3(char3(v.normal[0], v.normal[1], v.normal[2])) / 127.0);
+    out.color = float4(linear(float3(v.color[0], v.color[1], v.color[2]) / 255.0), v.color[3] / 255.0);
+    out.uv = v.uv;
+    out.shade = v.params[2] / 255.0;
+    out.look = v.params[0];
+    out.building = v.params[1];
+    return out;
+}
+
+static float shadow(float3 world, float3 normal, float4x4 sun, depth2d<float> map, float texel) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge, compare_func::less_equal);
+    float4 p = sun * float4(world + normal * 0.35, 1);
+    float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0) || any(uv > 1)) return 1;
+    float lit = 0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            lit += map.sample_compare(s, uv + float2(x, y) * texel * 1.1, p.z - 0.0009);
+    return lit / 9;
+}
+
+static float3 lit(float3 albedo, float3 normal, float sunlight, float3 sun) {
+    float3 ambient = mix(BOUNCE, SKY, normal.z * 0.5 + 0.5) * 0.52;
+    return albedo * (ambient + SUN * saturate(dot(normal, sun)) * sunlight * 1.02);
+}
+
+/// Dissolves whatever stands between the camera and the walker, so a bridge or a roof
+/// never hides them.
+static bool blocksWalker(float3 world, float2 pixel, constant Uniforms &u) {
+    float radius = u.walker.w;
+    if (radius <= 0) return false;
+    float3 sight = u.walker.xyz - u.eye.xyz;
+    float t = dot(world - u.eye.xyz, sight) / dot(sight, sight);
+    if (t > 0.98) return false;
+    float away = distance(world, u.eye.xyz + sight * t) / (radius * max(t, 0.0));
+    float grain = fract(52.9829189 * fract(dot(floor(pixel), float2(0.06711056, 0.00583715))));
+    return smoothstep(0.7, 1.0, away) < grain;
+}
+
+fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                constant Look *looks [[buffer(3)]], depth2d<float> map [[texture(0)]]) {
+    float cut = u.options.y;
+    if (in.world.z > cut || blocksWalker(in.world, in.position.xy, u)) discard_fragment();
+    float3 n = normalize(in.normal);
+    float night = u.options.x;
+    float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, night);
+    float grounded = 0.80 + 0.20 * saturate(in.world.z / 5.0);
+    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map, u.options.w), u.sun.xyz) * grounded * in.shade;
+    if (float(in.building) == u.options.z) c = mix(c, HONEY * (0.6 + 0.6 * saturate(dot(n, u.sun.xyz))), 0.42);
+    // The slice glows as it comes down through the building.
+    float edge = smoothstep(0.9, 0.0, cut - in.world.z) * step(n.z, 0.5) * smoothstep(0.0, 0.05, night) * smoothstep(1.0, 0.85, night);
+    return float4(mix(c, HONEY * 1.5, edge), 1);
+}
+
+fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
+    float3 n = normalize(in.normal);
+    float3 c = lit(in.color.rgb, n, shadow(in.world, n, u.sunOutside, map, u.options.w), u.sun.xyz) * in.shade;
+    return float4(mix(c, NIGHT * 2.2, u.options.x), 1);
+}
+
+fragment float4 groundFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                               depth2d<float> outside [[texture(0)]], depth2d<float> inside [[texture(1)]]) {
+    float3 up = float3(0, 0, 1);
+    float night = u.options.x;
+    float3 albedo = in.color.rgb * (0.95 + 0.10 * noise(in.world.xy * 0.12));
+    float3 day = lit(albedo, up, shadow(in.world, up, u.sunOutside, outside, u.options.w), u.sun.xyz);
+    // By night the campus steps back to a faint print, so what's lit is what you can walk through.
+    float gray = dot(albedo, float3(0.3, 0.5, 0.2));
+    float3 dark = NIGHT + float3(0.030, 0.034, 0.052) * gray + albedo * 0.012;
+    return float4(mix(day, dark, night) * in.color.a, in.color.a);
+}
+
+fragment float4 insideFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                               constant Look *looks [[buffer(3)]], depth2d<float> map [[texture(1)]]) {
+    float3 n = normalize(in.normal);
+    Look look = looks[in.look];
+    float3 albedo = look.shape.z >= 16 ? floorPattern(look, in.world.xy) : in.color.rgb;
+    float3 c = lit(albedo, n, mix(0.45, 1.0, shadow(in.world, n, u.sunInside, map, u.options.w)), u.sun.xyz) * in.shade * 0.96;
+    if (float(in.building) == u.options.z) c = mix(c, HONEY * 1.1, look.shape.z >= 16 ? 0.25 : 0.40);
+    return float4(c * in.color.a, in.color.a);
+}
+
+// Trees
+
+struct Tree { packed_float2 place; float size; float kind; };
+
+vertex Varying treeVertex(uint id [[vertex_id]], uint instance [[instance_id]], const device Vertex *vertices [[buffer(0)]],
+                          constant Uniforms &u [[buffer(1)]], constant float &rise [[buffer(2)]], const device Tree *trees [[buffer(4)]]) {
+    Vertex v = vertices[id];
+    Tree tree = trees[instance];
+    bool wantsConifer = tree.kind >= 1, isConifer = v.params[0] == 1;
+    float chance = fract(tree.kind), turn = chance * 6.28318;
+    float2x2 spin = float2x2(float2(cos(turn), sin(turn)), float2(-sin(turn), cos(turn)));
+    float3 p = float3(v.position) * tree.size * rise;
+    p.xy = spin * p.xy;
+    Varying out;
+    out.world = float3(float2(tree.place) + p.xy, p.z);
+    // The mesh holds both kinds of tree; the one this isn't collapses to nothing.
+    out.position = wantsConifer == isConifer ? u.view * float4(out.world, 1) : float4(0, 0, -1, 1);
+    float3 n = float3(char3(v.normal[0], v.normal[1], v.normal[2])) / 127.0;
+    out.normal = normalize(float3(spin * n.xy, n.z));
+    float3 c = linear(float3(v.color[0], v.color[1], v.color[2]) / 255.0);
+    float3 warm = c * float3(1.35, 1.10, 0.62), cool = c * float3(0.74, 0.92, 0.86);
+    out.color = float4(v.params[2] == 0 ? c : mix(cool, warm, chance), 1);
+    out.uv = float2(0);
+    out.shade = 0.72 + 0.28 * saturate(float3(v.position).z / 7.0);
+    out.look = 0;
+    out.building = 255;
+    return out;
+}
+
+fragment float4 treeFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
+    float3 n = normalize(in.normal);
+    if (blocksWalker(in.world, in.position.xy, u)) discard_fragment();
+    float3 c = lit(in.color.rgb, n, mix(0.35, 1.0, shadow(in.world, n, u.sunOutside, map, u.options.w)), u.sun.xyz) * in.shade;
+    return float4(mix(c, NIGHT * 2, u.options.x), 1);
+}

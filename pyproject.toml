@@ -1,12 +1,12 @@
 [project]
 name = "watpath-tools"
 version = "0.1.0"
-description = "Map data tooling for WatPath (OSM import, map compiler)"
+description = "Map data tooling for WatPath (OSM import, floor plans, map compiler)"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tools"]
-pythonpath = ["tools/compiler", "tools/osm_import"]
+pythonpath = ["tools/compiler", "tools/osm_import", "tools/floor_plans"]
 addopts = "--import-mode=importlib"
 
 [tool.ruff]

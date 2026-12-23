@@ -1,11 +1,11 @@
 # WatPath: Project Plan
 
-*Status: Street Map, Path Map, routing and scrub navigation work, and the app has its icon, colors, demo video and a README with feature clips and designed images. The rest of polish is next, and the door survey is still to do · Last updated 2026-11-24*
+*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus, with halls traced from floor plans. It runs in the Simulator but hasn't been measured on an iPhone, and the demo video and the README's clips still show the flat one. After that, the rest of polish and the door survey · Last updated 2026-12-22*
 
 WatPath is an iPhone app for getting around the University of Waterloo main campus while staying indoors. It's closely modeled on *Toronto PATH Navigation* (Area 43 Labs). It has two map modes that share one camera, so switching between them feels like x-ray vision:
 
-- **Street Map**: Apple Maps plus clickable building doors with photos.
-- **Path Map**: flat building footprints on black, with thin lines for corridors (white), bridges (blue) and tunnels (red).
+- **Street Map**: an illustrated 3D campus over Apple Maps, plus clickable building doors with photos.
+- **Path Map**: the same campus cut open, showing the halls, stairs, bridges (blue) and tunnels (red) you can walk through.
 
 On top of the maps, the app finds several routes that trade speed against time outside. Navigation is a drag-to-scrub walkthrough of the chosen route.
 
@@ -20,10 +20,10 @@ On top of the maps, the app finds several routes that trade speed against time o
 | Distribution | Free Apple ID ("Personal Team") | No paid account. The app expires 7 days after install, so it's re-signed weekly. There's no TestFlight. For interviews, use the phone itself plus a recorded demo video. |
 | Language/UI | Swift 6 (strict concurrency), SwiftUI shell | Modern, and expected in interviews. |
 | Street Map | MapKit with UIKit `MKMapView`, wrapped for SwiftUI | Needs frame-by-frame camera access and fine annotation control. |
-| Path Map | One opaque 2D view over the map, drawn with Core Animation ([ADR-002](adr/002-flat-path-map.md)) | The map is flat, and MapKit overlays can't keep up with fast moves. |
+| 3D campus | Our own Metal renderer over the map, with labels and routes in Core Animation ([ADR-005](adr/005-3d-campus.md)) | MapKit can't restyle or hide its own buildings, and its overlays can't keep up with fast moves. |
 | Camera | MapKit owns gestures and the camera in both modes ([ADR-001](adr/001-camera-architecture.md)) | Its camera is modeled exactly (≤ 0.00003 pt RMS), so the x-ray switch costs nothing. |
 | Data strategy | **Whole-campus skeleton first, then fill in detail** | Gives a working end-to-end app early. |
-| Routing | Floor-aware search over one compiled graph ([ADR-003](adr/003-routing.md)) | The map is flat, the buildings aren't, and it all has to work offline. |
+| Routing | Floor-aware search over one compiled graph ([ADR-003](adr/003-routing.md)) | The map is on one level, the buildings aren't, and it all has to work offline. |
 | Backend | None. All data ships inside the app. | Nothing to host, and it works offline. |
 | Out of scope | Live GPS follow-me navigation, Android, accounts, residences, university colleges, satellite campuses | Agreed scope. |
 
@@ -53,7 +53,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 ## 3. Features
 
 ### 3.1 Street Map
-- [x] Full-screen Apple map with realistic 3D elevation. Pan, pinch-zoom, rotate and two-finger tilt, all native.
+- [x] Full-screen Apple map with the 3D campus over it: every building in its own materials, with lawns, paths, water and trees ([ADR-005](adr/005-3d-campus.md)). Pan, pinch-zoom, rotate and two-finger tilt, all native.
 - [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading).
 - [x] A door marker for every mapped entrance of an in-scope building, styled like a native Apple POI, shown only when zoomed in so the map stays uncluttered.
 - [x] Tapping a door opens a place card with its name, building, level, accessibility notes and photos (or a placeholder).
@@ -61,13 +61,14 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] Dragging a card down shrinks it to its smallest size but never closes it. That's what its X is for.
 
 ### 3.2 Path Map
-- [x] **Simple, and only what we know** ([ADR-002](adr/002-flat-path-map.md)): every building is a flat footprint on black, all on one visual level, with no walls and no floors.
-- [x] Thin lines, 1.5 pt at every zoom and tilt: corridors white, bridges blue, tunnels red. They live in `data/campus/lines.geojson`.
-  - **A line exists only where a route is mapped.** Nothing is guessed, so a connection with no mapped route has no line. `docs/coverage.md` lists them.
-  - Corridors stay inside buildings: the compiler rejects one that doesn't. Every corridor leads to a bridge, a tunnel, a door or an adjoining building. CIF, DP, ERC, LHI, M3, OPT and PAS have no lines, and PAC only has the SLC corridor reaching its edge.
-  - A bridge or tunnel is blue or red only outside buildings, and runs on in white inside.
-  - Where OSM drew a bridge as a thin arm of a building's outline (E3's E5 bridge, SLC's MC bridge and others), the arm is cut out, so a bridge is only ever a line.
+- [x] **The same 3D campus, cut open** ([ADR-005](adr/005-3d-campus.md)): a cut comes down through the buildings and leaves their halls, stairs and bridges on show, all on one level. Everything that isn't on the way anywhere, like classrooms, stays closed.
+- [x] Halls have floors and walls in their building's own style. Bridges are blue and tunnels red, outside buildings only.
+  - **A hall exists only where a route is mapped**, in `lines.geojson`, `interiors.geojson`, OSM's indoor rooms or, on a computer that has them, UW's floor plans. A connection with no mapped route isn't drawn. `docs/coverage.md` lists those, and where each building's inside comes from.
+  - With the floor plans, widths are real in every building. Without them they're real in DC, E5 and PSE, and assumed (3.2 m) everywhere else.
+  - Corridors stay inside buildings: the compiler rejects one that doesn't. Every corridor leads to a bridge, a tunnel, a door or an adjoining building. Without the floor plans CIF, DP, ERC, LHI, M3, OPT and PAS have none, and PAC only has the SLC corridor reaching its edge.
+  - Where OSM drew a bridge as a thin arm of a building's outline (E3's E5 bridge, SLC's MC bridge and others), the arm is cut out, so a bridge is only drawn once.
   - Where two buildings touch (B1–ESC, CPH–DWE), the bridge is a short blue section of the corridor at the join.
+- [x] Halls and stairs traced from UW's floor plans in all 38 buildings (`make plans`). They stay private: see 5.1.
 - [x] The floor(s) a bridge or tunnel meets are labeled at its two ends. These numbers are the only floors on the map.
 - [x] The same gestures and controls as Street Map. One exception: one-finger pans are ours, 1:1 with the finger and with no glide on release, since MapKit's fling momentum can't be switched off.
 - [x] Door markers never take touches: a drag that starts on one moves the map, and the map's tap handler hit-tests them. They give way to labels, floor numbers and each other.
@@ -101,12 +102,12 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] A horizontal drag turns the camera around the goose, and a pinch zooms, with the goose staying put on screen. A drag does one or the other, settled by which way it first moves. Lifting the finger swings the camera back to straight ahead, carrying on first if the turn was flicked.
 - [x] Top progress bar: a goose moves toward a green flag.
 - [x] Bottom ETA card: arrival time, minutes and distance remaining, an End button. At the end of the route it says you've arrived, until you scrub back.
-- [x] Outdoor stretches of 12 m or more fade to the Street Map, and back.
-- [x] Holds 60 fps on iPhone 12: 2.5 ms of hitches per second, indoors and out ([ADR-004](adr/004-navigation.md)).
+- [x] Buildings close up for outdoor stretches of 12 m or more, and open again after. Whatever stands between the camera and the goose dissolves.
+- [ ] Holds 60 fps on iPhone 12. The flat map did, at 2.5 ms of hitches per second ([ADR-004](adr/004-navigation.md)); the 3D campus hasn't been measured.
 
 ### 3.7 Look and demo
 - [x] The app icon is the navigation goose on its path, on marigold. Its source is `design/app-icon.svg`. It was picked on 2026-11-13 from eight directions, with the wordmark in Quicksand.
-- [x] A honey accent (#B97300) on buttons, the picked route and the progress bar, with sand for routes not picked. The Path Map keeps its white, blue and red lines, and your location stays blue.
+- [x] A honey accent (#B97300) on buttons, the picked route and the progress bar, with sand for routes not picked. Bridges stay blue, tunnels red, and your location blue.
 - [x] A one-minute demo video in the README, shown as a GIF that links to the MP4. A UI test (`AppUITests/DemoTour.swift`) plays the tour while the Simulator records, and `tools/demo` cuts it, trims the waits and adds the intro and captions (`make demo`). Debug builds draw a circle under each finger when launched with `-showTouches`, so the recording shows the gestures.
 - [x] README clips and images (`make readme-media`), in `docs/media/readme`. A second tour (`DemoTour.testFeatures`) records the x-ray switch in 3D, a search with a typo, the four routes from SLC to E5 and a walk with an outdoor stretch. `tools/demo/make_readme_media.py` cuts one GIF per feature, each beside its steps on a stage, and renders the designed images from `design/readme`: the hero, the whole network, the route choices, an annotated navigation screen, the build pipeline and the measured numbers. The network and the routes are drawn from the compiled bundle and the real router (`RoutingTests/ReadmeRoutes`), so rerunning it keeps them true.
 
@@ -120,8 +121,10 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
                 │                                        │
      CampusMapController (UIKit)                     Search · Routing
   ┌─────────────┴───────────────────┐                    │
-  │ PathMapView (opaque in Path     │◀── camera model ───┤ (camera each frame)
-  │   mode, no touches)             │                    │
+  │ CampusOverlayView (labels,      │◀── camera model ───┤ (camera each frame)
+  │   doors, routes; no touches)    │                    │
+  │ CampusSceneView (3D campus,     │                    │
+  │   Metal; no touches)            │                    │
   │ MKMapView (owns gestures and    │                    │
   │   the camera in both modes)     │                    │
   └─────────────────────────────────┘                    │
@@ -135,7 +138,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - **Source data:** WGS84 lat/long in GeoJSON.
 - **`MapPlane`:** MapKit's own projection, a local Web Mercator plane centered near MC and scaled to meters there. True east/north meters would drift about 2 m from MapKit's drawing at the edge of campus.
 - **Route lengths** are true meters, computed by the compiler. On campus they differ from plane distances by at most about 0.2%.
-- **Floors** are named **per building**, as signed: MC's floor 3 meets QNC's floor 2, and C2's basement meets MC's floor 1. Each connection end names its building and floor(s). Floors have no height: the map is flat.
+- **Floors** are named **per building**, as signed: MC's floor 3 meets QNC's floor 2, and C2's basement meets MC's floor 1. Each connection end names its building and floor(s). Floors have no height: the map is on one level.
 
 **Modules** (one local package, `Packages/WatPathKit`):
 
@@ -145,7 +148,8 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 | `CampusModel` | Data types and bundle decoding. Runs on Linux. |
 | `CampusSearch` | Local index and typo-tolerant ranking. |
 | `Routing` | Walking graph, floor-aware search, snapping, route lists, `DirectionsFlow`, and navigation's `NavigationRig`. Runs on Linux, heavily tested. |
-| App target | SwiftUI features, `CampusMapController`, `PathMapView`. |
+| `CampusScene` | The 3D campus: `scene.bin`, its camera, tap picking and the Metal renderer. All but the renderer runs on Linux. |
+| App target | SwiftUI features, `CampusMapController`, `CampusSceneView`, `CampusOverlayView`. |
 
 **`DirectionsFlow`** is an explicit, unit-tested state machine. It's generic over the place type, so it runs without a screen:
 
@@ -165,14 +169,15 @@ routes → navigating ⇄ arrived
 | Memory | ≤ 400 MB |
 | App size | ≤ ~80 MB. Photos dominate: resize to 1600 px HEIC plus thumbnails. |
 
-Measure on the phone, with Instruments' Animation Hitches as well as app timers: the render server's cost doesn't show up in the app ([ADR-002](adr/002-flat-path-map.md)). Keep recordings few, and let each one finish saving, which can take over a minute: they leave data on the phone, and filled its storage twice.
+Measure on the phone, with Instruments' Animation Hitches as well as app timers: neither the GPU's cost nor the render server's shows up in the app. Keep recordings few, and let each one finish saving, which can take over a minute: they leave data on the phone, and filled its storage twice.
 
 ## 5. Data
 
 ### 5.1 Sources
-- **OpenStreetMap:** building outlines, entrances, bridges and tunnels. License is ODbL. The app shows "© OpenStreetMap contributors", and `data/` is licensed ODbL.
+- **OpenStreetMap:** building outlines and 3D parts, entrances, bridges and tunnels, indoor rooms, and the ground and trees. License is ODbL. The app shows "© OpenStreetMap contributors", and `data/` is licensed ODbL.
 - **Plant Operations' floor-plan index** (uwaterloo.ca/plant-operations/floor-plans): the public list of each building's floors, recorded as `floors` in the inventory. EXP isn't listed, and has BMH's floors.
-- **UW floor plans:** anything from these stays in `data/private/` (gitignored) and never ships. Keep the GitHub repo **private** until Plant Operations has OK'd publishing.
+- **UW floor plans:** 149 sheets, downloaded with a student sign-in. They, and anything traced from them, stay in `data/private/` (gitignored) and never ship. `make data` uses them and `make data-public` doesn't. Keep the GitHub repo **private** until Plant Operations has OK'd publishing.
+- **The architects' published Level 3 plan of E5 and PSE:** traced into `interiors.geojson`. Settle whether that's fine before any public release.
 - **On-site survey:** verify every door and connection, and take every photo yourself.
 
 ### 5.2 Files
@@ -186,18 +191,22 @@ data/
   campus/popular.json       # curated Popular Locations
   campus/doors.json         # hand edits to doors, plus doors OSM lacks
   campus/connections.json   # hand edits to bridges/tunnels/links, plus ones OSM lacks
-  campus/lines.geojson      # the Path Map's lines: corridors, bridges, tunnels
+  campus/lines.geojson      # where corridors, bridges and tunnels run
+  campus/interiors.geojson  # halls, stairs and elevators traced from plans
+  campus/looks.json         # the 3D campus's materials and colors
   osm/buildings.geojson     # GENERATED by tools/osm_import: building outlines and level counts
   osm/entrances.geojson     # GENERATED: public entrances on in-scope outlines
   osm/connections.geojson   # GENERATED: bridges, tunnels and links reaching two or more in-scope buildings
   osm/footpaths.geojson     # GENERATED: outdoor ways open to pedestrians
+  osm/parts.geojson, surroundings.geojson, landscape.geojson, rooms.geojson  # GENERATED by import_scene.py, for the 3D campus
   photos/<door-id>/         # door photos
-  private/                  # gitignored
+  private/floor-plans/      # gitignored: UW's plans, and halls.json, which says what's a hall on each
+  private/plans.geojson     # gitignored: halls, stairs and walking lines, written by tools/floor_plans
 ```
 
 ### 5.3 Map compiler (`tools/compiler`, Python + pytest)
 
-`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, attaches `lines.geojson` to corridors and connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors (`floors.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch.
+`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, attaches `lines.geojson` to corridors and connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors (`floors.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac.
 
 It also writes two generated docs: `docs/coverage.md`, each building's progress and what routing can't reach yet, and `docs/survey.md`, the checklist of every unverified door and connection, with map links.
 
@@ -246,7 +255,7 @@ The decisions, and why, are in [ADR-004](adr/004-navigation.md). All of this but
 - **Camera aim:** the walker stays 60% of the way down the screen. The camera faces the direction of `P̃(s+8 m) − P̃(s−4 m)`, eased with a critically damped spring (6 rad/s), so corners never snap. A user's turn sits on top of that, on a slower spring (4 rad/s) that takes over from the finger's speed when it lifts.
 - **Camera position:** pitch 70° and distance 130 m. MapKit's long lens flattens perspective, so that looks less steep than it sounds. A pinch moves the camera between 90 m, near MapKit's closest ([ADR-001](adr/001-camera-architecture.md)), and 600 m, past which MapKit flattens steep pitches by itself.
 - **Progress and ETA:** progress = s/L. Each stretch of the route knows how long it takes, including its doors and stairs, so time remaining comes from the time model at s. Arrival = now + time remaining.
-- **Outdoor stretches:** the Path Map fades to reveal Apple Maps underneath. That's free because the camera is shared. MapKit sleeps while nobody can see it, and wakes 60 m before a stretch.
+- **Outdoor stretches:** the buildings close up again, with Apple Maps around them. That's free because the camera is shared. MapKit sleeps while nobody can see it, and wakes 60 m before a stretch.
 - **Tests:** the track, motion, spring, flight and rig each have unit tests, and the flow has UI tests. Real walks check that the camera never falls behind the walker.
 
 ## 8. Repository and practices
@@ -261,10 +270,11 @@ watpath/
   data/                  # source data (ODbL); data/private/ gitignored
   tools/compiler/        # Python map compiler + tests
   tools/osm_import/      # OSM importer + tests
+  tools/floor_plans/     # traces halls from floor plans + tests
   tools/demo/            # records the tours; cuts the demo video and the README's clips and images
   design/                # app icon source; readme/ holds the pages the README's images are drawn from
   docs/                  # this plan, decision records, generated coverage and survey, media
-  Makefile               # make project · data · test · uitest · sim · device · demo · readme-media
+  Makefile               # make project · data · data-public · plans · test · uitest · sim · device · demo · readme-media
 ```
 
 - **Tests:** Swift Testing for packages, XCUITest for the main flows, pytest for the tools.
@@ -278,10 +288,11 @@ watpath/
 | Phase | Deliverables | Exit criteria |
 |---|---|---|
 | **Street Map** ✅ | Map and controls, door markers, place cards, search, Popular, Recents, choose-on-map | Every building searchable, every known door tappable |
-| **Path Map** ✅ | Compiler, flat Path Map, lines, floor numbers, labels, cross-fade | Switch modes anywhere on campus without the camera moving |
+| **Path Map** ✅ | Compiler, Path Map, lines, floor numbers, labels | Switch modes anywhere on campus without the camera moving |
 | **Routing** ✅ | Footpaths, graph, `Routing` package and tests, DirectionsFlow, both origin flows, route list | Any door or building to any other gives plausible, distinct routes with correct metrics |
 | **Survey** | Tier 1 for all 38 (`docs/survey.md`), then line fixes. Runs alongside the rest, on site | Every door and connection verified |
 | **Navigation** ✅ | Scrub gesture and momentum, camera rig, dotted route, progress bar, ETA card, arrival | 60 fps scrub along a route through 3 or more buildings: **app complete end-to-end** |
+| **3D campus** | ✅ Outside, inside, and the cut between them. Still to do: run and measure it on the phone, new demo video and README clips | 60 fps on iPhone 12, and every material checked against the building |
 | **Polish** | ✅ App icon, colors and demo video. Still to do: animations, haptics, empty/error/permission states, onboarding, accessibility audit, performance pass | No known crashes; meets the performance budget; demo video recorded |
 
 ## 10. Risks

@@ -1,0 +1,374 @@
+#if canImport(Metal)
+import CampusGeo
+import Foundation
+import Metal
+import simd
+
+/// Draws the 3D campus with Metal, from the outside or cut open. The scene never changes,
+/// so its shadows are drawn once, and a frame is six draw calls.
+///
+/// Not tied to an actor: `load` builds one away from the main thread, since compiling its
+/// shaders would hold up launch, and hands it over.
+public final class SceneRenderer {
+    public struct Frame: Sendable, Equatable {
+        public var camera: SceneCamera
+        /// 0 is the outside, 1 the inside. In between, buildings are cut lower and lower.
+        public var reveal: Double
+        /// Index into the scene's buildings.
+        public var selected: Int?
+        /// Someone on the ground to keep in view: what stands in front of them dissolves.
+        public var walker: SIMD2<Double>?
+
+        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD2<Double>? = nil) {
+            self.camera = camera
+            self.reveal = reveal
+            self.selected = selected
+            self.walker = walker
+        }
+    }
+
+    public enum SetupError: Error {
+        case unavailable(String)
+    }
+
+    private struct Uniforms {
+        var view = matrix_identity_float4x4
+        var sunOutside = matrix_identity_float4x4
+        var sunInside = matrix_identity_float4x4
+        var sun = SIMD4<Float>()
+        var eye = SIMD4<Float>()
+        var options = SIMD4<Float>()
+        var walker = SIMD4<Float>()
+    }
+
+    private struct LookUniform {
+        var wall, trim, glass, shape: SIMD4<Float>
+    }
+
+    private struct GPUMesh {
+        let vertices: any MTLBuffer
+        let indices: any MTLBuffer
+        let count: Int
+    }
+
+    public static let sampleCount = 4
+    private static let shadowSize = 4096
+    /// Meters cleared around the walker, narrowing toward the camera.
+    private static let clearing: Float = 7
+    /// From the south-west and high, so the sides facing a north-up map are lit.
+    private static let sun = simd_normalize(SIMD3<Float>(-0.52, -0.48, 0.92))
+    /// The tallest thing the cut starts above, in meters.
+    private let tallest: Float
+
+    public let device: any MTLDevice
+    private let queue: any MTLCommandQueue
+    private let pixelFormat: MTLPixelFormat
+    private let ground, outside, surroundings, inside, treeShape: GPUMesh
+    private let trees: any MTLBuffer
+    private let treeCount: Int
+    private let looks: any MTLBuffer
+    private let groundPipeline, outsidePipeline, surroundingsPipeline, insidePipeline, treePipeline: any MTLRenderPipelineState
+    private let solidDepth, groundDepth: any MTLDepthStencilState
+    private let outsideShadow, insideShadow: any MTLTexture
+    private let sunOutside, sunInside: simd_float4x4
+    private var targets: (color: any MTLTexture, depth: any MTLTexture)?
+
+    /// Reads the scene and gets it ready to draw, off the main thread.
+    @concurrent
+    public static func load(from directory: URL) async throws -> sending (renderer: SceneRenderer, scene: SceneFile) {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw SetupError.unavailable("Metal") }
+        let scene = try SceneFile.load(from: directory)
+        return (try SceneRenderer(scene: scene, device: device), scene)
+    }
+
+    public init(scene: SceneFile, device: any MTLDevice, pixelFormat: MTLPixelFormat = .bgra8Unorm_srgb) throws {
+        guard let queue = device.makeCommandQueue() else { throw SetupError.unavailable("command queue") }
+        self.device = device
+        self.queue = queue
+        self.pixelFormat = pixelFormat
+
+        func buffer(_ data: Data) throws -> any MTLBuffer {
+            let made = data.withUnsafeBytes { $0.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: data.count) } }
+            guard let made else { throw SetupError.unavailable("buffer") }
+            return made
+        }
+        func mesh(_ mesh: SceneFile.Mesh) throws -> GPUMesh {
+            GPUMesh(vertices: try buffer(scene.bytes(mesh.vertices)), indices: try buffer(scene.bytes(mesh.indices)), count: mesh.indexCount)
+        }
+        ground = try mesh(scene.meshes.ground)
+        outside = try mesh(scene.meshes.outside)
+        surroundings = try mesh(scene.meshes.surroundings)
+        inside = try mesh(scene.meshes.inside)
+        let tree = TreeShape.build()
+        treeShape = GPUMesh(vertices: try buffer(tree.vertices), indices: try buffer(tree.indices), count: tree.count)
+        trees = try buffer(scene.treeBytes)
+        treeCount = scene.trees.count
+        looks = try buffer(scene.looks.map { look in
+            LookUniform(wall: Self.linear(look.wall), trim: Self.linear(look.trim), glass: Self.linear(look.glass), shape: SIMD4(look.window[0], look.window[1], Float(look.style), 0))
+        }.withUnsafeBytes { Data($0) })
+        tallest = Float(scene.buildings.map(\.height).max() ?? 40) + 4
+
+        // Compiled on the device at launch, which needs no separate Metal toolchain to build.
+        guard let url = Bundle.module.url(forResource: "Campus", withExtension: "msl", subdirectory: "Shaders") else { throw SetupError.unavailable("shaders") }
+        let library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
+        func pipeline(_ vertex: String, _ fragment: String?, blends: Bool = false) throws -> any MTLRenderPipelineState {
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: vertex)
+            descriptor.fragmentFunction = fragment.flatMap(library.makeFunction)
+            descriptor.depthAttachmentPixelFormat = .depth32Float
+            if fragment != nil {
+                descriptor.rasterSampleCount = Self.sampleCount
+                descriptor.colorAttachments[0].pixelFormat = pixelFormat
+                if blends, let color = descriptor.colorAttachments[0] {
+                    color.isBlendingEnabled = true  // premultiplied
+                    color.sourceRGBBlendFactor = .one
+                    color.sourceAlphaBlendFactor = .one
+                    color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                }
+            }
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        groundPipeline = try pipeline("campusVertex", "groundFragment", blends: true)
+        outsidePipeline = try pipeline("campusVertex", "outsideFragment")
+        surroundingsPipeline = try pipeline("campusVertex", "surroundingsFragment")
+        insidePipeline = try pipeline("campusVertex", "insideFragment", blends: true)
+        treePipeline = try pipeline("treeVertex", "treeFragment")
+
+        func depthState(_ compare: MTLCompareFunction, writes: Bool) throws -> any MTLDepthStencilState {
+            let descriptor = MTLDepthStencilDescriptor()
+            descriptor.depthCompareFunction = compare
+            descriptor.isDepthWriteEnabled = writes
+            guard let state = device.makeDepthStencilState(descriptor: descriptor) else { throw SetupError.unavailable("depth state") }
+            return state
+        }
+        solidDepth = try depthState(.lessEqual, writes: true)
+        // The ground is painted flat, layer over layer, before anything stands on it.
+        groundDepth = try depthState(.always, writes: false)
+
+        // Shadows: the scene and the sun never move, so one map each, drawn now.
+        let bounds = scene.patch.reduce((SIMD2(Double.infinity, .infinity), SIMD2(-Double.infinity, -.infinity))) { (pointwiseMin($0.0, $1), pointwiseMax($0.1, $1)) }
+        let sunView = Self.sunMatrix(low: SIMD2<Float>(bounds.0), high: SIMD2<Float>(bounds.1), height: tallest)
+        sunOutside = sunView
+        sunInside = sunView
+        func shadowMap() throws -> any MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .private
+            guard let texture = device.makeTexture(descriptor: descriptor) else { throw SetupError.unavailable("shadow map") }
+            return texture
+        }
+        outsideShadow = try shadowMap()
+        insideShadow = try shadowMap()
+        let campusCaster = try pipeline("campusVertex", nil), treeCaster = try pipeline("treeVertex", nil)
+        guard let commands = queue.makeCommandBuffer() else { throw SetupError.unavailable("command buffer") }
+        for (map, meshes, hasTrees) in [(outsideShadow, [outside, surroundings], true), (insideShadow, [inside], false)] {
+            let pass = MTLRenderPassDescriptor()
+            pass.depthAttachment.texture = map
+            pass.depthAttachment.loadAction = .clear
+            pass.depthAttachment.storeAction = .store
+            pass.depthAttachment.clearDepth = 1
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { continue }
+            encoder.setDepthStencilState(solidDepth)
+            encoder.setDepthBias(1.5, slopeScale: 2, clamp: 0.01)
+            var uniforms = Uniforms(view: sunView)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            encoder.setRenderPipelineState(campusCaster)
+            for mesh in meshes { Self.draw(mesh, rise: 1, with: encoder) }
+            if hasTrees, treeCount > 0 {
+                encoder.setRenderPipelineState(treeCaster)
+                encoder.setVertexBuffer(trees, offset: 0, index: 4)
+                Self.draw(treeShape, rise: 1, instances: treeCount, with: encoder)
+            }
+            encoder.endEncoding()
+        }
+        commands.commit()
+    }
+
+    /// Draws a frame into `texture`. Where there's no campus it stays clear, so whatever is
+    /// behind shows through, until the reveal darkens it. Returns the work, already submitted.
+    @discardableResult
+    public func draw(_ frame: Frame, into texture: any MTLTexture) -> (any MTLCommandBuffer)? {
+        guard let targets = targets(for: texture), let commands = queue.makeCommandBuffer() else { return nil }
+        let reveal = Float(min(max(frame.reveal, 0), 1))
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = targets.color
+        pass.colorAttachments[0].resolveTexture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .multisampleResolve
+        let night = Double(reveal)
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0.0105 * night, green: 0.0110 * night, blue: 0.0190 * night, alpha: night)
+        pass.depthAttachment.texture = targets.depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        var uniforms = Uniforms(
+            view: simd_float4x4(frame.camera.columns[0], frame.camera.columns[1], frame.camera.columns[2], frame.camera.columns[3]),
+            sunOutside: sunOutside,
+            sunInside: sunInside,
+            sun: SIMD4(Self.sun, 0),
+            eye: SIMD4(frame.camera.eye, 1),
+            options: SIMD4(reveal, tallest * pow(1 - reveal, 1.6), Float(frame.selected ?? -1), 1 / Float(Self.shadowSize)),
+            // Aimed at the middle of the goose rather than at its feet.
+            walker: frame.walker.map { SIMD4(Float($0.x), Float($0.y), 3, Self.clearing) } ?? .zero
+        )
+        encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+        encoder.setFragmentBuffer(looks, offset: 0, index: 3)
+        encoder.setFragmentTexture(outsideShadow, index: 0)
+        encoder.setFragmentTexture(insideShadow, index: 1)
+        encoder.setCullMode(.back)
+        encoder.setFrontFacing(.counterClockwise)
+
+        encoder.setDepthStencilState(groundDepth)
+        encoder.setRenderPipelineState(groundPipeline)
+        Self.draw(ground, rise: 1, with: encoder)
+
+        encoder.setDepthStencilState(solidDepth)
+        if reveal > 0 {
+            encoder.setRenderPipelineState(insidePipeline)
+            Self.draw(inside, rise: frame.camera.wallScale, with: encoder)
+        }
+        if reveal < 1 {
+            encoder.setRenderPipelineState(outsidePipeline)
+            Self.draw(outside, rise: 1, with: encoder)
+            encoder.setRenderPipelineState(treePipeline)
+            encoder.setVertexBuffer(trees, offset: 0, index: 4)
+            if treeCount > 0 { Self.draw(treeShape, rise: 1 - reveal, instances: treeCount, with: encoder) }
+        }
+        encoder.setRenderPipelineState(surroundingsPipeline)
+        Self.draw(surroundings, rise: max(1 - reveal, 0.06), with: encoder)
+        encoder.endEncoding()
+        commands.commit()
+        return commands
+    }
+
+    /// Draws a frame off screen and waits for it, for previews and tests.
+    public func image(of frame: Frame, width: Int, height: Int) throws -> [UInt8] {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: pixelFormat, width: width, height: height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor) else { throw SetupError.unavailable("texture") }
+        let submitted = draw(frame, into: texture)
+        submitted?.waitUntilCompleted()
+        if let error = submitted?.error { throw error }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return bytes
+    }
+
+    private static func draw(_ mesh: GPUMesh, rise: Float, instances: Int = 1, with encoder: any MTLRenderCommandEncoder) {
+        var rise = rise
+        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
+        encoder.setVertexBytes(&rise, length: 4, index: 2)
+        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: instances)
+    }
+
+    private func targets(for texture: any MTLTexture) -> (color: any MTLTexture, depth: any MTLTexture)? {
+        if let targets, targets.color.width == texture.width, targets.color.height == texture.height { return targets }
+        func make(_ format: MTLPixelFormat) -> (any MTLTexture)? {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: texture.width, height: texture.height, mipmapped: false)
+            descriptor.textureType = .type2DMultisample
+            descriptor.sampleCount = Self.sampleCount
+            descriptor.usage = .renderTarget
+            // Apple GPUs resolve in tile memory, so these never need real memory.
+            descriptor.storageMode = device.supportsFamily(.apple1) ? .memoryless : .private
+            return device.makeTexture(descriptor: descriptor)
+        }
+        guard let color = make(pixelFormat), let depth = make(.depth32Float) else { return nil }
+        targets = (color, depth)
+        return targets
+    }
+
+    private static func linear(_ color: [Float]) -> SIMD4<Float> {
+        SIMD4(powf(color[0] / 255, 2.2), powf(color[1] / 255, 2.2), powf(color[2] / 255, 2.2), 1)
+    }
+
+    /// An orthographic view from the sun that just holds the campus.
+    private static func sunMatrix(low: SIMD2<Float>, high: SIMD2<Float>, height: Float) -> simd_float4x4 {
+        let right = simd_normalize(simd_cross(SIMD3(0, 0, 1), sun)), up = simd_cross(sun, right)
+        var least = SIMD3<Float>(repeating: .infinity), most = -least
+        for x in [low.x, high.x] {
+            for y in [low.y, high.y] {
+                for z in [0, height] {
+                    let p = SIMD3(x, y, z)
+                    let q = SIMD3(simd_dot(p, right), simd_dot(p, up), simd_dot(p, sun))
+                    least = simd_min(least, q)
+                    most = simd_max(most, q)
+                }
+            }
+        }
+        let scale = 2 / (most - least), middle = (most + least) / 2
+        let rows = [
+            SIMD4(right * scale.x, -middle.x * scale.x),
+            SIMD4(up * scale.y, -middle.y * scale.y),
+            // Nearest the sun is 0.
+            SIMD4(-sun / (most.z - least.z), most.z / (most.z - least.z)),
+            SIMD4<Float>(0, 0, 0, 1),
+        ]
+        return simd_float4x4(rows: rows)
+    }
+}
+
+/// One mesh with both kinds of tree in it: a lumpy round one and a conifer. The vertex
+/// shader keeps whichever each tree is.
+enum TreeShape {
+    static func build() -> (vertices: Data, indices: Data, count: Int) {
+        var vertices = Data(), indices: [UInt32] = [], count: UInt32 = 0
+        func triangle(_ corners: [SIMD3<Float>], center: SIMD3<Float>?, color: SIMD3<UInt8>, conifer: Bool, leaf: Bool) {
+            let face = simd_normalize(simd_cross(corners[1] - corners[0], corners[2] - corners[0]))
+            for corner in corners {
+                // Halfway between faceted and round.
+                let normal = center.map { simd_normalize(face * 0.7 + simd_normalize(corner - $0)) } ?? face
+                withUnsafeBytes(of: (corner.x, corner.y, corner.z)) { vertices.append(contentsOf: $0) }
+                vertices.append(contentsOf: [normal.x, normal.y, normal.z].map { UInt8(bitPattern: Int8($0 * 127)) } + [0])
+                vertices.append(contentsOf: [color.x, color.y, color.z, 255])
+                withUnsafeBytes(of: (Float(0), Float(0))) { vertices.append(contentsOf: $0) }
+                vertices.append(contentsOf: [conifer ? 1 : 0, 255, leaf ? 255 : 0, 0])
+                indices.append(count)
+                count += 1
+            }
+        }
+        func cone(radius: Float, bottom: Float, top: Float, topRadius: Float = 0, sides: Int, color: SIMD3<UInt8>, conifer: Bool, leaf: Bool) {
+            for i in 0..<sides {
+                let a = Float(i) / Float(sides) * 2 * .pi, b = Float(i + 1) / Float(sides) * 2 * .pi
+                let p = SIMD3(cos(a) * radius, sin(a) * radius, bottom), q = SIMD3(cos(b) * radius, sin(b) * radius, bottom)
+                let r = SIMD3(cos(a) * topRadius, sin(a) * topRadius, top), s = SIMD3(cos(b) * topRadius, sin(b) * topRadius, top)
+                triangle([p, q, r], center: nil, color: color, conifer: conifer, leaf: leaf)
+                if topRadius > 0 { triangle([q, s, r], center: nil, color: color, conifer: conifer, leaf: leaf) }
+            }
+        }
+        let bark = SIMD3<UInt8>(134, 104, 82), leaves = SIMD3<UInt8>(124, 178, 88), needles = SIMD3<UInt8>(84, 140, 96)
+        cone(radius: 0.38, bottom: 0, top: 2.6, topRadius: 0.24, sides: 5, color: bark, conifer: false, leaf: false)
+        for (center, radius) in [(SIMD3<Float>(0, 0, 5.0), Float(2.9)), (SIMD3(1.5, 0.5, 3.9), 1.9), (SIMD3(-1.3, -1.0, 4.2), 2.0)] {
+            for face in icosphere() {
+                let corners = face.map { p in center + p * radius * SIMD3(1, 1, 0.92) * (0.94 + 0.10 * sin(p.x * 5 + p.y * 3 + center.x)) }
+                triangle(corners, center: center, color: leaves, conifer: false, leaf: true)
+            }
+        }
+        cone(radius: 0.32, bottom: 0, top: 1.6, topRadius: 0.28, sides: 5, color: bark, conifer: true, leaf: false)
+        for (radius, bottom, top) in [(Float(2.4), Float(1.2), Float(5.0)), (1.9, 3.2, 6.8), (1.3, 5.2, 8.8)] {
+            cone(radius: radius, bottom: bottom, top: top, sides: 8, color: needles, conifer: true, leaf: true)
+        }
+        return (vertices, indices.withUnsafeBytes { Data($0) }, indices.count)
+    }
+
+    /// An icosahedron with every face split in four.
+    private static func icosphere() -> [[SIMD3<Float>]] {
+        let t = Float((1 + 5.0.squareRoot()) / 2)
+        let v: [SIMD3<Float>] = [
+            [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
+        ].map { simd_normalize($0) }
+        let faces = [
+            [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+            [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+        ]
+        return faces.flatMap { f -> [[SIMD3<Float>]] in
+            let a = v[f[0]], b = v[f[1]], c = v[f[2]]
+            let ab = simd_normalize(a + b), bc = simd_normalize(b + c), ca = simd_normalize(c + a)
+            return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]
+        }
+    }
+}
+#endif

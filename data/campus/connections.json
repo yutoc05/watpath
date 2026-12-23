@@ -4,7 +4,7 @@
     "conn-w49785860": {"ends": {"ML": ["1"], "AL": ["B"], "EV1": ["1"]}, "verified": true},
     "conn-w187712344": {"ends": {"AL": ["B"], "TC": ["B"]}, "verified": true},
     "conn-w182197540": {"ends": {"QNC": ["2"], "B2": ["2"]}, "verified": true},
-    "conn-w280830431": {"kind": "link", "note": "Inside the HLTH complex."},
+    "conn-w280830431": {"kind": "link", "ends": {"BMH": ["1"], "LHI": ["1"]}, "verified": true, "note": "Inside the HLTH complex. Floors confirmed."},
     "conn-w137183050": {"ends": {"C2": ["3"], "DC": ["2"]}, "verified": true},
     "conn-w182087258": {"ends": {"C2": ["2", "3"], "ESC": ["2", "3"]}, "verified": true},
     "conn-w183247348": {"ends": {"MC": ["1"], "C2": ["B"]}, "verified": true, "note": "The bridges put C2's basement level with MC floor 1, a storey above MC's basement."},
@@ -38,7 +38,8 @@
     {"id": "conn-ev1-ev2", "kind": "link", "ends": {"EV1": ["1", "2"], "EV2": ["1", "2"]}, "verified": true, "note": "Floors confirmed."},
     {"id": "conn-ev2-ev3", "kind": "link", "ends": {"EV2": ["1"], "EV3": ["1"]}, "verified": true, "note": "Floors confirmed."},
     {"id": "conn-bmh-exp", "kind": "link", "ends": {"EXP": ["1"], "BMH": ["1"]}, "verified": true, "note": "Floors confirmed."},
-    {"id": "conn-pac-slc", "kind": "link", "ends": {"PAC": ["1"], "SLC": ["1"]}, "verified": true, "note": "Floors confirmed."},
+    {"id": "conn-exp-lhi", "kind": "link", "ends": {"EXP": ["1"], "LHI": ["1"]}, "verified": true, "note": "Doors between EXP's south hall and LHI. Floors confirmed."},
+    {"id": "conn-pac-slc", "kind": "link", "ends": {"PAC": ["2"], "SLC": ["1"]}, "verified": true, "note": "Floors confirmed."},
     {"id": "conn-dc-bridge", "kind": "bridge", "ends": {"DC": ["2", "3"]}, "verified": true, "note": "From DC to the CIM block, which is part of DC here: both ends are DC, floors 2 and 3."}
   ]
 }

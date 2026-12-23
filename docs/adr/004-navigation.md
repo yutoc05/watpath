@@ -25,7 +25,7 @@ The spline is shorter than the route, since it cuts corners. Read by length, tha
 
 ### The overlay sits above both maps
 
-The dotted line, goose and progress bar are drawn in their own view, over the Path Map and Street Map alike. An `MKPolyline` would dim under MapKit's 3D buildings at this tilt ([ADR-002](002-flat-path-map.md)), and would vanish with the Street Map as it fades.
+The dotted line, goose and progress bar are drawn in their own view, over the Path Map and Street Map alike. An `MKPolyline` would be hidden under the 3D campus ([ADR-005](005-3d-campus.md)), and would vanish with the Street Map as it fades.
 
 Dots are projected from fixed places on the ground, 3.5 m apart. A dash pattern is measured along the line on screen, so it would slide along the route as the camera moves.
 

@@ -5,7 +5,7 @@
 ## Context
 
 Street Map is Apple's MapKit, and the Path Map is drawn by our own view
-([ADR-002](002-flat-path-map.md)). Switching between them must not move the camera, so
+([ADR-005](005-3d-campus.md)). Switching between them must not move the camera, so
 they have to agree to within a pixel or two about where every point on campus appears.
 
 MapKit doesn't document its camera: not its field of view, how it turns

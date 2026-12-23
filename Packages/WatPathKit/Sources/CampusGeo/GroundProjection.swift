@@ -1,11 +1,10 @@
-/// Projects points on the ground to the screen. The Path Map is flat, so this is the
-/// only projection it needs, for a couple of thousand points every frame.
+/// Projects lines on the ground, like routes, to the screen.
 ///
 /// Anything at or behind the camera can't be projected, and a tilted camera has part
-/// of campus behind it, so shapes are clipped where they cross just in front of the
-/// camera. Dropping those points instead would turn a filled building into nonsense.
+/// of campus behind it, so lines are clipped where they cross just in front of the
+/// camera.
 public struct GroundProjection: Sendable {
-    /// How far in front of the camera shapes are cut off, in meters.
+    /// How far in front of the camera lines are cut off, in meters.
     public static let nearDepth = 1.0
 
     private let eye: SIMD3<Double>
@@ -22,25 +21,6 @@ public struct GroundProjection: Sendable {
         forward = projector.pose.forward
         focalLength = projector.pose.focalLength
         center = projector.viewportSize / 2
-    }
-
-    /// The closed `ring` on screen. Empty if it's all behind the camera.
-    public func project(ring: [SIMD2<Double>]) -> [SIMD2<Double>] {
-        guard let last = ring.last else { return [] }
-        var result: [SIMD2<Double>] = []
-        result.reserveCapacity(ring.count)
-        var previous = last
-        var previousDepth = depth(of: last)
-        for point in ring {
-            let pointDepth = depth(of: point)
-            if (pointDepth >= Self.nearDepth) != (previousDepth >= Self.nearDepth) {
-                result.append(screen(crossing(previous, previousDepth, point, pointDepth)))
-            }
-            if pointDepth >= Self.nearDepth { result.append(screen(point)) }
-            previous = point
-            previousDepth = pointDepth
-        }
-        return result
     }
 
     /// The open `line` on screen, in one piece per stretch in front of the camera.

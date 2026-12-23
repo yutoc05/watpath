@@ -32,11 +32,11 @@ WatPath draws every one of them and routes you through them. The campus map and 
   <img src="docs/media/readme/xray.gif" width="860" alt="Switching between the Street Map in 3D and the Path Map over the middle of campus, then turning the view">
 </p>
 
-The **Street Map** is Apple Maps in 2D or 3D, with a marker on every entrance of every building WatPath covers. Tap a door or a building for its card.
+The **Street Map** is a 3D illustration of campus over Apple Maps: every building in its own brick, glass or concrete, among its lawns, paths and trees, with a marker on every entrance. Tap a door or a building for its card.
 
-The **Path Map** is the same view from the inside: flat building footprints on black, and thin lines for corridors (white), bridges (blue) and tunnels (red), with the floors each bridge and tunnel meets marked at its ends.
+The **Path Map** is the same campus cut open. Halls, stairs, bridges (blue) and tunnels (red) are on show, the rooms you'd never walk through stay closed, and the floors each bridge and tunnel meets are marked at its ends.
 
-The two share one camera, so switching is like x-ray vision: a quarter-second cross-fade, and nothing on screen moves.
+The two share one camera, so switching is like x-ray vision: a cut comes down through the buildings, and nothing else on screen moves.
 
 ## The whole network
 
@@ -44,7 +44,7 @@ The two share one camera, so switching is like x-ray vision: a quarter-second cr
   <img src="docs/media/readme/network.png" width="860" alt="The Path Map of the whole campus: 38 buildings, 15 bridges, 8 tunnels, 3.1 km of corridors and 178 doors">
 </p>
 
-The map is compiled from OpenStreetMap and hand-curated lines. A line is drawn only where its route is mapped, and a corridor never leaves its building: the compiler refuses one that does.
+The map is compiled from OpenStreetMap and hand-curated lines. A hall is drawn only where its route is mapped, and a corridor never leaves its building: the compiler refuses one that does.
 
 ## Search that forgives typos
 
@@ -74,7 +74,7 @@ The router searches by building and floor, so stairs count even though the map i
   <img src="docs/media/readme/navigation.gif" width="860" alt="Navigating from SLC to E5: dragging along the route indoors, looking around, then the Street Map fading in for the stretch outside">
 </p>
 
-Start a route and the map flies to its beginning, where a Canada goose waits on a dotted line. Drag down to walk forward and up to go back, and flick to cover ground. The camera turns through every corner by itself. Drag sideways to look around and it swings back when you let go, and pinch to zoom from 90 to 600 m. Where the route goes outside for 12 m or more, the Street Map fades in, and the Path Map comes back at the next door.
+Start a route and the map flies to its beginning, where a Canada goose waits on a dotted line. Drag down to walk forward and up to go back, and flick to cover ground. The camera turns through every corner by itself. Drag sideways to look around and it swings back when you let go, and pinch to zoom from 90 to 600 m. Where the route goes outside for 12 m or more, the buildings close up around you, and open again at the next door.
 
 <p align="center">
   <img src="docs/media/readme/navigation-guide.png" width="860" alt="Navigation, annotated: the goose-to-flag progress bar, the dotted route, the arrival time, and the Street Map outdoors">
@@ -89,7 +89,7 @@ Indoors, GPS is often 10 to 30 m out and can't tell one floor from another, so t
 </p>
 
 - **One camera, measured.** MapKit owns the camera in both modes. A model fitted to MapKit's own projection predicts where every point lands on screen with an RMS error of 0.00003 pt on an iPhone 12, so the Path Map sits exactly over the Street Map ([ADR-001](docs/adr/001-camera-architecture.md)).
-- **A Path Map that keeps up.** It's one opaque view of Core Animation layers, redrawn from MapKit's camera. MapKit overlays came first and failed on the phone: the street map flashed through on fast pans, and tilted lines dimmed under its 3D buildings ([ADR-002](docs/adr/002-flat-path-map.md)).
+- **A campus drawn from scratch.** A Metal renderer draws the 3D campus from MapKit's camera, in step with the labels and routes over it. The meshes are compiled from map data, and windows, bricks and floor tiles are drawn in the shader, so a wall is two triangles however many windows it has ([ADR-005](docs/adr/005-3d-campus.md)).
 - **Routing that knows about floors.** Dijkstra over (node, floor) on one graph of indoor lines and OpenStreetMap footpaths, joined at the doors. A sweep over how much a minute outside is worth finds the routes worth offering ([ADR-003](docs/adr/003-routing.md)).
 - **Navigation that lets MapKit rest.** All motion lives in a rig of plain values with its own tests. While the Path Map covers the screen, MapKit is hidden and left alone, and it wakes 60 m before a stretch outside. That turned hitches of up to 383 ms into a few single dropped frames ([ADR-004](docs/adr/004-navigation.md)).
 
@@ -104,6 +104,8 @@ You'll need Xcode 27 (iOS 26 SDK or newer), [XcodeGen](https://github.com/yonask
 ```sh
 make project       # generate WatPath.xcodeproj from project.yml
 make data          # compile data/ into build/CampusBundle
+make data-public   # the same, from only what's in git
+make plans         # trace halls from floor plans, if you have them in data/private
 make sim           # build and run in the Simulator
 make test          # Python and Swift unit tests
 make uitest        # UI flow tests in the Simulator
@@ -127,11 +129,11 @@ make readme-media  # record the feature clips and draw this README's images
 
 | Path | Contents |
 |---|---|
-| `App/` | The iOS app: SwiftUI shell, MapKit Street Map, Core Animation Path Map |
-| `Packages/WatPathKit/` | Platform-independent modules: `CampusGeo` (map projection, camera model, geometry), `CampusModel` (bundle types), `CampusSearch` (offline search, recents), `Routing` (walking graph, route search, directions flow, navigation) |
+| `App/` | The iOS app: SwiftUI shell, the map in both modes, and the overlay of labels, doors and routes |
+| `Packages/WatPathKit/` | Platform-independent modules: `CampusGeo` (map projection, camera model, geometry), `CampusModel` (bundle types), `CampusSearch` (offline search, recents), `Routing` (walking graph, route search, directions flow, navigation), and `CampusScene` (the 3D campus and its Metal renderer) |
 | `AppUITests/` | UI flow tests, and the scripted tours behind the demo and the clips above |
 | `data/` | Map source data: hand-curated `campus/` and generated `osm/` |
-| `tools/` | OSM importer, map compiler, build and run scripts, and `demo/`, which records the tours and makes the video, clips and images |
+| `tools/` | OSM importers, map and 3D scene compiler, `floor_plans/` for tracing halls from floor plans, `scene_preview/` for drawing the scene on a Mac, build and run scripts, and `demo/`, which records the tours and makes the video, clips and images |
 | `design/` | The app icon, and in `readme/` the pages this README's images are drawn from |
 | `docs/` | Plan, decision records, generated coverage report, survey checklist, and `media/` |
 
@@ -139,9 +141,9 @@ make readme-media  # record the feature clips and draw this README's images
 
 | Layer | |
 |---|---|
-| App | Swift 6 with strict concurrency, SwiftUI, MapKit, Core Animation |
-| Core logic | A Swift package on Foundation alone, tested with Swift Testing on macOS and Linux |
-| Map data | Python, shapely and pytest, run with uv |
+| App | Swift 6 with strict concurrency, SwiftUI, MapKit, Metal, Core Animation |
+| Core logic | A Swift package, on Foundation alone apart from the renderer, tested with Swift Testing on macOS and Linux |
+| Map data | Python, shapely, OpenCV and pytest, run with uv |
 | UI tests and media | XCUITest, `simctl`, ffmpeg, headless Chrome |
 | CI | GitHub Actions |
 
@@ -152,6 +154,8 @@ make readme-media  # record the feature clips and draw this README's images
 - [x] Floor-aware routing and the route list
 - [x] Scrub navigation
 - [x] App icon, colors and the demo
+- [x] The 3D campus, outside and in
+- [x] Halls and stairs traced from floor plans
 - [ ] Check every door and connection on site
 - [ ] Haptics and finishing animations
 - [ ] Empty, error and permission states, and onboarding
@@ -162,12 +166,12 @@ make readme-media  # record the feature clips and draw this README's images
 
 - [docs/PLAN.md](docs/PLAN.md): the plan, the scope and every decision so far
 - [ADR-001](docs/adr/001-camera-architecture.md): the shared camera
-- [ADR-002](docs/adr/002-flat-path-map.md): how the Path Map is drawn
 - [ADR-003](docs/adr/003-routing.md): how routes are found
 - [ADR-004](docs/adr/004-navigation.md): how navigation moves
+- [ADR-005](docs/adr/005-3d-campus.md): how the 3D campus is drawn
 - [docs/coverage.md](docs/coverage.md): what's mapped, building by building
 - [docs/survey.md](docs/survey.md): the checklist for checking it on site
 
 ## Map data
 
-Building outlines, entrances and footpaths come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. UW floor plans are never committed (`data/private/` is gitignored).
+Building shapes, entrances, footpaths, grounds and most indoor rooms come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. UW floor plans, and the halls traced from them, are never committed (`data/private/` is gitignored).

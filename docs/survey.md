@@ -263,7 +263,6 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `BMH-n2738049703`: North main entrance 1 (main) · [map](https://www.openstreetmap.org/?mlat=43.4738368&mlon=-80.5455426#map=20/43.4738368/-80.5455426)
 - [ ] `BMH-n2738049758`: North main entrance 2 (main) · [map](https://www.openstreetmap.org/?mlat=43.473876&mlon=-80.5455235#map=20/43.473876/-80.5455235)
 - [ ] `BMH-n2848671576`: East entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4735821&mlon=-80.5452806#map=20/43.4735821/-80.5452806)
-- [ ] `conn-w280830431`: BMH–LHI link, link joining BMH ?, LHI ?
 
 ## CIF · Columbia Icefield
 

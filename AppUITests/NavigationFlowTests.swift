@@ -44,6 +44,14 @@ final class NavigationFlowTests: XCTestCase {
         result.tap()
     }
 
+    /// Starts the route that stays inside the most. How many come before it depends on the map's data.
+    @MainActor
+    private func startMostIndoorRoute() {
+        let route = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'route-' AND label CONTAINS 'Most indoor'")).firstMatch
+        XCTAssertTrue(route.waitForExistence(timeout: 5))
+        startRoute(Int(route.identifier.dropFirst("route-".count)) ?? 0)
+    }
+
     @MainActor
     private func startRoute(_ index: Int = 0) {
         let start = app.buttons["start-\(index)"]
@@ -108,7 +116,7 @@ final class NavigationFlowTests: XCTestCase {
     func testDraggingDownWalksForwardAndUpWalksBack() {
         launch()
         openRoutes(to: ("e5", "Engineering 5"), from: ("slc", "Student Life Centre"))
-        startRoute(3)
+        startMostIndoorRoute()
         drag(from: 0.2, to: 0.75)
         let forward = progress
         XCTAssertGreaterThan(forward, 0)
@@ -133,7 +141,7 @@ final class NavigationFlowTests: XCTestCase {
     func testAFlickCoversMoreThanTheSameDragHeld() {
         launch()
         openRoutes(to: ("e5", "Engineering 5"), from: ("slc", "Student Life Centre"))
-        startRoute(3)
+        startMostIndoorRoute()
         drag(from: 0.25, to: 0.7)
         let held = progress
         drag(from: 0.7, to: 0.25)
@@ -190,7 +198,7 @@ final class NavigationFlowTests: XCTestCase {
     func testADragAcrossTurnsTheCameraWithoutWalking() {
         launch()
         openRoutes(to: ("e5", "Engineering 5"), from: ("slc", "Student Life Centre"))
-        startRoute(3)
+        startMostIndoorRoute()
         drag(from: 0.25, to: 0.7)
         let walked = progress
         XCTAssertGreaterThan(walked, 0)
@@ -216,7 +224,7 @@ final class NavigationFlowTests: XCTestCase {
     func testAPinchZoomsWithoutWalking() {
         launch()
         openRoutes(to: ("e5", "Engineering 5"), from: ("slc", "Student Life Centre"))
-        startRoute(3)
+        startMostIndoorRoute()
         drag(from: 0.25, to: 0.7)
         let walked = progress
         let before = app.screenshot().pngRepresentation

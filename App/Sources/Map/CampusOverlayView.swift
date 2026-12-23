@@ -4,17 +4,16 @@ import CoreLocation
 import Routing
 import UIKit
 
-/// The Path Map: an opaque view over the street map, with everything in it placed from
-/// MapKit's camera every frame. Buildings are flat footprints on black, with thin lines
-/// for corridors, bridges and tunnels, and on top of those labels, the floor numbers at
-/// each end of a bridge or tunnel, door markers, the pin and the user's location.
-/// Everything lies on one level, and moves together in one Core Animation transaction.
+/// Everything placed over the 3D campus, in both modes: building labels, the floor numbers
+/// at each end of a bridge or tunnel, door markers, routes, the pin and the user's location.
+/// It's all positioned from MapKit's camera every frame, in one Core Animation transaction
+/// with the campus below it (ADR-005).
 ///
 /// It never takes touches, so every gesture reaches the map underneath, even one that
 /// starts on a door marker; the map controller asks `door(at:)` when it sees a tap.
-final class PathMapView: UIView {
-    /// Doors appear below this camera distance, as in Street Map.
-    static let doorsVisibleBelowDistance = 1_400.0
+final class CampusOverlayView: UIView {
+    /// Doors appear below this camera distance; above it they'd clutter the map.
+    private static let doorsVisibleBelowDistance = 900.0
     /// The app's honey accent, from the asset catalog, so routes match the buttons.
     static let routeColor = UIColor(named: "AccentColor") ?? .systemOrange
     /// Sand: routes not picked, and the stretch already walked.
@@ -23,11 +22,6 @@ final class PathMapView: UIView {
     static let routeWidth = 5.0
     /// The white edge around the picked route, which keeps it clear of the lines beneath.
     private static let routeEdgeWidth = 7.5
-    /// The width of every line, in points, at any zoom or tilt.
-    private static let lineWidth = 1.5
-    private static let dividerWidth = 0.5
-    private static let buildingColor = UIColor(white: 0.25, alpha: 1)
-    private static let selectedColor = UIColor(red: 1, green: 0.62, blue: 0.2, alpha: 1)
     /// Building names join the codes below this camera distance.
     private static let namesVisibleBelowDistance = 450.0
     /// Floor numbers at bridge and tunnel ends appear below this camera distance.
@@ -42,6 +36,8 @@ final class PathMapView: UIView {
         let code: String
         let priority: Int
         let anchor: SIMD2<Double>
+        /// Its roof, in meters.
+        var height = 0.0
         let view: UILabel
         let shortText: Text
         /// Code and name.
@@ -68,19 +64,6 @@ final class PathMapView: UIView {
         let view: UILabel
     }
 
-    /// Lines of one color on the ground.
-    private struct LineSet {
-        let shape: CAShapeLayer
-        let lines: [[SIMD2<Double>]]
-    }
-
-    private let footprints = CAShapeLayer()
-    private let selectedFootprint = CAShapeLayer()
-    /// Every building's rings, wound for a non-zero fill, so outlines that overlap
-    /// (EV3 over EV2) fill as one shape.
-    private var rings: [String: [[SIMD2<Double>]]] = [:]
-    private var allRings: [[SIMD2<Double>]] = []
-    private var lineSets: [LineSet] = []
     private var labels: [BuildingLabel] = []
     /// The text each label shows now, so it's only reset when it changes.
     private var shownLabelTexts: [String: NSAttributedString] = [:]
@@ -91,30 +74,20 @@ final class PathMapView: UIView {
     private let selectedRoute = CAShapeLayer()
     private var alternativeLines: [[SIMD2<Double>]] = []
     private var selectedLine: [SIMD2<Double>] = []
-    private let routeStartDot = UIImageView(image: RouteStartMarkerView.image)
+    private let routeStartDot = UIImageView(image: UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { context in
+        let box = CGRect(x: 1.5, y: 1.5, width: 15, height: 15)
+        UIColor.white.setFill()
+        context.cgContext.fillEllipse(in: box)
+        CampusOverlayView.routeColor.setStroke()
+        context.cgContext.setLineWidth(3)
+        context.cgContext.strokeEllipse(in: box)
+    })
     private let userDot = UserLocationDot()
     private let pin = UIImageView(image: UIImage(systemName: "mappin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34, weight: .semibold)))
 
     init(campus: CampusBundle, plane: MapPlane) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        backgroundColor = .black
-        for building in campus.buildings {
-            rings[building.code] = building.parts.flatMap { part in
-                PolygonGeometry.wound(outline: part.outline.map(plane.planar), holes: part.holes.map { $0.map(plane.planar) })
-            }
-        }
-        allRings = rings.values.flatMap { $0 }
-        footprints.fillColor = Self.buildingColor.cgColor
-        selectedFootprint.fillColor = Self.selectedColor.cgColor
-        layer.addSublayer(footprints)
-        layer.addSublayer(selectedFootprint)
-        addLines(campus.dividers, color: .black, width: Self.dividerWidth, plane: plane)
-        // Tunnels and bridges over the corridors they join.
-        addLines(campus.corridors, color: .white, width: Self.lineWidth, plane: plane)
-        for kind in [Connection.Kind.tunnel, .bridge] {
-            addLines(campus.connections.filter { $0.kind == kind }.flatMap { $0.paths.map(\.points) }, color: kind.color, width: Self.lineWidth, plane: plane)
-        }
         for (route, color, width) in [
             (alternativeRoutes, Self.alternativeRouteColor, Self.routeWidth),
             (selectedRouteEdge, UIColor.white, Self.routeEdgeWidth),
@@ -168,8 +141,14 @@ final class PathMapView: UIView {
         }
     }
 
-    /// Repositions everything for the current camera.
-    func update(projector: PinholeProjector, plane: MapPlane, distance: Double, selection: Place?, userLocation: CLLocation?) {
+    /// Puts each building's label on its roof, `height` giving meters by building code.
+    func setHeights(_ height: (String) -> Double) {
+        for index in labels.indices { labels[index].height = height(labels[index].code) }
+    }
+
+    /// Repositions everything for the current camera. `reveal` is how far the buildings
+    /// are cut open, from 0 to 1.
+    func update(projector: PinholeProjector, plane: MapPlane, distance: Double, reveal: Double, selection: Place?, userLocation: CLLocation?) {
         let selectedBuilding: String? = if case .campus(.building(let code)) = selection { code } else { nil }
         let selectedDoor: String? = if case .campus(.door(let id)) = selection { id } else { nil }
 
@@ -177,12 +156,6 @@ final class PathMapView: UIView {
         CATransaction.setDisableActions(true)  // a shape layer would animate between paths
         defer { CATransaction.commit() }
         let ground = GroundProjection(projector)
-        footprints.path = Self.filledPath(of: allRings, ground: ground)
-        selectedFootprint.path = selectedBuilding.flatMap { rings[$0] }.map { Self.filledPath(of: $0, ground: ground) }
-        for set in lineSets {
-            set.shape.path = Self.strokedPath(of: set.lines, ground: ground)
-        }
-
         if let start = selectedLine.first {
             let path = Self.strokedPath(of: [selectedLine], ground: ground)
             selectedRoute.path = path
@@ -204,7 +177,7 @@ final class PathMapView: UIView {
             return a.priority < b.priority
         }
         for label in ordered {
-            guard let screen = projector.project(SIMD3(label.anchor.x, label.anchor.y, 0)) else {
+            guard let screen = projector.project(SIMD3(label.anchor.x, label.anchor.y, label.height * (1 - reveal))) else {
                 label.view.isHidden = true
                 continue
             }
@@ -235,7 +208,7 @@ final class PathMapView: UIView {
 
         // Floor badges beside each end of a line,
         // kept clear of labels and each other.
-        let showBadges = distance < Self.floorBadgesVisibleBelowDistance
+        let showBadges = distance < Self.floorBadgesVisibleBelowDistance && reveal > 0.5
         for badge in badges {
             guard showBadges,
                   let end = projector.project(SIMD3(badge.point.x, badge.point.y, 0)),
@@ -307,17 +280,6 @@ final class PathMapView: UIView {
         pin.center = CGPoint(x: screen.x, y: screen.y - pin.bounds.height / 2)
     }
 
-    private static func filledPath(of rings: [[SIMD2<Double>]], ground: GroundProjection) -> CGPath {
-        let path = CGMutablePath()
-        for ring in rings {
-            let points = ground.project(ring: ring)
-            guard points.count >= 3 else { continue }
-            path.addLines(between: points.map { CGPoint(x: $0.x, y: $0.y) })
-            path.closeSubpath()
-        }
-        return path
-    }
-
     private static func strokedPath(of lines: [[SIMD2<Double>]], ground: GroundProjection) -> CGPath {
         let path = CGMutablePath()
         for line in lines {
@@ -336,13 +298,6 @@ final class PathMapView: UIView {
         shape.lineWidth = width
         shape.lineCap = .round
         shape.lineJoin = .round
-    }
-
-    private func addLines(_ lines: [[GeoCoordinate]], color: UIColor, width: CGFloat, plane: MapPlane) {
-        let shape = CAShapeLayer()
-        style(shape, color: color, width: width)
-        layer.addSublayer(shape)
-        lineSets.append(LineSet(shape: shape, lines: lines.map { $0.map(plane.planar) }))
     }
 
     private func addLabel(for building: Building, plane: MapPlane) {
@@ -425,7 +380,7 @@ final class PathMapView: UIView {
     }
 }
 
-/// A round door marker, styled like the Street Map's door pins.
+/// A round door marker, styled like an Apple Maps point of interest.
 private final class DoorMarkerDot: UIView {
     var isSelectedMarker = false {
         didSet {

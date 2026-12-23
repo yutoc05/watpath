@@ -11,6 +11,7 @@ struct CampusMapView: UIViewRepresentable {
         controller.onPickerCoordinateChange = { [model] coordinate in model.pickerCoordinate = coordinate }
         controller.onAnchorChange = { [model] anchor in model.mapAnchor = anchor }
         controller.onNavigationStatus = { [model] status, isAtEnd in model.updateNavigation(status, isAtEnd: isAtEnd) }
+        Task { [url = model.bundleURL] in await controller.loadScene(from: url) }
         return controller
     }
 

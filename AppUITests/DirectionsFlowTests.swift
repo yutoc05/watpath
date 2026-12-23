@@ -92,9 +92,9 @@ final class DirectionsFlowTests: XCTestCase {
     @MainActor
     func testOutsideRouteListShowsChoicesWithTheirNumbers() {
         launch()
-        openBuilding("davis", named: "William G. Davis Computer Research Centre")
+        openBuilding("slc", named: "Student Life Centre")
         tap("directionsButton")
-        startOutside(from: "mc", named: "Mathematics & Computer")
+        startOutside(from: "qnc", named: "Mike & Ophelia Lazaridis Quantum-Nano Centre")
 
         let fastest = app.buttons["route-0"]
         XCTAssertTrue(fastest.waitForExistence(timeout: 5))
@@ -103,7 +103,7 @@ final class DirectionsFlowTests: XCTestCase {
         XCTAssertTrue(indoor.exists)
         XCTAssertTrue(indoor.label.hasPrefix("Most indoor,"), indoor.label)
         XCTAssertTrue(indoor.label.hasSuffix("100% inside"), indoor.label)
-        XCTAssertEqual(app.staticTexts["directionsSubtitle"].label, "From Mathematics & Computer")
+        XCTAssertEqual(app.staticTexts["directionsSubtitle"].label, "From Mike & Ophelia Lazaridis Quantum-Nano Centre")
         saveAfterTheMapSettles("routes-street")
 
         indoor.tap()
@@ -243,9 +243,9 @@ final class DirectionsFlowTests: XCTestCase {
     @MainActor
     func testRoutesScrollInsideTheCard() {
         launch()
-        openBuilding("e5", named: "Engineering 5")
+        openBuilding("hh", named: "J.G. Hagey Hall of the Humanities")
         tap("directionsButton")
-        startOutside(from: "slc", named: "Student Life Centre")
+        startOutside(from: "davis", named: "William G. Davis Computer Research Centre")
         let last = app.buttons["route-3"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
         sleep(1)

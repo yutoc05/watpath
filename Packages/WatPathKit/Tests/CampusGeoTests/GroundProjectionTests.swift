@@ -25,31 +25,8 @@ struct GroundProjectionTests {
         }
     }
 
-    @Test func keepsEveryPointOfARingInView() {
-        let ring: [SIMD2<Double>] = [SIMD2(-10, -10), SIMD2(10, -10), SIMD2(10, 10), SIMD2(-10, 10), SIMD2(-10, -10)]
-        #expect(GroundProjection(projector()).project(ring: ring).count == ring.count)
-    }
-
     /// A camera 100 m out at 75° has the ground behind it well within campus.
     private var tilted: PinholeProjector { projector(distance: 100, pitch: 75, heading: 0) }
-
-    @Test func clipsARingThatCrossesBehindTheCamera() throws {
-        let projector = tilted
-        // A long building running from ahead of the camera to far behind it.
-        let ring: [SIMD2<Double>] = [SIMD2(-20, 100), SIMD2(20, 100), SIMD2(20, -2_000), SIMD2(-20, -2_000), SIMD2(-20, 100)]
-        let screen = GroundProjection(projector).project(ring: ring)
-        #expect(!screen.isEmpty)
-        // The near end becomes two points where the sides cross the cutoff; nothing is lost
-        // ahead of the camera, and nothing is flung to the wrong side of the screen.
-        let middle = projector.viewportSize.x / 2
-        #expect(screen.contains { $0.x < middle } && screen.contains { $0.x > middle })
-        #expect(screen.allSatisfy { $0.x.isFinite && $0.y.isFinite })
-    }
-
-    @Test func dropsARingEntirelyBehindTheCamera() {
-        let ring: [SIMD2<Double>] = [SIMD2(-20, -2_000), SIMD2(20, -2_000), SIMD2(20, -2_100), SIMD2(-20, -2_000)]
-        #expect(GroundProjection(tilted).project(ring: ring).isEmpty)
-    }
 
     @Test func aLineStopsAtTheCameraAndResumesPastIt() {
         let ground = GroundProjection(tilted)

@@ -1,6 +1,6 @@
 # ADR-002: The Path Map is flat, and draws itself over the map
 
-*Status: Accepted · 2026-11-06*
+*Status: Superseded by [ADR-005](005-3d-campus.md) on 2026-12-22 · Accepted 2026-11-06*
 
 ## Context
 

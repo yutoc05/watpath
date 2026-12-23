@@ -1,0 +1,39 @@
+from import_scene import build_landscape, build_parts, build_rooms, build_surroundings
+
+
+def way(ident, ring, **tags):
+    return {"type": "way", "id": ident, "tags": {k.replace("__", ":"): v for k, v in tags.items()}, "geometry": [{"lon": x, "lat": y} for x, y in ring]}
+
+
+def square(x, y, size):
+    return [(x, y), (x + size, y), (x + size, y + size), (x, y + size), (x, y)]
+
+
+OUTLINES = [{"type": "Feature", "properties": {"code": "MC", "osmId": "way/1"}, "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in square(0, 0, 10)]]}}]
+
+
+def test_a_part_belongs_to_the_building_it_stands_in():
+    tower = way(2, square(2, 2, 4), building__part="yes", building__levels="6", building__min_level="2")
+    elsewhere = way(3, square(50, 50, 4), building__part="yes")
+    [part] = build_parts([tower, elsewhere], OUTLINES)
+    assert part["properties"] == {"code": "MC", "osmId": "way/2", "levels": 6, "minLevel": 2}
+
+
+def test_surroundings_leave_out_our_buildings_roofs_and_bridges():
+    elements = [way(1, square(0, 0, 10), building="university"), way(4, square(20, 0, 5), building="roof"), way(5, square(30, 0, 5), building="bridge"), way(6, square(40, 0, 5), building="yes", height="12 m")]
+    [other] = build_surroundings(elements, OUTLINES)
+    assert other["properties"] == {"osmId": "way/6", "height": 12.0}
+
+
+def test_rooms_need_a_building_and_outdoor_steps_are_not_rooms():
+    elements = [way(7, square(1, 1, 2), indoor="corridor"), way(8, square(4, 4, 2), indoor="room", room="toilet"), way(9, square(60, 60, 2), indoor="room"), way(10, [(1, 1), (2, 2)], highway="steps")]
+    assert [(f["properties"]["osmId"], f["properties"]["kind"]) for f in build_rooms(elements, OUTLINES)] == [("way/7", "corridor"), ("way/8", "toilet")]
+
+
+def test_the_ground_skips_tunnels_bridges_and_rooms():
+    tree = {"type": "node", "id": 11, "lon": 1.0, "lat": 2.0, "tags": {"natural": "tree", "leaf_type": "needleleaved"}}
+    elements = [tree, way(12, [(0, 0), (1, 1)], highway="footway"), way(13, [(0, 0), (1, 1)], highway="footway", tunnel="yes"), way(14, [(0, 0), (1, 1)], highway="footway", bridge="yes"),
+                way(15, square(1, 1, 2), indoor="area", landuse="grass"), way(16, square(20, 20, 5), landuse="grass")]
+    found = {f["properties"]["osmId"]: f["properties"] for f in build_landscape(elements)}
+    assert set(found) == {"node/11", "way/12", "way/16"}
+    assert found["node/11"]["conifer"] is True and found["way/12"]["kind"] == "path" and found["way/16"]["kind"] == "grass"

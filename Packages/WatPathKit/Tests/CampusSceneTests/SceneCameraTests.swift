@@ -1,0 +1,61 @@
+import CampusGeo
+import Testing
+
+@testable import CampusScene
+
+private let center = GeoCoordinate(latitude: 43.472, longitude: -80.544)
+
+func projector(distance: Double = 600, heading: Double = 0, pitch: Double = 0, anchor: SIMD2<Double> = .zero) -> PinholeProjector {
+    PinholeProjector(
+        state: MapCameraState(center: center, distance: distance, heading: heading, pitch: pitch),
+        plane: MapPlane(origin: center),
+        model: .measured,
+        viewportSize: SIMD2(390, 844),
+        anchor: anchor
+    )
+}
+
+struct SceneCameraTests {
+    /// What Metal draws has to land where the overlay puts its labels, to a fraction of a point.
+    @Test(arguments: [(600.0, 0.0, 0.0), (130, 215, 70), (2_400, 40, 30)])
+    func agreesWithThePinholeProjector(distance: Double, heading: Double, pitch: Double) throws {
+        let projector = projector(distance: distance, heading: heading, pitch: pitch, anchor: SIMD2(0, -30)), camera = SceneCamera(projector)
+        for point in [SIMD3(0.0, 0, 0), SIMD3(12, -8, 0), SIMD3(-15, 10, 20), SIMD3(5, 14, 6)] {
+            let expected = try #require(projector.project(point)), clip = camera.clip(point)
+            let x = (Double(clip.x / clip.w) + 1) / 2 * 390, y = (1 - Double(clip.y / clip.w)) / 2 * 844
+            #expect(abs(x - expected.x) < 0.1 && abs(y - expected.y) < 0.1)
+            #expect((0...1).contains(clip.z / clip.w))
+        }
+    }
+
+    @Test func wallsSinkAsTheCameraTilts() {
+        #expect(SceneCamera(projector(pitch: 70)).wallScale < SceneCamera(projector(pitch: 0)).wallScale)
+    }
+}
+
+struct BuildingPickerTests {
+    private static func square(_ x: Double, _ y: Double, _ size: Double) -> [[SIMD2<Double>]] {
+        [[SIMD2(x, y), SIMD2(x + size, y), SIMD2(x + size, y + size), SIMD2(x, y + size), SIMD2(x, y)]]
+    }
+    private let picker = BuildingPicker(footprints: [
+        .init(code: "tower", rings: square(-10, -10, 20), height: 40),
+        .init(code: "behind", rings: square(-10, 20, 20), height: 5),
+    ])
+
+    @Test func aTapOnARoofPicksTheBuildingItBelongsTo() throws {
+        let tilted = projector(pitch: 60), roof = try #require(tilted.project(SIMD3(0, 0, 40)))
+        #expect(picker.building(at: roof, projector: tilted) == "tower")
+    }
+
+    @Test func cutOpenATapGoesByTheGround() throws {
+        let tilted = projector(pitch: 60)
+        let roof = try #require(tilted.project(SIMD3(0, 0, 40))), floor = try #require(tilted.project(SIMD3(0, 0, 0)))
+        #expect(picker.building(at: roof, projector: tilted, standing: 0) != "tower")
+        #expect(picker.building(at: floor, projector: tilted, standing: 0) == "tower")
+    }
+
+    @Test func aTapOnOpenGroundPicksNothing() throws {
+        let flat = projector(), lawn = try #require(flat.project(SIMD3(60, 0, 0)))
+        #expect(picker.building(at: lawn, projector: flat) == nil)
+    }
+}

@@ -4,7 +4,7 @@
 
 ## Context
 
-The Path Map is flat ([ADR-002](002-flat-path-map.md)), but campus isn't. The bridge from MC reaches QNC on floor 2, and the one from E3 leaves on floor 4. A route through E3 from one to the other involves stairs that no line shows.
+The Path Map lies on one level ([ADR-005](005-3d-campus.md)), but campus doesn't. The bridge from MC reaches QNC on floor 2, and the one from E3 leaves on floor 4. A route through E3 from one to the other involves stairs that no line shows.
 
 Routes also have to trade time against time outside. Someone choosing between walking across the quad and going through three buildings wants to see both, with honest numbers, and offline.
 
@@ -60,6 +60,6 @@ On an iPhone 12, in a Debug build, off the main thread:
 
 - **Times are estimates that lean low**, until the survey adds door levels.
 - **Stubs are the one place a route draws a line the Path Map doesn't.** A route through a door has to reach the corridor somehow, and the straight line inside the building is a stand-in for a room or hallway we haven't mapped. They appear only on a route, never on the map itself.
-- **Buildings with no lines** (CIF, DP, ERC, LHI, M3, OPT, PAC, PAS) can be reached but not crossed: routes end at their doors. Giving them lines later is a data change.
+- **Buildings with no lines** (CIF, DP, ERC, LHI, M3, OPT, PAC and PAS, without [the floor plans](005-3d-campus.md)) can be reached but not crossed: routes end at their doors. Giving them lines later is a data change.
 - **ESC–EIT tunnel:** it has no line, so routes can't use it until it's mapped.
 - **Nothing is known about hours, locks or accessibility.** A route may use a door that's locked at night, or stairs someone can't climb.

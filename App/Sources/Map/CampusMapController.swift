@@ -1,21 +1,21 @@
 import CampusGeo
 import CampusModel
+import CampusScene
 import MapKit
 import Routing
 import UIKit
 import os
 
 /// The campus map in both modes. MapKit owns gestures and the camera in both, so
-/// switching modes never moves it. In Path mode an opaque view covers the map, redrawn
-/// from MapKit's camera every frame (ADR-002).
+/// switching modes never moves it. Over it stand the 3D campus, whole in Street mode and cut
+/// open in Path mode, and an overlay of labels, doors and routes, both drawn from MapKit's
+/// camera every frame (ADR-005).
 ///
 /// It reports user actions through closures and takes app state through `apply…`;
 /// it never owns app state itself.
 final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerDelegate {
-    /// Doors appear once the camera is closer than this; above it they'd clutter the map.
-    private static let doorsVisibleBelowDistance = PathMapView.doorsVisibleBelowDistance
-    /// How long Street and Path take to cross-fade.
-    private static let fadeSeconds = 0.25
+    /// How long buildings take to open up, or close again.
+    private static let revealSeconds = 0.65
     /// Search field plus padding at the top of the map.
     private static let searchFieldClearance = 66.0
     private static let logger = Logger(subsystem: "ca.yutochau.watpath", category: "map")
@@ -66,15 +66,19 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private let campus: CampusBundle
     private let plane: MapPlane
     private lazy var controls = MapControlsView(mapView: mapView)
-    private let pathMap: PathMapView
+    private let campusScene = CampusSceneView()
+    private let overlay: CampusOverlayView
+    private var picker: BuildingPicker
+    /// Building code → index in the 3D scene, once that has loaded.
+    private var sceneIndices: [String: Int] = [:]
     private let navigationOverlay = NavigationOverlayView()
     private var mode = AppModel.MapMode.street
-    /// Whether the Path Map is, or is fading, in. Navigation shows the Street Map outdoors.
-    private var pathMapIsUp = false
+    /// Whether buildings are open, or opening. Navigation closes them outdoors.
+    private var isOpen = false
+    /// How far open they are, from 0 (Street Map) to 1 (Path Map), at a steady pace.
+    private var openness = 0.0
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval?
-    /// Fully covering the Street Map, with no fade under way.
-    private var pathMapIsOpaque = false
     /// Everything that moves during navigation. Nil the rest of the time.
     private var rig: NavigationRig?
     /// The camera while navigating. It's kept here because MapKit doesn't always hear it:
@@ -101,34 +105,25 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private let pathPan = UIPanGestureRecognizer()
     /// While panning the Path Map: the map-plane point the finger is holding.
     private var pathPanAnchor: SIMD2<Double>?
-    private let doorAnnotations: [String: DoorAnnotation]
     /// Building outlines on the map plane, for hit-testing taps and snapping.
     private let outlines: [(code: String, rings: [[SIMD2<Double>]])]
     /// Everything the Path Map draws a line for, and the buildings with none of those
     /// inside: the places a pin can stand when it needs to be somewhere walkable.
     private let walkableLines: [[SIMD2<Double>]]
     private let linelessOutlines: [[[SIMD2<Double>]]]
-    private var doorsShown = false
-    private var highlight: MKMultiPolygon?
-    private var pin: MKPointAnnotation?
     private var appliedSelection: Place?
     private var appliedCameraRequest: UUID?
     private var appliedRoutePreview: AppModel.RoutePreview?
-    private var routeOverlays: [RouteOverlay] = []
-    private var routeStart: MKPointAnnotation?
-    /// Set while we change MapKit's selection ourselves, so delegate callbacks
-    /// don't echo it back as a user action.
-    private var isApplyingSelection = false
 
     init(campus: CampusBundle) {
         let plane = MapPlane(origin: campus.origin)
         self.campus = campus
         self.plane = plane
-        pathMap = PathMapView(campus: campus, plane: plane)
-        doorAnnotations = Dictionary(uniqueKeysWithValues: campus.doors.map { ($0.id, DoorAnnotation(door: $0)) })
+        overlay = CampusOverlayView(campus: campus, plane: plane)
         outlines = campus.buildings.map { building in
             (building.code, building.parts.flatMap { part in ([part.outline] + part.holes).map { $0.map(plane.planar) } })
         }
+        picker = BuildingPicker(footprints: outlines.map { .init(code: $0.code, rings: $0.rings, height: 0) })
         let lines = (campus.corridors + campus.connections.flatMap { $0.paths.map(\.points) }).map { $0.map(plane.planar) }
         walkableLines = lines
         linelessOutlines = outlines.map(\.rings).filter { rings in
@@ -137,17 +132,15 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         super.init(frame: .zero)
 
         mapView.delegate = self
-        mapView.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .realistic)
+        // Flat, because the campus drawn over it is, and light, because the campus is in daylight.
+        mapView.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat)
+        mapView.overrideUserInterfaceStyle = .light
         mapView.showsUserLocation = true
-        mapView.register(DoorMarkerView.self, forAnnotationViewWithReuseIdentifier: DoorMarkerView.reuseIdentifier)
-        mapView.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: Self.pinReuseIdentifier)
-        mapView.register(RouteStartMarkerView.self, forAnnotationViewWithReuseIdentifier: RouteStartMarkerView.reuseIdentifier)
         mapView.camera = MKMapCamera(lookingAtCenter: Self.campusCenter(campus).clCoordinate, fromDistance: 2_400, pitch: 0, heading: 0)
         addSubview(mapView)
 
-        pathMap.alpha = 0
-        pathMap.isHidden = true
-        addSubview(pathMap)
+        addSubview(overlay)
+        layerScene(underLogo: true)
         addSubview(navigationOverlay)
 
         controls.translatesAutoresizingMaskIntoConstraints = false
@@ -199,7 +192,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        for view in [mapView, pathMap, navigationOverlay] as [UIView] { view.frame = bounds }
+        for view in [mapView, campusScene, overlay, navigationOverlay] as [UIView] { view.frame = bounds }
         reportAnchor()
         syncOverlays()
     }
@@ -220,76 +213,43 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         lastFrame = nil
     }
 
+    /// Loads the 3D campus and fades it in over the street map.
+    func loadScene(from directory: URL) async {
+        do {
+            let (renderer, scene) = try await SceneRenderer.load(from: directory)
+            sceneIndices = Dictionary(uniqueKeysWithValues: scene.buildings.enumerated().map { ($1.code, $0) })
+            picker = BuildingPicker(footprints: outlines.map { .init(code: $0.code, rings: $0.rings, height: scene.height(of: $0.code)) })
+            overlay.setHeights(scene.height)
+            campusScene.show(renderer)
+            syncOverlays()
+            UIView.animate(withDuration: 0.4) { self.campusScene.alpha = 1 }
+        } catch {
+            Self.logger.error("3D campus unavailable: \(error)")
+        }
+    }
+
     // MARK: Applying app state
 
     func apply(mode newMode: AppModel.MapMode, animated: Bool) {
         guard newMode != mode else { return }
         mode = newMode
         enableMapGestures()
-        showPathMap(mode == .path, animated: animated)
-        updateDoorVisibility()
-        if mode == .path {
-            mapView.removeAnnotations(Array(doorAnnotations.values))
-        } else {
-            showSelectedDoor()
-        }
+        open(mode == .path, animated: animated)
         if isPicking { snapPickerIntoPathIfNeeded() }
     }
 
     func apply(selection: Place?) {
-        guard selection != appliedSelection else { return }
         appliedSelection = selection
-        isApplyingSelection = true
-        defer { isApplyingSelection = false }
-
-        clearHighlight()
-        if let pin { mapView.removeAnnotation(pin) }
-        pin = nil
-        for annotation in mapView.selectedAnnotations {
-            mapView.deselectAnnotation(annotation, animated: true)
-            if !doorsShown, annotation is DoorAnnotation { mapView.removeAnnotation(annotation) }
-        }
-
-        switch selection {
-        case .campus(.building(let code)):
-            guard let building = campus.building(code: code) else { break }
-            let overlay = Self.polygons(of: building)
-            mapView.addOverlay(overlay, level: .aboveRoads)
-            highlight = overlay
-        case .campus(.door):
-            showSelectedDoor()
-        case .mapItem(let item):
-            dropPin(at: item.coordinate, title: item.name)
-        case .droppedPin(let coordinate), .currentLocation(let coordinate):
-            dropPin(at: coordinate, title: "Dropped Pin")
-        case nil:
-            break
-        }
     }
 
-    /// Re-adds the highlight, the only way to make MapKit restyle an overlay.
-    private func redrawHighlight() {
-        guard let highlight else { return }
-        mapView.removeOverlay(highlight)
-        mapView.addOverlay(highlight, level: .aboveRoads)
+    /// Cuts the buildings open, or closes them up. The camera doesn't move.
+    private func open(_ open: Bool, animated: Bool) {
+        isOpen = open
+        if !animated || UIAccessibility.isReduceMotionEnabled { openness = open ? 1 : 0 }
     }
 
-    /// Fades the Path Map in or out over the Street Map. The camera doesn't move.
-    private func showPathMap(_ show: Bool, animated: Bool) {
-        guard show != pathMapIsUp else { return }
-        pathMapIsUp = show
-        pathMapIsOpaque = false
-        if show {
-            pathMap.isHidden = false
-            syncOverlays()
-        }
-        UIView.animate(withDuration: animated ? Self.fadeSeconds : 0, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-            self.pathMap.alpha = show ? 1 : 0
-        } completion: { _ in
-            if !self.pathMapIsUp { self.pathMap.isHidden = true }
-            self.pathMapIsOpaque = self.pathMapIsUp && self.pathMap.alpha == 1
-        }
-    }
+    /// `openness`, easing in and out.
+    private var reveal: Double { openness * openness * (3 - 2 * openness) }
 
     /// Who moves the map: nobody but the scrub gesture while navigating, and otherwise
     /// MapKit, except for the Path Map's own one-finger pan.
@@ -303,11 +263,6 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         scrubPan.isEnabled = navigating
         scrubHold.isEnabled = navigating
         scrubPinch.isEnabled = navigating
-    }
-
-    private func clearHighlight() {
-        if let highlight { mapView.removeOverlay(highlight) }
-        highlight = nil
     }
 
     func apply(cameraRequest: AppModel.CameraRequest?) {
@@ -328,30 +283,11 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// Shows routes on both maps, or clears them with nil, and frames the picked one.
     func apply(routePreview: AppModel.RoutePreview?) {
         guard routePreview != appliedRoutePreview else { return }
-        let highlightChanges = (routePreview == nil) != (appliedRoutePreview == nil)
         appliedRoutePreview = routePreview
-        if highlightChanges { redrawHighlight() }
         let selected = routePreview?.routes.first { $0.id == routePreview?.selected }
         let others = routePreview?.routes.filter { $0.id != routePreview?.selected } ?? []
 
-        pathMap.show(route: selected, alternatives: others, plane: plane)
-
-        mapView.removeOverlays(routeOverlays)
-        // In order, so the picked route ends up on top.
-        routeOverlays = (others + (selected.map { [$0] } ?? [])).map { route in
-            RouteOverlay(route: route, isSelected: route.id == selected?.id)
-        }
-        mapView.addOverlays(routeOverlays, level: .aboveLabels)
-
-        if let routeStart { mapView.removeAnnotation(routeStart) }
-        routeStart = nil
-        if let start = selected?.points.first {
-            let annotation = MKPointAnnotation()
-            annotation.coordinate = start.clCoordinate
-            mapView.addAnnotation(annotation)
-            routeStart = annotation
-        }
-        updateDoorVisibility()
+        overlay.show(route: selected, alternatives: others, plane: plane)
         frameSelectedRoute()
     }
 
@@ -384,25 +320,47 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let seconds = lastFrame.map { min(link.timestamp - $0, 0.1) } ?? 0
         lastFrame = link.timestamp
         if rig != nil { advanceNavigation(seconds: seconds) }
+        let step = seconds / Self.revealSeconds
+        openness = isOpen ? min(openness + step, 1) : max(openness - step, 0)
         syncOverlays()
     }
 
     /// Redraws what we draw ourselves from MapKit's current camera.
     private func syncOverlays() {
-        guard bounds.height > 0, !pathMap.isHidden || rig != nil else { return }
+        guard bounds.height > 0 else { return }
         let state = currentCamera
         let projector = projector(for: state)
-        if !pathMap.isHidden {
-            pathMap.update(
-                projector: projector,
-                plane: plane,
-                distance: state.distance,
-                // Close up, a highlighted destination would fill the screen. The flag marks it.
-                selection: rig == nil ? appliedSelection : nil,
-                userLocation: mapView.userLocation.location
-            )
-        }
+        // Close up, a highlighted destination would fill the screen. The flag marks it.
+        let selection = rig == nil ? appliedSelection : nil
+        let building: String? = if case .campus(.building(let code)) = selection { code } else { nil }
+        layerScene(underLogo: openness < 1)
+        campusScene.update(SceneRenderer.Frame(
+            camera: SceneCamera(projector),
+            reveal: reveal,
+            selected: building.flatMap { sceneIndices[$0] },
+            walker: rig?.pose.walker
+        ))
+        overlay.update(
+            projector: projector,
+            plane: plane,
+            distance: state.distance,
+            reveal: reveal,
+            selection: selection,
+            userLocation: mapView.userLocation.location
+        )
         if let pose = rig?.pose { navigationOverlay.update(projector: projector, pose: pose) }
+    }
+
+    /// While Apple's map shows around the campus, its logo and legal link have to show too,
+    /// so the campus goes inside the map view, right above the map itself. Once the buildings
+    /// are open the campus covers everything, and stays on screen while the map is hidden.
+    private func layerScene(underLogo: Bool) {
+        guard campusScene.superview !== (underLogo ? mapView : self) else { return }
+        if underLogo {
+            mapView.insertSubview(campusScene, at: min(1, mapView.subviews.count))
+        } else {
+            insertSubview(campusScene, belowSubview: overlay)
+        }
     }
 
     /// The camera everything we draw is drawn from.
@@ -459,16 +417,14 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             rig = nil
             flight = nil
             navigationOverlay.hide()
-            showPathMap(mode == .path, animated: true)
+            open(mode == .path, animated: true)
             // Back to looking at the destination from above, clear of its card.
             if let end = selectionCoordinate { mapView.setCamera(camera(showing: end, distance: Self.arrivalDistance, pitch: 0), animated: true) }
         }
         let navigating = rig != nil
-        pathMap.hidesDoors = navigating
+        overlay.hidesDoors = navigating
         controls.isHidden = navigating
-        redrawHighlight()
         enableMapGestures()
-        updateDoorVisibility()
     }
 
     /// Moves the walker and the camera on by a frame.
@@ -490,15 +446,15 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         }
         navigationCamera = state
 
-        // MapKit would spend most of the frame drawing 3D buildings behind an opaque Path
-        // Map, so while nobody can see it, it's hidden and not told about the camera. The
+        // MapKit would spend most of the frame drawing a map behind an opaque Path Map, so
+        // while nobody can see it, it's hidden and not told about the camera. The
         // route says when an outdoor stretch is coming, in time to wake it first.
-        let isNeeded = flight != nil || !pathMapIsOpaque
+        let isNeeded = flight != nil || openness < 1
             || rig.track.isNearOutside(at: pose.distance, within: rig.tuning.streetMapLeadMeters)
         if mapView.isHidden == isNeeded { mapView.isHidden = !isNeeded }
         if isNeeded { mapView.setCamera(camera(for: state), animated: false) }
 
-        showPathMap(!pose.isOutside, animated: true)
+        open(!pose.isOutside, animated: true)
         reportNavigation(pose, isAtEnd: rig.isAtEnd)
     }
 
@@ -647,7 +603,6 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
         syncOverlays()  // as soon as MapKit moves, for the least lag behind the finger
         controls.updatePitchButton()
-        updateDoorVisibility()
         if isPicking {
             onPickerCoordinateChange?(GeoCoordinate(mapView.centerCoordinate))
         }
@@ -659,42 +614,12 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         snapPickerIntoPathIfNeeded()
     }
 
+    /// The overlay draws the blue dot, over the campus that would otherwise cover it.
     func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
-        switch annotation {
-        case is DoorAnnotation:
-            mapView.dequeueReusableAnnotationView(withIdentifier: DoorMarkerView.reuseIdentifier, for: annotation)
-        case let pin as MKPointAnnotation where pin === self.pin:
-            mapView.dequeueReusableAnnotationView(withIdentifier: Self.pinReuseIdentifier, for: annotation)
-        case let start as MKPointAnnotation where start === routeStart:
-            mapView.dequeueReusableAnnotationView(withIdentifier: RouteStartMarkerView.reuseIdentifier, for: annotation)
-        default:
-            nil  // the user location dot, drawn by MapKit
-        }
-    }
-
-    func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation) {
-        guard !isApplyingSelection, let door = annotation as? DoorAnnotation else { return }
-        guard !isSelectionLocked else { return mapView.deselectAnnotation(annotation, animated: false) }
-        clearHighlight()
-        appliedSelection = .campus(.door(id: door.door.id))
-        onSelect?(appliedSelection)
-        keepVisible(door.door.coordinate)
-    }
-
-    func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
-        if let overlay = overlay as? RouteOverlay {
-            let renderer = MKPolylineRenderer(polyline: overlay)
-            renderer.strokeColor = overlay.isSelected ? PathMapView.routeColor : PathMapView.alternativeRouteColor
-            renderer.lineWidth = PathMapView.routeWidth
-            return renderer
-        }
-        guard let overlay = overlay as? MKMultiPolygon else { return MKOverlayRenderer(overlay: overlay) }
-        let renderer = MKMultiPolygonRenderer(multiPolygon: overlay)
-        renderer.fillColor = .tintColor.withAlphaComponent(0.18)
-        // Beside a route, an outline would read as more route.
-        renderer.strokeColor = appliedRoutePreview == nil && rig == nil ? .tintColor : nil
-        renderer.lineWidth = 2
-        return renderer
+        guard annotation is MKUserLocation else { return nil }
+        let view = MKAnnotationView(annotation: annotation, reuseIdentifier: nil)
+        view.isEnabled = false
+        return view
     }
 
     // MARK: Gestures
@@ -734,27 +659,14 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard !isPicking, !isSelectionLocked else { return }
-        let point = recognizer.location(in: mapView)
-        var ground: SIMD2<Double>? = plane.planar(GeoCoordinate(mapView.convert(point, toCoordinateFrom: mapView)))
-        if mode == .path {
-            // Path Map doors never take touches (so drags that start on one still move
-            // the map): hit-test them here.
-            if let id = pathMap.door(at: recognizer.location(in: pathMap)), let door = campus.door(id: id) {
-                onSelect?(.campus(.door(id: id)))
-                keepVisible(door.coordinate)
-                return
-            }
-            // What's drawn is flat, and may not be where MapKit's terrain would put the tap.
-            ground = projector(for: MapCameraState(mapView.camera)).unproject(SIMD2(Double(point.x), Double(point.y))).map { SIMD2($0.x, $0.y) }
-        } else {
-            // Taps on markers (and the location dot) belong to MapKit's own selection.
-            var hit = mapView.hitTest(point, with: nil)
-            while let view = hit {
-                if view is MKAnnotationView { return }
-                hit = view.superview
-            }
+        let point = recognizer.location(in: overlay)
+        // Door markers never take touches, so drags that start on one still move the map.
+        if let id = overlay.door(at: point), let door = campus.door(id: id) {
+            onSelect?(.campus(.door(id: id)))
+            keepVisible(door.coordinate)
+            return
         }
-        let code = ground.flatMap { ground in outlines.first { PolygonGeometry.contains($0.rings, ground) }?.code }
+        let code = picker.building(at: SIMD2(Double(point.x), Double(point.y)), projector: projector(for: currentCamera), standing: 1 - reveal)
         let selection = code.map { Place.campus(.building(code: $0)) }
         guard selection != appliedSelection else { return }
         onSelect?(selection)
@@ -765,43 +677,6 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
 
     // MARK: Helpers
 
-    private static let pinReuseIdentifier = "pin"
-
-    /// MapKit's door markers are the Street Map's, and only zoomed in: above that
-    /// they'd clutter the map. A route on show has the map to itself. The Path Map
-    /// draws its own.
-    private func updateDoorVisibility() {
-        let shouldShow = mode == .street && appliedRoutePreview == nil && rig == nil && mapView.camera.centerCoordinateDistance < Self.doorsVisibleBelowDistance
-        guard shouldShow != doorsShown else { return }
-        doorsShown = shouldShow
-        if shouldShow {
-            let alreadyShown = Set(mapView.annotations.compactMap { ($0 as? DoorAnnotation)?.door.id })
-            mapView.addAnnotations(doorAnnotations.values.filter { !alreadyShown.contains($0.door.id) })
-        } else {
-            let selected = Set(mapView.selectedAnnotations.compactMap { ($0 as? DoorAnnotation)?.door.id })
-            mapView.removeAnnotations(doorAnnotations.values.filter { !selected.contains($0.door.id) })
-        }
-    }
-
-    /// Shows and selects the selected door's Street Map marker, at any zoom.
-    private func showSelectedDoor() {
-        guard mode == .street, case .campus(.door(let id)) = appliedSelection, let annotation = doorAnnotations[id] else { return }
-        let wasApplying = isApplyingSelection
-        isApplyingSelection = true
-        defer { isApplyingSelection = wasApplying }
-        if !mapView.annotations.contains(where: { $0 === annotation }) { mapView.addAnnotation(annotation) }
-        mapView.selectAnnotation(annotation, animated: true)
-    }
-
-    private func dropPin(at coordinate: GeoCoordinate, title: String) {
-        let annotation = MKPointAnnotation()
-        annotation.coordinate = coordinate.clCoordinate
-        annotation.title = title
-        mapView.addAnnotation(annotation)
-        mapView.selectAnnotation(annotation, animated: true)
-        pin = annotation
-    }
-
     /// Where the selected place is.
     private var selectionCoordinate: GeoCoordinate? {
         appliedSelection?.summary(in: campus)?.coordinate
@@ -810,19 +685,6 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private func reportAnchor() {
         let anchor = CGPoint(x: bounds.midX + cameraAnchor.x, y: bounds.midY + cameraAnchor.y)
         Task { @MainActor [weak self] in self?.onAnchorChange?(anchor) }
-    }
-
-    private static func polygons(of building: Building) -> MKMultiPolygon {
-        MKMultiPolygon(building.parts.map(polygon))
-    }
-
-    private static func polygon(_ part: BuildingPart) -> MKPolygon {
-        let holes = part.holes.map { ring in
-            let coordinates = ring.map(\.clCoordinate)
-            return MKPolygon(coordinates: coordinates, count: coordinates.count)
-        }
-        let outline = part.outline.map(\.clCoordinate)
-        return MKPolygon(coordinates: outline, count: outline.count, interiorPolygons: holes)
     }
 
     private static func campusCenter(_ campus: CampusBundle) -> GeoCoordinate {

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Import what the 3D campus is built from, beyond the outlines import_osm.py brings in.
+
+Writes, all generated and one feature per line:
+- data/osm/parts.geojson      every building's 3D parts: height in levels, colors, materials
+- data/osm/surroundings.geojson  other buildings near campus, drawn as plain blocks
+- data/osm/landscape.geojson  lawns, woods, water, roads, paths, parking, pitches, trees
+- data/osm/rooms.geojson      mapped rooms, halls and stairs inside in-scope buildings
+
+Map data © OpenStreetMap contributors, ODbL.
+
+Usage:
+    python3 tools/osm_import/import_scene.py            # fetch from Overpass
+    python3 tools/osm_import/import_scene.py --offline  # reuse the cached response
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from import_osm import (
+    BBOX,
+    INVENTORY_PATH,
+    REPO,
+    build_features,
+    contains,
+    element_polygons,
+    geometry_points,
+    overpass_response,
+    parse_int,
+    rounded,
+    write_feature_collection,
+)
+
+CACHE_PATH = REPO / "build/cache/overpass-scene.json"
+OUTPUT_DIR = REPO / "data/osm"
+
+# OSM tag → the kind of ground the scene draws. First match wins.
+AREAS = (
+    ("natural", {"water": "water", "wood": "wood", "scrub": "wood", "grassland": "grass", "grass": "grass", "wetland": "grass"}),
+    ("leisure", {"pitch": "pitch", "garden": "garden", "park": "grass", "playground": "garden", "track": "track"}),
+    ("landuse", {"grass": "grass", "flowerbed": "garden", "forest": "wood", "recreation_ground": "grass"}),
+    ("amenity", {"parking": "parking", "fountain": "water"}),
+)
+ROADS = {
+    "secondary": "road", "secondary_link": "road", "tertiary": "road", "tertiary_link": "road",
+    "residential": "road", "unclassified": "road", "service": "service",
+    "footway": "path", "path": "path", "cycleway": "path", "pedestrian": "path", "steps": "steps",
+}
+RAILS = {"rail", "light_rail"}
+ROOMS = {"room", "corridor", "area"}
+
+
+def scene_query() -> str:
+    s, w, n, e = BBOX
+    box = f"({s},{w},{n},{e})"
+    ways = "".join(f'way["{key}"]{box};' for key in ("building", "building:part", "indoor", "landuse", "leisure", "natural", "highway", "railway"))
+    relations = "".join(f'relation["{key}"]{box};' for key in ("building", "natural", "landuse", "leisure"))
+    return f'[out:json][timeout:90];({ways}{relations}way["amenity"~"^(parking|fountain)$"]{box};node["natural"="tree"]{box};);out geom;'
+
+
+def middle(ring: list) -> tuple[float, float]:
+    points = ring[:-1]
+    return sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
+
+
+def feature(properties: dict, kind: str, coordinates) -> dict:
+    return {
+        "type": "Feature",
+        "properties": {k: v for k, v in properties.items() if v is not None},
+        "geometry": {"type": kind, "coordinates": coordinates},
+    }
+
+
+def parse_height(value: str | None) -> float | None:
+    try:
+        return float(value.split()[0]) if value else None
+    except ValueError:
+        return None
+
+
+def massing(tags: dict) -> dict:
+    """How tall a building or part is and what it looks like, as far as OSM says."""
+    return {
+        "levels": parse_int(tags.get("building:levels")),
+        "minLevel": parse_int(tags.get("building:min_level")),
+        "height": parse_height(tags.get("height")),
+        "minHeight": parse_height(tags.get("min_height")),
+        "roof": tags.get("roof:shape"),
+        "color": tags.get("building:colour") or tags.get("colour"),
+        "roofColor": tags.get("roof:colour"),
+        "material": tags.get("building:material"),
+    }
+
+
+def inside_any(ring: list, outlines: list[dict]) -> str | None:
+    """The in-scope building most of `ring`'s corners and its middle fall in."""
+    probes = [middle(ring), *ring[:-1]]
+    counts: dict[str, int] = {}
+    for f in outlines:
+        rings = f["geometry"]["coordinates"]
+        counts[f["properties"]["code"]] = counts.get(f["properties"]["code"], 0) + sum(contains(rings[0], p) for p in probes)
+    code = max(counts, key=lambda c: counts[c], default=None)
+    return code if code and counts[code] * 2 >= len(probes) else None
+
+
+def build_parts(elements: list[dict], outlines: list[dict]) -> list[dict]:
+    parts = []
+    for el in elements:
+        tags = el.get("tags", {})
+        if tags.get("building:part", "no") == "no" or el["type"] not in ("way", "relation"):
+            continue
+        for polygon in element_polygons(el):
+            code = inside_any(polygon[0], outlines)
+            if code:
+                parts.append(feature({"code": code, "osmId": f'{el["type"]}/{el["id"]}', **massing(tags)}, "Polygon", [rounded(r) for r in polygon]))
+    return sorted(parts, key=lambda f: (f["properties"]["code"], f["properties"]["osmId"]))
+
+
+def build_surroundings(elements: list[dict], outlines: list[dict]) -> list[dict]:
+    """Buildings that aren't ours. Roofs over nothing and bridges aren't blocks."""
+    own = {f["properties"]["osmId"] for f in outlines}
+    found = []
+    for el in elements:
+        tags = el.get("tags", {})
+        osm_id = f'{el["type"]}/{el["id"]}'
+        if tags.get("building", "no") in ("no", "bridge", "roof") or tags.get("type") == "building" or osm_id in own:
+            continue
+        for polygon in element_polygons(el):
+            if inside_any(polygon[0], outlines) is None:
+                found.append(feature({"osmId": osm_id, **massing(tags)}, "Polygon", [rounded(r) for r in polygon]))
+    return sorted(found, key=lambda f: f["properties"]["osmId"])
+
+
+def build_landscape(elements: list[dict]) -> list[dict]:
+    found = []
+    for el in elements:
+        tags, osm_id = el.get("tags", {}), f'{el["type"]}/{el["id"]}'
+        if el["type"] == "node":
+            if tags.get("natural") == "tree":
+                conifer = tags.get("leaf_type") == "needleleaved"
+                found.append(feature({"kind": "tree", "osmId": osm_id, "conifer": conifer or None}, "Point", rounded([(el["lon"], el["lat"])])[0]))
+            continue
+        if tags.get("indoor") in ("yes", "room", "corridor", "area") or "building" in tags or "building:part" in tags:
+            continue
+        highway = tags.get("highway")
+        if highway in ROADS and el["type"] == "way" and tags.get("area") != "yes":
+            if not tags.get("tunnel") and not tags.get("bridge"):
+                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway}, "LineString", rounded(geometry_points(el["geometry"]))))
+            continue
+        if tags.get("railway") in RAILS and el["type"] == "way":
+            found.append(feature({"kind": "rail", "osmId": osm_id}, "LineString", rounded(geometry_points(el["geometry"]))))
+            continue
+        kind = "plaza" if highway in ("pedestrian", "footway") else next((kinds[tags[key]] for key, kinds in AREAS if tags.get(key) in kinds), None)
+        if kind:
+            sport = tags.get("sport") if kind == "pitch" else None
+            for polygon in element_polygons(el):
+                found.append(feature({"kind": kind, "osmId": osm_id, "sport": sport}, "Polygon", [rounded(r) for r in polygon]))
+    return sorted(found, key=lambda f: (f["properties"]["kind"], f["properties"]["osmId"]))
+
+
+def build_rooms(elements: list[dict], outlines: list[dict]) -> list[dict]:
+    found = []
+    for el in elements:
+        tags = el.get("tags", {})
+        if el["type"] != "way" or not el.get("geometry"):
+            continue
+        properties = {"osmId": f'way/{el["id"]}', "name": tags.get("name"), "level": tags.get("level")}
+        if tags.get("indoor") in ROOMS:
+            for polygon in element_polygons(el):
+                code = inside_any(polygon[0], outlines)
+                if code:
+                    room = tags.get("room") or ("corridor" if tags["indoor"] == "corridor" else tags["indoor"])
+                    found.append(feature({"code": code, "kind": room, **properties}, "Polygon", [rounded(r) for r in polygon]))
+        elif tags.get("highway") == "steps" and tags.get("indoor") == "yes":
+            points = geometry_points(el["geometry"])
+            code = inside_any([*points, points[0]], outlines)
+            if code:
+                found.append(feature({"code": code, "kind": "steps", **properties}, "LineString", rounded(points)))
+    return sorted(found, key=lambda f: (f["properties"]["code"], f["properties"]["kind"], f["properties"]["osmId"]))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--offline", action="store_true", help="reuse the cached Overpass response")
+    args = parser.parse_args()
+
+    elements = overpass_response(scene_query(), CACHE_PATH, args.offline).get("elements", [])
+    inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))["buildings"]
+    outlines, missing = build_features(inventory, elements)
+    if missing:  # everything else is sorted by building, so a lost outline loses its parts and rooms too
+        print(f"error: no OSM outline for: {', '.join(missing)}", file=sys.stderr)
+        return 1
+    layers = {
+        "parts": build_parts(elements, outlines),
+        "surroundings": build_surroundings(elements, outlines),
+        "landscape": build_landscape(elements),
+        "rooms": build_rooms(elements, outlines),
+    }
+    for name, features in layers.items():
+        write_feature_collection(OUTPUT_DIR / f"{name}.geojson", features)
+        print(f"Wrote {len(features)} features to data/osm/{name}.geojson")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

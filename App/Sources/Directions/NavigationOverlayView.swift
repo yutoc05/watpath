@@ -23,7 +23,7 @@ final class NavigationOverlayView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         isHidden = true
-        for (layer, color) in [(passed, PathMapView.alternativeRouteColor), (upcoming, PathMapView.routeColor)] {
+        for (layer, color) in [(passed, CampusOverlayView.alternativeRouteColor), (upcoming, CampusOverlayView.routeColor)] {
             layer.strokeColor = color.cgColor
             layer.fillColor = nil
             layer.lineWidth = Self.dotSize
@@ -128,7 +128,7 @@ private final class NavigationProgressBar: UIView {
         addSubview(background)
         track.backgroundColor = UIColor.systemGray3.cgColor
         track.cornerRadius = 2
-        fill.backgroundColor = PathMapView.routeColor.cgColor
+        fill.backgroundColor = CampusOverlayView.routeColor.cgColor
         fill.cornerRadius = 2
         layer.addSublayer(track)
         layer.addSublayer(fill)

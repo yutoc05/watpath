@@ -36,6 +36,8 @@ targets:
         product: CampusSearch
       - package: WatPathKit
         product: Routing
+      - package: WatPathKit
+        product: CampusScene
     scheme:
       testTargets:
         - WatPathUITests
