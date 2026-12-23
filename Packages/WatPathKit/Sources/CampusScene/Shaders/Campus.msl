@@ -3,6 +3,9 @@
 #include <metal_stdlib>
 using namespace metal;
 
+/// Whether what's drawn can have holes in it (SceneRenderer.Pair).
+constant bool HOLES [[function_constant(0)]];
+
 struct Vertex {
     packed_float3 position;
     packed_char4 normal;
@@ -205,11 +208,11 @@ static float shadow(float3 world, float3 normal, float4x4 sun, depth2d<float> ma
     float4 p = sun * float4(world + normal * 0.35, 1);
     float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0) || any(uv > 1)) return 1;
+    // Each sample blends four texels, so four of them soften an edge across three.
     float lit = 0;
-    for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++)
-            lit += map.sample_compare(s, uv + float2(x, y) * texel * 1.1, p.z - 0.0009);
-    return lit / 9;
+    for (int i = 0; i < 4; i++)
+        lit += map.sample_compare(s, uv + (float2(i & 1, i >> 1) - 0.5) * texel * 1.8, p.z - 0.0009);
+    return lit / 4;
 }
 
 static float3 lit(float3 albedo, float3 normal, float sunlight, float3 sun) {
@@ -242,7 +245,7 @@ static bool blocksWalker(float3 world, float2 pixel, float low, constant Uniform
 fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
                                 constant Look *looks [[buffer(3)]], constant float *tops [[buffer(4)]], depth2d<float> map [[texture(0)]]) {
     float cut = max(tops[in.building], u.options.y);
-    if (in.world.z > cut || blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
+    if (HOLES && (in.world.z > cut || blocksWalker(in.world, in.position.xy, ANKLE, u))) discard_fragment();
     float3 n = normalize(in.normal);
     float night = u.options.x;
     float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, night);
@@ -275,8 +278,8 @@ fragment float4 groundFragment(Varying in [[stage_in]], constant Uniforms &u [[b
 
 fragment float4 insideFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]],
                                constant Look *looks [[buffer(3)]], depth2d<float> map [[texture(1)]]) {
-    if (slice.presence < 1 && slice.presence < grain(in.position.xy)) discard_fragment();
-    if (blocksWalker(in.world, in.position.xy, in.kind == FACADE ? ANKLE : OVER_CUT_WALLS, u)) discard_fragment();
+    if (HOLES && slice.presence < 1 && slice.presence < grain(in.position.xy)) discard_fragment();
+    if (HOLES && blocksWalker(in.world, in.position.xy, in.kind == FACADE ? ANKLE : OVER_CUT_WALLS, u)) discard_fragment();
     float3 n = normalize(in.normal);
     Look look = looks[in.look];
     float sunlight = shadow(in.world, n, u.sunInside, map, u.options.w);
@@ -327,7 +330,7 @@ vertex Varying treeVertex(uint id [[vertex_id]], uint instance [[instance_id]], 
 
 fragment float4 treeFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
     float3 n = normalize(in.normal);
-    if (blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
+    if (HOLES && blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
     float3 c = lit(in.color.rgb, n, mix(0.35, 1.0, shadow(in.world, n, u.sunOutside, map, u.options.w)), u.sun.xyz) * in.shade;
     return float4(mix(c, NIGHT * 2, u.options.x), 1);
 }

@@ -60,7 +60,25 @@ public final class SceneRenderer {
     private struct Piece {
         var run: SceneFile.Run
         var slice: Slice
+        /// Holds all of the building or bridge it's part of.
+        var box: Box
     }
+
+    /// Two ways to draw the same thing. A GPU skips whatever ends up hidden, but only if
+    /// nothing drawn can have holes in it, so holes are kept to where there might be some.
+    private struct Pair {
+        let solid, holed: any MTLRenderPipelineState
+    }
+
+    /// How many of a run's indices are what. The rest, in the middle, are solid.
+    private struct Layers {
+        /// First: invisible, and hides stairs under the ground (scene_inside.py's `add_cover`).
+        var covers = 0
+        /// Last: the soft shade along the foot of a wall, blended over the floor.
+        var shade = 0
+    }
+
+    private enum Layer { case cover, solid, shade }
 
     private struct LookUniform {
         var wall, trim, glass, shape: SIMD4<Float>
@@ -74,6 +92,8 @@ public final class SceneRenderer {
 
     public static let sampleCount = 4
     private static let shadowSize = 4096
+    /// Steps of a few centimeters, across a campus.
+    private static let shadowFormat = MTLPixelFormat.depth16Unorm
     /// Meters cleared around the walker, narrowing toward the camera.
     private static let clearing: Float = 7
     /// From the south-west and high, so the sides facing a north-up map are lit.
@@ -88,12 +108,17 @@ public final class SceneRenderer {
     private let trees: any MTLBuffer
     private let treeCount: Int
     private let looks: any MTLBuffer
-    private let groundPipeline, outsidePipeline, surroundingsPipeline, insidePipeline, treePipeline: any MTLRenderPipelineState
+    private let groundPipeline, surroundingsPipeline, coverPipeline, shadePipeline: any MTLRenderPipelineState
+    private let outsidePipeline, insidePipeline, treePipeline: Pair
     private let solidDepth, groundDepth: any MTLDepthStencilState
     private let outsideShadow, insideShadow: any MTLTexture
     private let sunOutside, sunInside: simd_float4x4
     private let usual: Cutaway
     private let buildings: [SceneFile.Building]
+    /// What each building and bridge stays within, inside.
+    private let buildingBoxes, bridgeBoxes: [Box]
+    /// The order each floor's own run is in, by where it starts.
+    private let layers: [Int: Layers]
     private let bridges: [SceneFile.Bridge]
     private let campusCaster: any MTLRenderPipelineState
     /// What the inside's shadows were last drawn for.
@@ -125,7 +150,10 @@ public final class SceneRenderer {
         ground = try mesh(scene.meshes.ground)
         outside = try mesh(scene.meshes.outside)
         surroundings = try mesh(scene.meshes.surroundings)
-        inside = try mesh(scene.meshes.inside)
+        let (indices, layers) = Self.layered(scene)
+        inside = GPUMesh(vertices: try buffer(scene.bytes(scene.meshes.inside.vertices)), indices: try buffer(indices), count: scene.meshes.inside.indexCount)
+        self.layers = layers
+        (buildingBoxes, bridgeBoxes) = Self.boxes(scene)
         let tree = TreeShape.build()
         treeShape = GPUMesh(vertices: try buffer(tree.vertices), indices: try buffer(tree.indices), count: tree.count)
         trees = try buffer(scene.treeBytes)
@@ -141,14 +169,17 @@ public final class SceneRenderer {
         // Compiled on the device at launch, which needs no separate Metal toolchain to build.
         guard let url = Bundle.module.url(forResource: "Campus", withExtension: "msl", subdirectory: "Shaders") else { throw SetupError.unavailable("shaders") }
         let library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
-        func pipeline(_ vertex: String, _ fragment: String?, blends: Bool = false) throws -> any MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String?, blends: Bool = false, holes: Bool = false, into depth: MTLPixelFormat = .depth32Float) throws -> any MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
+            let constants = MTLFunctionConstantValues()
+            withUnsafeBytes(of: holes) { constants.setConstantValue($0.baseAddress!, type: .bool, index: 0) }
             descriptor.vertexFunction = library.makeFunction(name: vertex)
-            descriptor.fragmentFunction = fragment.flatMap(library.makeFunction)
-            descriptor.depthAttachmentPixelFormat = .depth32Float
-            if fragment != nil {
+            descriptor.fragmentFunction = try fragment.map { try library.makeFunction(name: $0, constantValues: constants) }
+            descriptor.depthAttachmentPixelFormat = depth
+            if depth == .depth32Float {
                 descriptor.rasterSampleCount = Self.sampleCount
                 descriptor.colorAttachments[0].pixelFormat = pixelFormat
+                if fragment == nil { descriptor.colorAttachments[0].writeMask = [] }
                 if blends, let color = descriptor.colorAttachments[0] {
                     color.isBlendingEnabled = true  // premultiplied
                     color.sourceRGBBlendFactor = .one
@@ -159,11 +190,16 @@ public final class SceneRenderer {
             }
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
+        func pair(_ vertex: String, _ fragment: String) throws -> Pair {
+            Pair(solid: try pipeline(vertex, fragment), holed: try pipeline(vertex, fragment, holes: true))
+        }
         groundPipeline = try pipeline("campusVertex", "groundFragment", blends: true)
-        outsidePipeline = try pipeline("campusVertex", "outsideFragment")
         surroundingsPipeline = try pipeline("campusVertex", "surroundingsFragment")
-        insidePipeline = try pipeline("campusVertex", "insideFragment", blends: true)
-        treePipeline = try pipeline("treeVertex", "treeFragment")
+        coverPipeline = try pipeline("campusVertex", nil)
+        shadePipeline = try pipeline("campusVertex", "insideFragment", blends: true, holes: true)
+        outsidePipeline = try pair("campusVertex", "outsideFragment")
+        insidePipeline = try pair("campusVertex", "insideFragment")
+        treePipeline = try pair("treeVertex", "treeFragment")
 
         func depthState(_ compare: MTLCompareFunction, writes: Bool) throws -> any MTLDepthStencilState {
             let descriptor = MTLDepthStencilDescriptor()
@@ -182,7 +218,7 @@ public final class SceneRenderer {
         sunOutside = sunView
         sunInside = sunView
         func shadowMap() throws -> any MTLTexture {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.shadowFormat, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
             descriptor.usage = [.renderTarget, .shaderRead]
             descriptor.storageMode = .private
             guard let texture = device.makeTexture(descriptor: descriptor) else { throw SetupError.unavailable("shadow map") }
@@ -190,8 +226,8 @@ public final class SceneRenderer {
         }
         outsideShadow = try shadowMap()
         insideShadow = try shadowMap()
-        campusCaster = try pipeline("campusVertex", nil)
-        let treeCaster = try pipeline("treeVertex", nil)
+        campusCaster = try pipeline("campusVertex", nil, into: Self.shadowFormat)
+        let treeCaster = try pipeline("treeVertex", nil, into: Self.shadowFormat)
         guard let commands = queue.makeCommandBuffer() else { throw SetupError.unavailable("command buffer") }
         if let encoder = shadowEncoder(into: outsideShadow, sunView: sunView, commands) {
             encoder.setRenderPipelineState(campusCaster)
@@ -225,37 +261,47 @@ public final class SceneRenderer {
     private func pieces(_ cutaway: Cutaway, rise: Float) -> [Piece] {
         var pieces: [Piece] = []
         for (index, building) in buildings.enumerated() where !building.floors.isEmpty {
+            func add(_ run: SceneFile.Run, _ slice: Slice) {
+                pieces.append(Piece(run: run, slice: slice, box: buildingBoxes[index]))
+            }
             let (floor, change) = cutaway.position(index)
             let own = building.floors[floor]
             let whole = Slice(base: Float(own.z), rise: rise, cut: Float(cutaway.top(index, rise: Double(rise))))
-            pieces.append(Piece(run: own.under, slice: whole))
-            pieces.append(Piece(run: own.own, slice: whole))
+            add(own.under, whole)
+            add(own.own, whole)
             for stairs in building.stairs where stairs.from == floor || stairs.from == floor - 1 {
-                pieces.append(Piece(run: stairs.run, slice: whole))
+                add(stairs.run, whole)
             }
             if change > 0 {
                 // The storey rises, then its floor closes over and the next one's walls come up.
                 let next = building.floors[floor + 1], grown = own.under.start + own.under.count
                 let storey = SceneFile.Run(start: grown, count: next.under.start + next.under.count - grown)
-                pieces.append(Piece(run: storey, slice: whole))
+                add(storey, whole)
                 let arriving = Float(min(max((change - 0.45) / 0.35, 0), 1))
                 let slice = Slice(base: Float(next.z), rise: rise * Float(min(max((change - 0.5) / 0.5, 0.02), 1)), cut: whole.cut, presence: arriving)
-                pieces.append(Piece(run: next.own, slice: slice))
+                add(next.own, slice)
             }
         }
-        for bridge in bridges {
-            pieces.append(Piece(run: bridge.run, slice: Slice(base: Float(bridge.z), rise: rise)))
+        for (bridge, box) in zip(bridges, bridgeBoxes) {
+            pieces.append(Piece(run: bridge.run, slice: Slice(base: Float(bridge.z), rise: rise), box: box))
         }
         return pieces.filter { $0.run.count > 0 && $0.slice.presence > 0 }
     }
 
-    private func drawInside(_ pieces: [Piece], with encoder: any MTLRenderCommandEncoder) {
+    private func drawInside(_ layer: Layer, of pieces: [Piece], with encoder: any MTLRenderCommandEncoder) {
         encoder.setVertexBuffer(inside.vertices, offset: 0, index: 0)
         for piece in pieces {
+            let run = piece.run, layers = layers[run.start] ?? Layers()
+            let (start, count) = switch layer {
+            case .cover: (run.start, layers.covers)
+            case .solid: (run.start + layers.covers, run.count - layers.covers - layers.shade)
+            case .shade: (run.start + run.count - layers.shade, layers.shade)
+            }
+            guard count > 0 else { continue }
             var slice = piece.slice
             encoder.setVertexBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
             encoder.setFragmentBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
-            encoder.drawIndexedPrimitives(type: .triangle, indexCount: piece.run.count, indexType: .uint32, indexBuffer: inside.indices, indexBufferOffset: 4 * piece.run.start)
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: count, indexType: .uint32, indexBuffer: inside.indices, indexBufferOffset: 4 * start)
         }
     }
 
@@ -268,7 +314,7 @@ public final class SceneRenderer {
         let cutaway = frame.cutaway ?? usual
         if reveal > 0, shadowed != cutaway, let encoder = shadowEncoder(into: insideShadow, sunView: sunInside, commands) {
             encoder.setRenderPipelineState(campusCaster)
-            drawInside(pieces(cutaway, rise: 1), with: encoder)
+            drawInside(.solid, of: pieces(cutaway, rise: 1), with: encoder)
             encoder.endEncoding()
             shadowed = cutaway
         }
@@ -312,16 +358,26 @@ public final class SceneRenderer {
 
         encoder.setDepthStencilState(solidDepth)
         if reveal > 0 {
-            encoder.setRenderPipelineState(insidePipeline)
-            drawInside(pieces(cutaway, rise: frame.camera.wallScale), with: encoder)
+            let seen = pieces(cutaway, rise: frame.camera.wallScale).filter { frame.camera.canSee($0.box) }
+            encoder.setRenderPipelineState(coverPipeline)
+            drawInside(.cover, of: seen, with: encoder)
+            // What stands between the camera and the walker dissolves, as does a floor arriving.
+            let sight = frame.walker.map { Box(around: [frame.camera.eye, SIMD3<Float>($0)], margin: Self.clearing) }
+            func hasHoles(_ piece: Piece) -> Bool { piece.slice.presence < 1 || sight?.touches(piece.box) == true }
+            encoder.setRenderPipelineState(insidePipeline.solid)
+            drawInside(.solid, of: seen.filter { !hasHoles($0) }, with: encoder)
+            encoder.setRenderPipelineState(insidePipeline.holed)
+            drawInside(.solid, of: seen.filter(hasHoles), with: encoder)
+            encoder.setRenderPipelineState(shadePipeline)
+            drawInside(.shade, of: seen, with: encoder)
         }
         if reveal < 1 {
-            encoder.setRenderPipelineState(outsidePipeline)
+            encoder.setRenderPipelineState(reveal > 0 || frame.walker != nil ? outsidePipeline.holed : outsidePipeline.solid)
             // The two sides of an outer wall are in the same place: the outside wins.
             encoder.setDepthBias(-2, slopeScale: -1, clamp: 0)
             Self.draw(outside, with: encoder)
             encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
-            encoder.setRenderPipelineState(treePipeline)
+            encoder.setRenderPipelineState(frame.walker != nil ? treePipeline.holed : treePipeline.solid)
             encoder.setVertexBuffer(trees, offset: 0, index: 4)
             if treeCount > 0 { Self.draw(treeShape, rise: 1 - reveal, instances: treeCount, with: encoder) }
         }
@@ -367,6 +423,54 @@ public final class SceneRenderer {
         guard let color = make(pixelFormat), let depth = make(.depth32Float) else { return nil }
         targets = (color, depth)
         return targets
+    }
+
+    /// The inside's indices, with each floor's sorted into layers. Everything else inside is solid.
+    private static func layered(_ scene: SceneFile) -> (indices: Data, layers: [Int: Layers]) {
+        var indices = Data(scene.bytes(scene.meshes.inside.indices)), layers: [Int: Layers] = [:]
+        scene.bytes(scene.meshes.inside.vertices).withUnsafeBytes { vertices in
+            indices.withUnsafeMutableBytes { bytes in
+                let indices = bytes.bindMemory(to: UInt32.self)
+                func layer(_ triangle: Int) -> Layer {
+                    let corners = (0..<3).map { Int(indices[triangle + $0]) * SceneFile.vertexStride }
+                    if vertices[corners[0] + SceneFile.kindOffset] == SceneFile.cover { return .cover }
+                    return corners.allSatisfy { vertices[$0 + SceneFile.alphaOffset] == 255 } ? .solid : .shade
+                }
+                for run in scene.buildings.flatMap({ $0.floors.map(\.own) }) {
+                    var sorted: [Layer: [UInt32]] = [:]
+                    for triangle in stride(from: run.start, to: run.start + run.count, by: 3) {
+                        sorted[layer(triangle), default: []] += indices[triangle..<triangle + 3]
+                    }
+                    let covers = sorted[.cover] ?? [], shade = sorted[.shade] ?? []
+                    for (offset, index) in (covers + (sorted[.solid] ?? []) + shade).enumerated() { indices[run.start + offset] = index }
+                    layers[run.start] = Layers(covers: covers.count, shade: shade.count)
+                }
+            }
+        }
+        return (indices, layers)
+    }
+
+    private static func boxes(_ scene: SceneFile) -> (buildings: [Box], bridges: [Box]) {
+        scene.bytes(scene.meshes.inside.vertices).withUnsafeBytes { vertices in
+            scene.bytes(scene.meshes.inside.indices).withUnsafeBytes { indices in
+                func box(_ runs: [SceneFile.Run]) -> Box {
+                    var box = Box()
+                    for run in runs {
+                        for place in run.start..<run.start + run.count {
+                            let vertex = Int(indices.loadUnaligned(fromByteOffset: 4 * place, as: UInt32.self)) * SceneFile.vertexStride
+                            func value(_ axis: Int) -> Float { vertices.loadUnaligned(fromByteOffset: vertex + 4 * axis, as: Float.self) }
+                            box.include(SIMD3(value(0), value(1), value(2)))
+                        }
+                    }
+                    box.high.z += Float(Cutaway.wall)  // walls can be drawn taller than they're modeled
+                    return box
+                }
+                return (
+                    scene.buildings.map { b in box(b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run)) },
+                    scene.bridges.map { box([$0.run]) }
+                )
+            }
+        }
     }
 
     private static func linear(_ color: [Float]) -> SIMD4<Float> {

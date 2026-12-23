@@ -74,17 +74,19 @@ screen: MapKit reports a new camera at once and takes two more frames to show it
 campus from the newest camera made its buildings lead the streets under them during a pan.
 
 `tools/pan_lag` measures that. A UI test (`AppUITests/PanLag.swift`) pans the Street Map while
-the Simulator records, and `measure.py` follows one patch of Apple's map and one of ours through
-every frame of the recording. In the iPhone 17 Simulator:
+the screen is recorded, and `measure.py` follows one patch of Apple's map and one of ours through
+every frame of the recording:
 
-| Drawn from | RMS gap | Worst gap |
-|---|---|---|
-| The newest camera | 6.3–6.5 pt | 23.8 pt |
-| The camera two frames ago | **0.1 pt** | **0.2 pt** |
+| Drawn from | Measured on | RMS gap | Worst gap |
+|---|---|---|---|
+| The newest camera | iPhone 17 Simulator | 6.3–6.5 pt | 23.8 pt |
+| | iPhone 12 | 9.9 pt | 24.9 pt |
+| The camera two frames ago | iPhone 17 Simulator | **0.1 pt** | **0.2 pt** |
+| | iPhone 12 | **0.4 pt** | **0.7 pt** |
 
 Labels, doors and routes wait with it. Once the Path Map covers the screen there's nothing of
-Apple's to match, so it draws from the newest camera again. The delay hasn't been measured on an
-iPhone. `-mapFrameDelay N` tries another one.
+Apple's to match, so it draws from the newest camera again. `-mapFrameDelay N`
+tries another delay.
 
 ## Other measurements
 

@@ -106,7 +106,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] Bottom ETA card: arrival time, minutes and distance remaining, an End button. At the end of the route it says you've arrived, until you scrub back.
 - [x] Buildings change floors as the goose takes the stairs, and the route is drawn at the height it's walked.
 - [x] Buildings close up for outdoor stretches of 12 m or more, and open again after. Whatever stands between the camera and the goose dissolves.
-- [ ] Holds 60 fps on iPhone 12. The flat map did, at 2.5 ms of hitches per second ([ADR-004](adr/004-navigation.md)); the 3D campus hasn't been measured.
+- [ ] Holds 60 fps on iPhone 12. The 3D campus is close: 3–4% of refreshes come a frame late while the map moves ([ADR-005](adr/005-3d-campus.md)).
 
 ### 3.7 Look and demo
 - [x] The app icon is the navigation goose on its path, on marigold. Its source is `design/app-icon.svg`. It was picked on 2026-11-13 from eight directions, with the wordmark in Quicksand.
@@ -298,7 +298,7 @@ watpath/
 | **Routing** ✅ | Footpaths, graph, `Routing` package and tests, DirectionsFlow, both origin flows, route list | Any door or building to any other gives plausible, distinct routes with correct metrics |
 | **Survey** | Tier 1 for all 38 (`docs/survey.md`), then line fixes. Runs alongside the rest, on site | Every door and connection verified |
 | **Navigation** ✅ | Scrub gesture and momentum, camera rig, dotted route, progress bar, ETA card, arrival | 60 fps scrub along a route through 3 or more buildings: **app complete end-to-end** |
-| **3D campus** | ✅ Every exterior, every floor, stairs, the floor picker, and navigation that changes floors. Still to do: measure it on the phone, new demo video and README clips | 60 fps on iPhone 12 |
+| **3D campus** | ✅ Every exterior, every floor, stairs, the floor picker, and navigation that changes floors. Measured on the phone. Still to do: the last late frames, new demo video and README clips | 60 fps on iPhone 12 |
 | **Polish** | ✅ App icon, colors and demo video. Still to do: animations, haptics, empty/error/permission states, onboarding, accessibility audit, performance pass | No known crashes; meets the performance budget; demo video recorded |
 
 ## 10. Risks

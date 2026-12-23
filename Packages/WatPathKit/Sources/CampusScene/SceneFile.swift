@@ -6,6 +6,9 @@ public struct SceneFile: Sendable {
     public static let supportedVersion: UInt32 = 2
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
+    /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
+    /// hides what's under it (scene_mesh.py's `COVER`).
+    static let alphaOffset = 19, kindOffset = 31, cover = 3
 
     public struct Span: Sendable, Decodable {
         public var offset: Int

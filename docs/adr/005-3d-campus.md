@@ -91,6 +91,11 @@ choices made from them and the traced shapes are in `data/private`, which isn't.
 - **Stairs rise 1.7 m past the cut**, so they read as leading somewhere.
 - **The ground is drawn without depth**, so a floor below it shows as a sunken model. Where its
   stairs go deeper still, an invisible cover beside the building hides them.
+- **Nothing drawn has holes unless it might need them.** An Apple GPU skips whatever ends up
+  hidden, but not behind anything that blends or can throw pixels away. So the inside is drawn in
+  layers: the covers, then solid walls and floors, then the soft shade at the foot of the walls.
+  Only what's between the camera and the walker, or a floor still arriving, takes the slower way.
+- **Buildings out of the picture aren't drawn.** Close up, that's most of them.
 - **Shadows are drawn again only when a floor changes**, and a frame that would look like the last
   one isn't drawn at all.
 - **Shaders compile at launch** from source in the package, off the main thread, so building
@@ -104,8 +109,25 @@ choices made from them and the traced shapes are in `data/private`, which isn't.
 whole campus hides most mistakes in a trace. Every floor was checked at 95 m, about as close as
 MapKit lets anyone zoom, and every exterior beside an aerial view of the real building.
 
-## Not yet measured
+## On an iPhone 12
 
-The frame rate, memory and launch time on an iPhone 12. ADR-002's and ADR-004's figures are
-from the flat map. If it's too slow, the first things to try are 2× MSAA and a smaller
-shadow map.
+GPU time per frame, from the command buffers of a Release build, before and after the solid layers,
+leaving out what's out of the picture, four shadow samples in place of nine, and 16-bit shadow maps:
+
+| | Before, median / 95th percentile | After |
+|---|---|---|
+| Panning the Street Map | 10.9 / 18.4 ms | 8.7 / 15.1 ms |
+| Panning the Path Map | 12.1 / 29.7 ms | 10.0 / 14.9 ms |
+| Zooming and turning the Path Map | 14.1 / 38.6 ms | 12.0 / 22.0 ms |
+| Changing floors | 16.1 / 28.1 ms | 11.9 / 22.5 ms |
+| Navigating | 14.8 / 42.9 ms | 13.3 / 19.6 ms |
+
+- **3–4% of refreshes come a frame late** while panning the Street Map or zooming the Path Map, by
+  45 ms at worst. XCTest's hitch metric reported none, before or after, so don't rely on it here.
+- **Memory** is 393 MB with every floor traced, down from about 450 MB. That's just inside the
+  400 MB budget.
+- **The app's own work** is about 1 ms a frame, and 2 ms at the 95th percentile.
+
+These are from runs of under a minute. Launch time, and how it holds up once the phone is warm,
+haven't been measured. ADR-002's and ADR-004's figures are from the flat map. If it's too slow, the
+first things to try are 2× MSAA and a smaller shadow map.

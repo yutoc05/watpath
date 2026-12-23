@@ -31,6 +31,7 @@ NO_BUILDING = 255
 # What a vertex inside belongs to, where the shader treats it differently.
 FACADE = 1  # the closed storeys below the floor shown
 STEP = 2    # a step of a stair, with its height in uv
+COVER = 3   # invisible, and hides what's under it
 
 
 class MapFrame:

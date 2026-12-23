@@ -8,7 +8,7 @@ import scene
 import scene_inside
 from plans import Floor, Plans
 from plans import Stair as TracedStair
-from scene_mesh import MapFrame, Mesh
+from scene_mesh import COVER, MapFrame, Mesh
 from shapely.geometry import LineString, Point, box
 
 ORIGIN = {"latitude": 43.47, "longitude": -80.54}
@@ -241,7 +241,7 @@ def test_the_ground_hides_a_stair_that_goes_down_outside_the_building():
 
     outside = [(38, 12), (38, 10), (44, 10), (44, 12)]
     hidden = cover(flight(box=outside, low=-4.0, high=0.0))
-    assert hidden and all(rgba[3] == 0 for _, _, rgba, _, _ in hidden)
+    assert hidden and all(rgba[3] == 0 and params[3] == COVER for _, _, rgba, _, params in hidden)
     assert all(position[0] >= 40 and position[2] == 0 for position, *_ in hidden)
     assert cover(flight(box=outside)) == []
 

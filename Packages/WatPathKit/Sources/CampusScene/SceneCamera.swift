@@ -35,6 +35,41 @@ public struct SceneCamera: Sendable, Equatable {
     public func clip(_ p: SIMD3<Double>) -> SIMD4<Float> {
         columns[0] * Float(p.x) + columns[1] * Float(p.y) + columns[2] * Float(p.z) + columns[3]
     }
+
+    /// False only if all of the box is out of the picture.
+    func canSee(_ box: Box) -> Bool {
+        guard !box.isEmpty else { return false }
+        let corners = (0..<8).map { i in
+            clip(SIMD3(Double(i & 1 == 0 ? box.low.x : box.high.x), Double(i & 2 == 0 ? box.low.y : box.high.y), Double(i & 4 == 0 ? box.low.z : box.high.z)))
+        }
+        return !(corners.allSatisfy { $0.x < -$0.w } || corners.allSatisfy { $0.x > $0.w }
+            || corners.allSatisfy { $0.y < -$0.w } || corners.allSatisfy { $0.y > $0.w } || corners.allSatisfy { $0.w <= 0 })
+    }
 }
 
 private func dot(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { (a * b).sum() }
+
+/// A box lined up with the map plane.
+struct Box: Equatable {
+    var low = SIMD3<Float>(repeating: .infinity)
+    var high = SIMD3<Float>(repeating: -.infinity)
+
+    init() {}
+
+    init(around points: [SIMD3<Float>], margin: Float) {
+        points.forEach { include($0) }
+        low -= margin
+        high += margin
+    }
+
+    var isEmpty: Bool { low.x > high.x }
+
+    mutating func include(_ point: SIMD3<Float>) {
+        low = pointwiseMin(low, point)
+        high = pointwiseMax(high, point)
+    }
+
+    func touches(_ other: Box) -> Bool {
+        all(low .<= other.high) && all(other.low .<= high)
+    }
+}

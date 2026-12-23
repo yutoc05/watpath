@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from arms import polygons
-from scene_mesh import FACADE, STEP, MapFrame, Mesh, mix, rgb
+from scene_mesh import COVER, FACADE, STEP, MapFrame, Mesh, mix, rgb
 from shapely import set_precision
 from shapely.geometry import LineString, MultiLineString, Point, Polygon
 from shapely.ops import unary_union
@@ -343,7 +343,7 @@ def add_cover(mesh: Mesh, storey: Storey, built) -> None:
     steps, which would otherwise show through the ground outside the building."""
     level = min(storey.z, 0)
     deep = [stair.shape.buffer(level - stair.low + 3, join_style="mitre") for stair in storey.down if stair.low < level - 0.3]
-    mesh.flat(unary_union(deep).difference(built.buffer(0.02)), level, (0, 0, 0), alpha=0, building=storey.index)
+    mesh.flat(unary_union(deep).difference(built.buffer(0.02)), level, (0, 0, 0), alpha=0, building=storey.index, kind=COVER)
 
 
 def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, look_index: dict[str, int]) -> None:

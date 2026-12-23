@@ -48,6 +48,17 @@ struct SceneRendererTests {
         #expect(try image(nil) == image(SIMD3(0, 0, floor)))
     }
 
+    /// Pieces that might have holes are drawn another way, which mustn't show.
+    @Test func theTwoWaysOfDrawingTheInsideMatch() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
+        let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 500, pitch: 45))
+        func image(_ walker: SIMD3<Double>?) throws -> [UInt8] {
+            try renderer.image(of: .init(camera: camera, reveal: 1, walker: walker), width: Self.width, height: Self.height)
+        }
+        // So high up that nothing is in the way, though every building near is checked.
+        #expect(try image(nil) == image(SIMD3(0, 0, 60)))
+    }
+
     @Test func aBuildingOpensAtTheFloorItsSetTo() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice(),
               let building = scene.buildings.firstIndex(where: { $0.code == "MC" }), scene.buildings[building].floors.count > 1

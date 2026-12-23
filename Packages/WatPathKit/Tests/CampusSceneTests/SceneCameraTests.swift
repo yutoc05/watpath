@@ -31,6 +31,21 @@ struct SceneCameraTests {
     @Test func wallsSinkAsTheCameraTilts() {
         #expect(SceneCamera(projector(pitch: 70)).wallScale < SceneCamera(projector(pitch: 0)).wallScale)
     }
+
+    /// Only what's sure to be out of the picture is left out of it.
+    @Test func whatsOutOfThePictureIsntDrawn() {
+        let camera = SceneCamera(projector(distance: 200, pitch: 60))
+        func canSee(_ x: ClosedRange<Float>, _ y: ClosedRange<Float>) -> Bool {
+            camera.canSee(Box(around: [SIMD3(x.lowerBound, y.lowerBound, 0), SIMD3(x.upperBound, y.upperBound, 20)], margin: 0))
+        }
+        #expect(canSee(-10...10, -10...10))
+        #expect(canSee(-900...900, -900...900), "the camera is inside it, and so is no corner")
+        #expect(canSee(-10...10, 200...220), "far off, but ahead")
+        #expect(!canSee(400...420, -10...10))
+        #expect(!canSee(-420...(-400), -10...10))
+        #expect(!canSee(-10...10, -500...(-480)), "behind the camera")
+        #expect(!camera.canSee(Box()))
+    }
 }
 
 struct BuildingPickerTests {

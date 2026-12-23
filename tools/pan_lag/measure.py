@@ -5,14 +5,19 @@ Give it a screen recording of AppUITests/PanLag.swift. It follows one patch of A
 and one of ours through every frame, and compares how far each has moved.
 
     tools/pan_lag/measure.py recording.mov
+
+On an iPhone, record with `xcrun devicectl device capture screenrecording`. That keeps every
+frame, so say when the map is at rest before it pans, and how wide the screen is:
+
+    tools/pan_lag/measure.py recording.mp4 --start 14 --points 390
 """
+import argparse
 import subprocess
-import sys
 
 import cv2
 import numpy as np
 
-WIDTH = 804  # two pixels a point, on a 402-point screen
+WIDTH = 804  # what every frame is scaled to
 # x, y, width, height in pixels at rest: roads and lawns west of campus, and buildings on it.
 APPLE = (20, 1010, 250, 330)
 CAMPUS = (420, 960, 250, 330)
@@ -20,14 +25,17 @@ PAUSE = 2.5  # seconds
 REACH = 150  # the farthest either moves from one frame to the next
 
 
-def frames(path):
-    """The frames from the last long pause on, which is the map at rest before it pans. The
-    Simulator only records a frame when something changes, so a pause is a gap."""
+def frames(path, start):
+    """The frames from `start` on, when the map is at rest before it pans. Without one, that's
+    the last long pause: the Simulator only records a frame when something changes."""
     times = [float(stamp.strip(",")) for stamp in subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "frame=pts_time", "-of", "csv=p=0", path],
         check=True, capture_output=True, text=True,
     ).stdout.split()]
-    first = max(i for i, (a, b) in enumerate(zip(times, times[1:])) if b - a > PAUSE)
+    if start is None:
+        first = max(i for i, (a, b) in enumerate(zip(times, times[1:])) if b - a > PAUSE)
+    else:
+        first = next(i for i, time in enumerate(times) if time >= start)
     video = cv2.VideoCapture(path)
     for index, time in enumerate(times):
         if index < first:
@@ -66,16 +74,16 @@ class Tracker:
         return np.array([x0 + x + dx, y0 + y + dy]) - self.home, best
 
 
-def track(path):
+def track(path, start=None, points=402):
     trackers, rows = None, []
-    for time, image in frames(path):
+    for time, image in frames(path, start):
         if trackers is None:
             trackers = [Tracker(image, APPLE), Tracker(image, CAMPUS)]
         (a, sa), (b, sb) = (t.find(image) for t in trackers)
         if a is not None and b is not None and min(sa, sb) > 0.6:
             if rows and time <= rows[-1][0]:
                 rows.pop()  # two frames with one time: the later is what stayed up
-            rows.append((time, a[0] / 2, b[0] / 2))  # in points
+            rows.append((time, a[0] * points / WIDTH, b[0] * points / WIDTH))
     return np.array(rows)
 
 
@@ -94,4 +102,9 @@ def summary(rows):
 
 
 if __name__ == "__main__":
-    summary(track(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("recording")
+    parser.add_argument("--start", type=float, help="seconds in, with the map at rest before it pans")
+    parser.add_argument("--points", type=float, default=402, help="the screen's width in points")
+    options = parser.parse_args()
+    summary(track(options.recording, options.start, options.points))
