@@ -10,12 +10,14 @@ struct CampusMapView: UIViewRepresentable {
         controller.onSelect = { [model] place in model.select(place) }
         controller.onPickerCoordinateChange = { [model] coordinate in model.pickerCoordinate = coordinate }
         controller.onAnchorChange = { [model] anchor in model.mapAnchor = anchor }
+        controller.onFocus = { [model] code in model.focusedBuilding = code }
         controller.onNavigationStatus = { [model] status, isAtEnd in model.updateNavigation(status, isAtEnd: isAtEnd) }
         Task { [url = model.bundleURL] in await controller.loadScene(from: url) }
         return controller
     }
 
     func updateUIView(_ controller: CampusMapController, context: Context) {
+        controller.apply(floors: model.floors)
         controller.apply(mode: model.mapMode, animated: true)
         controller.pickerSnapsToLines = model.directions.step == .pickingOriginInPath
         controller.isPicking = model.activity == .pickingLocation

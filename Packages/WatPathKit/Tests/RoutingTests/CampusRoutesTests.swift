@@ -20,17 +20,6 @@ struct CampusRoutesTests {
         try router.routes(from: #require(router.endpoint(building: from)), to: #require(router.endpoint(building: to)))
     }
 
-    @Test func everyBuildingReachesEveryOther() throws {
-        guard let router = try Self.loaded() else { return }
-        let codes = router.graph.buildings.keys.sorted()
-        #expect(codes.count == 38)
-        for from in codes {
-            for to in codes where from != to {
-                #expect(try !Self.routes(router, from, to).isEmpty, "\(from) to \(to)")
-            }
-        }
-    }
-
     @Test func everyDoorIsAPlaceToGo() throws {
         guard let router = try Self.loaded() else { return }
         let campus = try CampusBundle.load(from: Self.directory)
@@ -41,27 +30,36 @@ struct CampusRoutesTests {
         }
     }
 
-    @Test func routesAreNeverBeatenAndAddUp() throws {
+    /// Every building to every other, a core for each few of them.
+    @Test func everyBuildingReachesEveryOtherAndTheNumbersAddUp() async throws {
         guard let router = try Self.loaded() else { return }
         let codes = router.graph.buildings.keys.sorted()
-        for from in codes {
-            for to in codes where from != to {
-                let routes = try Self.routes(router, from, to)
-                #expect(routes.count <= 4)
-                #expect(Set(routes.map(\.label)).count == routes.count)
-                for route in routes {
-                    #expect(abs(route.insideLength + route.outsideLength - route.distance) < 1e-6)
-                    #expect(abs(route.spans.reduce(0) { $0 + $1.length } - route.distance) < 1e-6)
-                    #expect(abs(route.spans.reduce(0) { $0 + $1.seconds } - route.seconds) < 1e-6, "\(from) to \(to)")
-                    #expect(abs(route.secondsRemaining(at: 0) - route.seconds) < 1e-6)
-                    #expect(route.secondsRemaining(at: route.distance) < 1e-6)
-                    #expect(route.points.count >= 2)
-                    #expect(!routes.contains { route.isBeaten(by: $0) }, "\(from) to \(to)")
-                }
-                for (a, b) in zip(routes, routes.dropFirst()) {
-                    #expect(a.seconds <= b.seconds, "\(from) to \(to)")
+        #expect(codes.count == 38)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for from in codes {
+                group.addTask {
+                    for to in codes where from != to { try Self.check(Self.routes(router, from, to), "\(from) to \(to)") }
                 }
             }
+            try await group.waitForAll()
+        }
+    }
+
+    private static func check(_ routes: [Route], _ name: String) throws {
+        #expect(!routes.isEmpty, "\(name)")
+        #expect(routes.count <= 4)
+        #expect(Set(routes.map(\.label)).count == routes.count)
+        for route in routes {
+            #expect(abs(route.insideLength + route.outsideLength - route.distance) < 1e-6)
+            #expect(abs(route.spans.reduce(0) { $0 + $1.length } - route.distance) < 1e-6)
+            #expect(abs(route.spans.reduce(0) { $0 + $1.seconds } - route.seconds) < 1e-6, "\(name)")
+            #expect(abs(route.secondsRemaining(at: 0) - route.seconds) < 1e-6)
+            #expect(route.secondsRemaining(at: route.distance) < 1e-6)
+            #expect(route.points.count >= 2)
+            #expect(!routes.contains { route.isBeaten(by: $0) }, "\(name)")
+        }
+        for (a, b) in zip(routes, routes.dropFirst()) {
+            #expect(a.seconds <= b.seconds, "\(name)")
         }
     }
 
@@ -74,10 +72,7 @@ struct CampusRoutesTests {
             let end = try #require(router.endpoint(building: to))
             let walk = try #require(search.cheapestWalk(from: start, to: end, direct: nil, outsideWeight: 1))
             let routes = router.routes(from: start, to: end)
-            let time = walk.hops.reduce(0.0) { total, hop in
-                let edge = router.graph.edges[hop.edge]
-                return total + edge.length / router.model.walkingSpeed + (edge.kind == .door ? router.model.doorSeconds : 0)
-            } + walk.storeys * router.model.storeySeconds
+            let time = walk.hops.reduce(0) { $0 + router.model.seconds(along: router.graph.edges[$1.edge]) }
             #expect(abs(try #require(routes.first).seconds - time) < 1e-6, "\(from) to \(to)")
         }
     }
@@ -110,8 +105,31 @@ struct CampusRoutesTests {
             let rings = building.parts.flatMap { part in ([part.outline] + part.holes).map { $0.map(plane.planar) } }
             let entry = try #require(router.graph.buildings[building.code])
             for anchor in entry.anchors {
-                let point = plane.planar(router.graph.nodes[anchor])
+                let point = plane.planar(router.graph.nodes[anchor].place.coordinate)
                 #expect(PolygonGeometry.contains(rings, point) || PolygonGeometry.distanceToEdges(rings, point) < 45, "\(building.code)")
+            }
+        }
+    }
+
+    /// Floors change on stairs and nowhere else, so a route never jumps up or down. A bridge to a
+    /// floor nobody has drawn does slope: it comes down to the one that's shown in its place.
+    @Test func onlyStairsClimb() throws {
+        guard let router = try Self.loaded() else { return }
+        let campus = try CampusBundle.load(from: Self.directory)
+        let drawn = Set(campus.buildings.flatMap { building in building.drawnFloors.map { WalkGraph.Level(building: building.code, floor: $0.name) } })
+        for (from, to) in [("MC", "DC"), ("SLC", "E5"), ("AL", "SCH"), ("ML", "HH"), ("NH", "E2")] {
+            for route in try Self.routes(router, from, to) {
+                for span in route.spans where ![.stairs, .door].contains(span.kind) {
+                    let heights = span.points.map(\.height)
+                    let climb = (heights.max() ?? 0) - (heights.min() ?? 0)
+                    let isLevel = [span.from, span.to].allSatisfy { $0.map(drawn.contains) ?? true }
+                    #expect(climb < 0.6 || !isLevel, "\(from) to \(to): \(span.kind) climbs \(climb) m")
+                    if span.kind == .corridor { #expect(span.from == span.to) }
+                }
+                for (a, b) in zip(route.spans, route.spans.dropFirst()) {
+                    let gap = try #require(b.points.first).height - #require(a.points.last).height
+                    #expect(abs(gap) < 0.01, "\(from) to \(to): \(a.kind) then \(b.kind) is \(gap) m apart")
+                }
             }
         }
     }
@@ -131,6 +149,7 @@ struct CampusRoutesTests {
         let oneWay = router.graph.edges.filter(\.isOneWay)
         #expect(!oneWay.isEmpty)
         #expect(oneWay.allSatisfy { $0.kind == .door })
-        #expect(oneWay.count <= campus.doors.filter { $0.kind == .exit }.count)
+        // Where nobody knows which floor a door is on, it opens on all of them.
+        #expect(Set(oneWay.map(\.b)).count <= campus.doors.filter { $0.kind == .exit }.count)
     }
 }

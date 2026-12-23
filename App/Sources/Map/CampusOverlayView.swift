@@ -1,5 +1,6 @@
 import CampusGeo
 import CampusModel
+import CampusScene
 import CoreLocation
 import Routing
 import UIKit
@@ -32,12 +33,27 @@ final class CampusOverlayView: UIView {
     /// Taps this close to a door marker's center (in points) select the door.
     private static let doorTapRadius = 22.0
 
+    /// What the map looks like now.
+    struct Frame {
+        var projector: PinholeProjector
+        /// The camera's, in meters.
+        var distance: Double
+        /// How far the buildings are cut open, from 0 to 1, and at which floors.
+        var reveal: Double
+        var cutaway: Cutaway?
+    }
+
+    /// Part of a route: all on one floor, or up one stair.
+    private struct RouteLine {
+        var points: [SIMD3<Double>]
+        /// Where it is indoors, and nil elsewhere.
+        var floor: FloorPosition?
+    }
+
     private struct BuildingLabel {
         let code: String
         let priority: Int
         let anchor: SIMD2<Double>
-        /// Its roof, in meters.
-        var height = 0.0
         let view: UILabel
         let shortText: Text
         /// Code and name.
@@ -58,9 +74,9 @@ final class CampusOverlayView: UIView {
 
     /// The floor(s) a bridge or tunnel meets one building at, like "2,3".
     private struct FloorBadge {
-        let point: SIMD2<Double>
+        let point: SIMD3<Double>
         /// A point a little way along the line, which says which way it runs on screen.
-        let inward: SIMD2<Double>
+        let inward: SIMD3<Double>
         let view: UILabel
     }
 
@@ -68,12 +84,14 @@ final class CampusOverlayView: UIView {
     /// The text each label shows now, so it's only reset when it changes.
     private var shownLabelTexts: [String: NSAttributedString] = [:]
     private var badges: [FloorBadge] = []
-    private var doorMarkers: [(door: Door, point: SIMD2<Double>, view: DoorMarkerDot)] = []
+    private var doorMarkers: [(door: Door, point: SIMD3<Double>, view: DoorMarkerDot)] = []
     private let alternativeRoutes = CAShapeLayer()
     private let selectedRouteEdge = CAShapeLayer()
     private let selectedRoute = CAShapeLayer()
-    private var alternativeLines: [[SIMD2<Double>]] = []
-    private var selectedLine: [SIMD2<Double>] = []
+    /// The picked route where it's on floors that aren't showing.
+    private let hiddenRoute = CAShapeLayer()
+    private var alternativeLines: [[SIMD3<Double>]] = []
+    private var selectedLines: [RouteLine] = []
     private let routeStartDot = UIImageView(image: UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { context in
         let box = CGRect(x: 1.5, y: 1.5, width: 15, height: 15)
         UIColor.white.setFill()
@@ -90,6 +108,7 @@ final class CampusOverlayView: UIView {
         isUserInteractionEnabled = false
         for (route, color, width) in [
             (alternativeRoutes, Self.alternativeRouteColor, Self.routeWidth),
+            (hiddenRoute, Self.routeColor.withAlphaComponent(0.4), Self.routeWidth),
             (selectedRouteEdge, UIColor.white, Self.routeEdgeWidth),
             (selectedRoute, Self.routeColor, Self.routeWidth),
         ] {
@@ -97,7 +116,7 @@ final class CampusOverlayView: UIView {
             layer.addSublayer(route)
         }
         for connection in campus.connections {
-            addBadges(for: connection, plane: plane)
+            addBadges(for: connection, in: campus, plane: plane)
         }
         for building in campus.buildings {
             addLabel(for: building, plane: plane)
@@ -106,7 +125,8 @@ final class CampusOverlayView: UIView {
             let marker = DoorMarkerDot(door: door)
             marker.isHidden = true
             addSubview(marker)
-            doorMarkers.append((door, plane.planar(door.coordinate), marker))
+            // Whatever floor it opens onto, a way in is reached from the ground.
+            doorMarkers.append((door, SIMD3(plane.planar(door.coordinate), 0), marker))
         }
         pin.tintColor = .systemRed
         pin.isHidden = true
@@ -133,35 +153,59 @@ final class CampusOverlayView: UIView {
 
     /// The routes to draw: the picked one over the others.
     func show(route: Route?, alternatives: [Route], plane: MapPlane) {
-        selectedLine = route?.points.map(plane.planar) ?? []
-        alternativeLines = alternatives.map { $0.points.map(plane.planar) }
-        routeStartDot.isHidden = selectedLine.isEmpty
-        if selectedLine.isEmpty {
-            for shape in [alternativeRoutes, selectedRouteEdge, selectedRoute] { shape.path = nil }
+        func place(_ point: RoutePoint) -> SIMD3<Double> { SIMD3(plane.planar(point.coordinate), point.height) }
+        selectedLines = route?.spans.filter { $0.points.count > 1 }.map { span in
+            let isInOneBuilding = span.from != nil && span.from?.building == span.to?.building
+            return RouteLine(
+                points: span.points.map(place),
+                floor: isInOneBuilding ? span.from.map { FloorPosition(building: $0.building, from: $0.floor, to: span.to?.floor ?? $0.floor) } : nil
+            )
+        } ?? []
+        alternativeLines = alternatives.map { $0.points.map(place) }
+        routeStartDot.isHidden = selectedLines.isEmpty
+        if selectedLines.isEmpty {
+            for shape in [alternativeRoutes, hiddenRoute, selectedRouteEdge, selectedRoute] { shape.path = nil }
         }
     }
 
-    /// Puts each building's label on its roof, `height` giving meters by building code.
-    func setHeights(_ height: (String) -> Double) {
-        for index in labels.indices { labels[index].height = height(labels[index].code) }
-    }
-
-    /// Repositions everything for the current camera. `reveal` is how far the buildings
-    /// are cut open, from 0 to 1.
-    func update(projector: PinholeProjector, plane: MapPlane, distance: Double, reveal: Double, selection: Place?, userLocation: CLLocation?) {
+    /// Repositions everything for the current camera. `height` gives how high a building
+    /// stands now, and `standing` how high the floor showing at a spot on the map is.
+    func update(
+        _ frame: Frame, plane: MapPlane, selection: Place?, userLocation: CLLocation?,
+        height: (String) -> Double, standing: (SIMD2<Double>) -> Double
+    ) {
+        let projector = frame.projector, distance = frame.distance, reveal = frame.reveal
+        let cutaway = reveal > 0.5 ? frame.cutaway : nil
         let selectedBuilding: String? = if case .campus(.building(let code)) = selection { code } else { nil }
         let selectedDoor: String? = if case .campus(.door(let id)) = selection { id } else { nil }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)  // a shape layer would animate between paths
         defer { CATransaction.commit() }
-        let ground = GroundProjection(projector)
-        if let start = selectedLine.first {
-            let path = Self.strokedPath(of: [selectedLine], ground: ground)
+        let projection = LineProjection(projector)
+        if let start = selectedLines.first?.points.first {
+            // Runs of what shows, so the line has no seam where one stretch meets the next.
+            var shown: [[SIMD3<Double>]] = [], hidden: [[SIMD3<Double>]] = []
+            var wasShown: Bool?
+            for line in selectedLines {
+                let isShown = line.floor.flatMap { floor in
+                    cutaway.flatMap { cut in cut.place(in: floor.building, from: floor.from, to: floor.to).map(cut.shows) }
+                } ?? true
+                if isShown == wasShown {
+                    if isShown { shown[shown.count - 1] += line.points } else { hidden[hidden.count - 1] += line.points }
+                } else if isShown {
+                    shown.append(line.points)
+                } else {
+                    hidden.append(line.points)
+                }
+                wasShown = isShown
+            }
+            let path = Self.strokedPath(of: shown, projection)
             selectedRoute.path = path
             selectedRouteEdge.path = path
-            alternativeRoutes.path = Self.strokedPath(of: alternativeLines, ground: ground)
-            if let screen = projector.project(SIMD3(start.x, start.y, 0)) {
+            hiddenRoute.path = Self.strokedPath(of: hidden, projection)
+            alternativeRoutes.path = Self.strokedPath(of: alternativeLines, projection)
+            if let screen = projector.project(start) {
                 routeStartDot.isHidden = false
                 routeStartDot.center = CGPoint(x: screen.x, y: screen.y)
             } else {
@@ -177,7 +221,7 @@ final class CampusOverlayView: UIView {
             return a.priority < b.priority
         }
         for label in ordered {
-            guard let screen = projector.project(SIMD3(label.anchor.x, label.anchor.y, label.height * (1 - reveal))) else {
+            guard let screen = projector.project(SIMD3(label.anchor, height(label.code))) else {
                 label.view.isHidden = true
                 continue
             }
@@ -197,7 +241,7 @@ final class CampusOverlayView: UIView {
 
         // The selected door always shows, ahead of everything else.
         if let selected = doorMarkers.first(where: { $0.door.id == selectedDoor }) {
-            let screen = projector.project(SIMD3(selected.point.x, selected.point.y, 0))
+            let screen = projector.project(selected.point)
             selected.view.isHidden = screen == nil
             selected.view.isSelectedMarker = true
             if let screen {
@@ -211,8 +255,8 @@ final class CampusOverlayView: UIView {
         let showBadges = distance < Self.floorBadgesVisibleBelowDistance && reveal > 0.5
         for badge in badges {
             guard showBadges,
-                  let end = projector.project(SIMD3(badge.point.x, badge.point.y, 0)),
-                  let inward = projector.project(SIMD3(badge.inward.x, badge.inward.y, 0))
+                  let end = projector.project(badge.point),
+                  let inward = projector.project(badge.inward)
             else {
                 badge.view.isHidden = true
                 continue
@@ -234,10 +278,10 @@ final class CampusOverlayView: UIView {
         }
 
         // Doors last: like Apple Maps' markers, they give way to labels and to each other.
-        let showDoors = distance < Self.doorsVisibleBelowDistance && selectedLine.isEmpty && !hidesDoors
+        let showDoors = distance < Self.doorsVisibleBelowDistance && selectedLines.isEmpty && !hidesDoors
         for (door, point, marker) in doorMarkers where door.id != selectedDoor {
             marker.isSelectedMarker = false
-            guard showDoors, let screen = projector.project(SIMD3(point.x, point.y, 0)) else {
+            guard showDoors, let screen = projector.project(point) else {
                 marker.isHidden = true
                 continue
             }
@@ -249,9 +293,13 @@ final class CampusOverlayView: UIView {
             marker.center = CGPoint(x: screen.x, y: screen.y)
         }
 
-        if let userLocation, let screen = projector.project(plane.point(GeoCoordinate(userLocation.coordinate))) {
+        func stand(_ coordinate: GeoCoordinate) -> SIMD3<Double> {
+            let point = plane.planar(coordinate)
+            return SIMD3(point, standing(point))
+        }
+        if let userLocation, case let here = stand(GeoCoordinate(userLocation.coordinate)), let screen = projector.project(here) {
             // Accuracy halo: project a point `accuracy` meters east to get its radius on screen.
-            let east = plane.point(GeoCoordinate(userLocation.coordinate)) + SIMD3(max(userLocation.horizontalAccuracy, 0), 0, 0)
+            let east = here + SIMD3(max(userLocation.horizontalAccuracy, 0), 0, 0)
             let edge = projector.project(east) ?? screen
             userDot.isHidden = false
             userDot.update(center: CGPoint(x: screen.x, y: screen.y), haloRadius: hypot(edge.x - screen.x, edge.y - screen.y))
@@ -261,16 +309,16 @@ final class CampusOverlayView: UIView {
 
         switch selection {
         case .mapItem(let item):
-            placePin(at: item.coordinate, projector: projector, plane: plane)
+            placePin(at: projector.project(stand(item.coordinate)))
         case .droppedPin(let coordinate), .currentLocation(let coordinate):
-            placePin(at: coordinate, projector: projector, plane: plane)
+            placePin(at: projector.project(stand(coordinate)))
         default:
             pin.isHidden = true
         }
     }
 
-    private func placePin(at coordinate: GeoCoordinate, projector: PinholeProjector, plane: MapPlane) {
-        guard let screen = projector.project(plane.point(coordinate)) else {
+    private func placePin(at screen: SIMD2<Double>?) {
+        guard let screen else {
             pin.isHidden = true
             return
         }
@@ -280,10 +328,10 @@ final class CampusOverlayView: UIView {
         pin.center = CGPoint(x: screen.x, y: screen.y - pin.bounds.height / 2)
     }
 
-    private static func strokedPath(of lines: [[SIMD2<Double>]], ground: GroundProjection) -> CGPath {
+    private static func strokedPath(of lines: [[SIMD3<Double>]], _ projection: LineProjection) -> CGPath {
         let path = CGMutablePath()
         for line in lines {
-            for piece in ground.project(line: line) {
+            for piece in projection.project(line: line) {
                 path.addLines(between: piece.map { CGPoint(x: $0.x, y: $0.y) })
             }
         }
@@ -348,15 +396,19 @@ final class CampusOverlayView: UIView {
 
     // MARK: Connections
 
-    private func addBadges(for connection: Connection, plane: MapPlane) {
+    private func addBadges(for connection: Connection, in campus: CampusBundle, plane: MapPlane) {
         for path in connection.paths {
-            let points = path.points.map(plane.planar)
+            // Floors a connection joins are level with each other, so either end says how high it is.
+            let height = connection.ends.lazy.compactMap { end in
+                end.floors.first.flatMap { campus.building(code: end.building)?.floor(named: $0)?.height }
+            }.first ?? 0
+            let points = path.points.map { SIMD3(plane.planar($0), height) }
             if let end = path.from { addBadge(for: connection, end: end, at: points[0], toward: points[1]) }
             if let end = path.to { addBadge(for: connection, end: end, at: points[points.count - 1], toward: points[points.count - 2]) }
         }
     }
 
-    private func addBadge(for connection: Connection, end index: Int, at point: SIMD2<Double>, toward next: SIMD2<Double>) {
+    private func addBadge(for connection: Connection, end index: Int, at point: SIMD3<Double>, toward next: SIMD3<Double>) {
         let end = connection.ends[index]
         guard !end.floors.isEmpty else { return }
         let step = next - point

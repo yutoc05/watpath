@@ -23,11 +23,14 @@ VERTEX = np.dtype([
     ("normal", "i1", 4),
     ("color", "u1", 4),
     ("uv", "<f4", 2),
-    # look (index into the scene's looks), building (index, 255 for none), shade, spare
+    # look (index into the scene's looks), building (index, 255 for none), shade, kind
     ("params", "u1", 4),
 ])
 assert VERTEX.itemsize == 32
 NO_BUILDING = 255
+# What a vertex inside belongs to, where the shader treats it differently.
+FACADE = 1  # the closed storeys below the floor shown
+STEP = 2    # a step of a stair, with its height in uv
 
 
 class MapFrame:
@@ -68,10 +71,10 @@ class Mesh:
         self.vertices: list[tuple] = []
         self.indices: list[int] = []
 
-    def vertex(self, position, normal, color, uv=(0.0, 0.0), look=0, building=NO_BUILDING, shade=255, alpha=255) -> int:
+    def vertex(self, position, normal, color, uv=(0.0, 0.0), look=0, building=NO_BUILDING, shade=255, alpha=255, kind=0) -> int:
         self.vertices.append((
             tuple(position), (*(round(max(-1, min(1, n)) * 127) for n in normal), 0), (*color, alpha), tuple(uv),
-            (look, building, shade, 0),
+            (look, building, shade, kind),
         ))
         return len(self.vertices) - 1
 
@@ -180,6 +183,64 @@ class Mesh:
                 for i in range(len(points)):
                     a, b = first + 2 * i, first + 2 * ((i + 1) % len(points))
                     self.indices += [a, a + 1, b + 1, a, b + 1, b]
+
+    def lean(self, lower, upper, bottom, top, color, bay=1.0, storey=1.0, **style) -> None:
+        """Walls that lean in from one outline to another with as many corners."""
+        below, above = (np.array(orient(p).exterior.coords)[:-1, :2] for p in (lower, upper))
+        for i in range(len(below)):
+            j = (i + 1) % len(below)
+            a, b, c, d = (np.array([*p, z]) for p, z in ((below[i], bottom), (below[j], bottom), (above[j], top), (above[i], top)))
+            normal = np.cross(b - a, d - a)
+            length = np.linalg.norm(normal)
+            if length < 1e-6:
+                continue
+            width, up = np.linalg.norm(b - a), length / np.linalg.norm(b - a)
+            indent = np.linalg.norm(c - d) / width
+            corners = [self.vertex(p, normal / length, color, (u * width / bay, v * up / storey), **style)
+                       for p, u, v in ((a, -0.5, 0), (b, 0.5, 0), (c, indent / 2, 1), (d, -indent / 2, 1))]
+            self.indices += [corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]
+
+    def tube(self, points, radius, color, sides=10, **style) -> None:
+        """A round pipe through the points, with a cap on each end."""
+        points = np.array(points, dtype=float)
+        steps = np.diff(points, axis=0)
+        steps /= np.linalg.norm(steps, axis=1)[:, None]
+        rings = []
+        side = None
+        for i, point in enumerate(points):
+            heading = steps[max(0, i - 1)] + steps[min(i, len(steps) - 1)]
+            heading /= np.linalg.norm(heading)
+            if side is None:
+                side = np.cross(heading, (0, 0, 1) if abs(heading[2]) < 0.9 else (1, 0, 0))
+            side = side - heading * np.dot(side, heading)
+            side /= np.linalg.norm(side)
+            other = np.cross(heading, side)
+            # Around a bend the pipe is cut on a slant, so it needs to be wider there.
+            wide = 1 / max(0.5, float(np.dot(heading, steps[min(i, len(steps) - 1)])))
+            around = [math.tau * k / sides for k in range(sides)]
+            normals = [side * math.cos(a) + other * math.sin(a) for a in around]
+            rings.append([self.vertex(point + n * radius * wide, n, color, **style) for n in normals])
+        for near, far in zip(rings, rings[1:]):
+            for k in range(sides):
+                a, b, c, d = near[k], near[(k + 1) % sides], far[(k + 1) % sides], far[k]
+                self.indices += [a, b, c, a, c, d]
+        for ring, normal, order in ((rings[0], -steps[0], -1), (rings[-1], steps[-1], 1)):
+            cap = [self.vertex(self.vertices[i][0], normal, color, **style) for i in ring][::order]
+            for k in range(1, sides - 1):
+                self.indices += [cap[0], cap[k], cap[k + 1]]
+
+    def buttress(self, foot, along, out, bottom, top, color, width=1.3, reach=(1.7, 3.3), **style) -> None:
+        """An upright rib that leans out as it rises, like those around MC."""
+        side = np.append(along * width / 2, 0)
+        profile = [(-0.4, bottom), (reach[0], bottom), (reach[1], top), (-0.4, top)]
+        left, right = ([np.array([*(foot + out * d), z]) + s for d, z in profile] for s in (-side, side))
+        middle = sum(left + right) / 8
+        for face in ([left[1], right[1], right[2], left[2]], left, right):
+            normal = np.cross(face[1] - face[0], face[2] - face[0])
+            if np.dot(normal, face[0] - middle) < 0:
+                face, normal = face[::-1], -normal
+            ids = [self.vertex(p, normal / np.linalg.norm(normal), color, **style) for p in face]
+            self.indices += [ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]]
 
     def box(self, center, size, angle, bottom, top, color, top_color=None, **style) -> None:
         c, s = math.cos(angle), math.sin(angle)

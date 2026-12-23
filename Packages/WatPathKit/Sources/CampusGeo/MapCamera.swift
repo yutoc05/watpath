@@ -97,3 +97,20 @@ public struct PinholeProjector: Sendable {
         return pose.eye + ray * ((height - pose.eye.z) / ray.z)
     }
 }
+
+extension MapCameraState {
+    /// The camera that draws `target` at the screen point `screen`. `distance` counts from
+    /// the target's own height, so a floor up looks as close as the ground would.
+    public init(
+        drawing target: SIMD3<Double>, at screen: SIMD2<Double>, distance: Double, heading: Double, pitch: Double,
+        plane: MapPlane, model: MapKitCameraModel, viewportSize: SIMD2<Double>, anchor: SIMD2<Double>
+    ) {
+        let raise = target.z / (model.altitudeScale * cos(pitch * .pi / 180))
+        self.init(center: plane.coordinate(fromPlanar: SIMD2(target.x, target.y)), distance: distance + raise, heading: heading, pitch: pitch)
+        // Moving the camera across the map moves everything at one height equally.
+        let projector = PinholeProjector(state: self, plane: plane, model: model, viewportSize: viewportSize, anchor: anchor)
+        if let drawn = projector.unproject(screen, height: target.z) {
+            center = plane.coordinate(fromPlanar: SIMD2(2 * target.x - drawn.x, 2 * target.y - drawn.y))
+        }
+    }
+}

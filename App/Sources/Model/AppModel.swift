@@ -59,6 +59,11 @@ final class AppModel {
     var pickerCoordinate: GeoCoordinate?
     /// Screen point where the map keeps its center (the safe-area middle).
     var mapAnchor: CGPoint?
+    /// Which floor buildings are cut open at, by code, where it isn't the usual one: picked
+    /// by hand, or the one a route on the map uses.
+    private(set) var floors: [String: String] = [:]
+    /// The building the floor picker is for: the selected one, or the one zoomed in on.
+    var focusedBuilding: String?
     /// Height of the place card when it first opens.
     static let cardPeekHeight = 300.0
     /// How much of the screen the place card covers, so the map frames places above it.
@@ -71,6 +76,8 @@ final class AppModel {
     @ObservationIgnored private let router: Task<Router?, Never>
     /// Whether the user said "I'm in the PATH", which decides how a pin joins the graph.
     @ObservationIgnored private var originIsInside = false
+    /// What `floors` was before directions changed it.
+    @ObservationIgnored private var floorsBeforeRoute: [String: String]?
     private static let logger = Logger(subsystem: "ca.yutochau.watpath", category: "app")
 
     struct CameraRequest: Equatable {
@@ -124,6 +131,33 @@ final class AppModel {
         recents = loadRecents()
     }
 
+    // MARK: Floors
+
+    /// The floor a building is cut open at.
+    func floor(of building: Building) -> String {
+        floors[building.code] ?? building.shown
+    }
+
+    func showFloor(_ name: String, in code: String) {
+        floors[code] = name
+    }
+
+    /// Opens the buildings along the picked route at the floors it uses.
+    private func showFloorsOfRoute() {
+        guard let preview = routePreview, let route = preview.routes.first(where: { $0.id == preview.selected }) else { return }
+        let before = floorsBeforeRoute ?? floors
+        floorsBeforeRoute = before
+        floors = before.merging(route.mainFloors) { $1 }
+    }
+
+    /// Puts every building back as it was, other than one just walked into.
+    private func restoreFloors(arrivedOn level: WalkGraph.Level? = nil) {
+        guard let before = floorsBeforeRoute else { return }
+        floorsBeforeRoute = nil
+        floors = before
+        if let level { floors[level.building] = level.floor }
+    }
+
     // MARK: Selection
 
     /// Selects `place` (or clears the selection). `focus` moves the camera to it and
@@ -132,6 +166,9 @@ final class AppModel {
         selection = place
         browsingActivity = .browsing
         guard let place else { return }
+        if case .campus(.door(let id)) = place, let door = campus.door(id: id), let floor = door.floor {
+            showFloor(floor, in: door.building)  // the way in is only seen with its floor open
+        }
         if focus { cameraRequest = CameraRequest(place: place) }
         if remember { addToRecents(place) }
     }
@@ -208,21 +245,24 @@ final class AppModel {
         if remember { addToRecents(place) }
         directions.send(.setOrigin(place))
         let inside = originIsInside
+        let floors = floors
         Task {
             let router = await router.value
             let routes = await Task.detached(priority: .userInitiated) {
                 guard let router, place != destination,
-                      let start = router.endpoint(for: place, surface: inside ? .indoors : .outdoors),
-                      let end = router.endpoint(for: destination, surface: .outdoors)
+                      let start = router.endpoint(for: place, floors: floors, surface: inside ? .indoors : .outdoors),
+                      let end = router.endpoint(for: destination, floors: floors, surface: .outdoors)
                 else { return [Route]() }
                 return router.routes(from: start, to: end)
             }.value
             directions.send(.found(routes, from: place))
+            showFloorsOfRoute()
         }
     }
 
     func selectRoute(_ id: Route.ID) {
         directions.send(.selectRoute(id))
+        showFloorsOfRoute()
     }
 
     /// Navigation happens on the Path Map, which steps aside by itself outdoors.
@@ -242,9 +282,11 @@ final class AppModel {
     /// One step back: from the route list, that's asking where you are again.
     func backInDirections() {
         directions.send(.back)
+        if routePreview == nil { restoreFloors() }
     }
 
     func endDirections() {
+        restoreFloors(arrivedOn: isAtEndOfRoute ? directions.activeRoute?.lastLevel : nil)
         directions.send(.cancel)
         navigationStatus = nil
     }
@@ -305,12 +347,13 @@ final class AppModel {
 
 nonisolated extension Router {
     /// `surface` says where a point outside every building should join the graph.
-    func endpoint(for place: Place, surface: Surface) -> Endpoint? {
+    /// `floors` says which floor a point in a building is on, where it isn't the usual one.
+    func endpoint(for place: Place, floors: [String: String], surface: Surface) -> Endpoint? {
         switch place {
         case .campus(.building(let code)): endpoint(building: code)
         case .campus(.door(let id)): endpoint(door: id)
-        case .mapItem(let item): endpoint(at: item.coordinate, surface: .outdoors)
-        case .droppedPin(let coordinate), .currentLocation(let coordinate): endpoint(at: coordinate, surface: surface)
+        case .mapItem(let item): endpoint(at: item.coordinate, floors: floors, surface: .outdoors)
+        case .droppedPin(let coordinate), .currentLocation(let coordinate): endpoint(at: coordinate, floors: floors, surface: surface)
         }
     }
 }

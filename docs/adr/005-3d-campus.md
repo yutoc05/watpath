@@ -1,6 +1,6 @@
 # ADR-005: One 3D campus, whole or cut open
 
-*Status: Accepted · 2026-12-22 · Supersedes [ADR-002](002-flat-path-map.md)*
+*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Supersedes [ADR-002](002-flat-path-map.md)*
 
 ## Context
 
@@ -19,8 +19,15 @@ wrong way.
   switch them off on a tilted map, so the scene covers them with an opaque patch of campus
   that fades out at its edges.
 - **Only the ways through a building are open.** Classrooms, offices and labs stay solid.
-- **Everything you can stand on is at height 0.** Routes, pins, taps and navigation still work
-  on one plane. Bridges hang at their real height outside, and come down to the plane inside.
+- **Every floor is at its own height.** Stairs climb from one to the next, and a bridge leaves
+  each building level with the floor it joins. A building shows one floor at a time: it's cut
+  open just above it, the floors above are gone, and the ones below are closed and dark.
+- **Each building opens on one floor**, the one most people walk through: the one its bridges
+  and tunnels use most, or whatever `shown` says in the inventory. Zoom in on a building and a
+  small picker offers its others. Selecting a door opens the floor it's on, and a route opens
+  every building along it where it passes through.
+- **Both maps open tilted by 45°**, since floors and exteriors are only worth having if you can
+  see them. The 2D button lays the map flat.
 - **Meshes are compiled, detail is shaded.** `make data` bakes `scene.bin`. Windows, brick
   courses and floor tiles are drawn in the shader, so a wall is two triangles however many
   windows it has.
@@ -29,10 +36,11 @@ wrong way.
 
 | | Source |
 |---|---|
-| Building shapes and heights | OpenStreetMap's 3D parts for 27 buildings, outlines and floor counts for the rest |
+| Exteriors | `data/campus/exteriors.json`: every building as blocks, roofs and details in its own frame, by eye from photos and aerial views. Always within OpenStreetMap's outline, unless a block says otherwise |
 | Lawns, paths, water, trees | OpenStreetMap |
-| Colors and wall styles | `data/campus/looks.json`, by eye from photos. `confirmed: false` marks the ones nobody has checked |
-| Halls and stairs in all 38 buildings, on a computer that has UW's floor plans | `data/private/plans.geojson`, traced by `tools/floor_plans`. Never in git |
+| Materials and colors | `data/campus/looks.json`, the same way |
+| Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
+| Halls and stairs, on 148 floors in all 38 buildings, on a computer that has UW's floor plans | `data/private/plans.geojson`, traced by `tools/floor_plans`. Never in git |
 | Without those plans: E5 and PSE | `data/campus/interiors.geojson`, traced from the architects' published Level 3 plan, to about 2 m |
 | Without those plans: DC | OpenStreetMap's indoor rooms |
 | Without those plans: everywhere else | `lines.geojson`. Where they run is mapped, but their 3.2 m width is assumed |
@@ -50,18 +58,23 @@ choices made from them and the traced shapes are in `data/private`, which isn't.
 - `make data` uses the traced halls when they're there, and says so. **Never ship that bundle**
   without Plant Operations' permission. `make data-public` builds from what's in git, as CI does,
   and only it writes `docs/coverage.md`. The demo and the README's clips are recorded from it too.
-- **`make plans` traces them.** It reads a plan's line work, fits it to the building's mapped
-  outline, and splits it into the spaces its walls and doors enclose. A person picks which spaces
-  are halls (`make plans ARGS="--spaces MC"` draws a picture to pick from). The rest is worked out:
-  straight walls, flights of stairs, and walking lines that join up with the bridges. Where a door
-  is too tangled to work out, the way through it is marked by hand too.
-- **One floor per building**, the one its bridges meet, like the rest of the map. PAC is the
-  exception: the hall between its two east lobbies is a floor below the others.
+- **`make plans` traces them.** It reads a plan's line work, fits one floor to the building's
+  mapped outline and lays the others over it by their walls (`stack.py`), and splits each into the
+  spaces its walls and doors enclose. A person picks which spaces are halls
+  (`make plans ARGS="--spaces MC"` draws a picture to pick from). The rest is worked out: straight
+  walls, columns, doors, stairs, and walking lines that join up with the bridges. Where a door is
+  too tangled to work out, the way through it is marked by hand too.
+- **Stairs are found, not marked.** A flight is a row of treads (`treads.py`). Two floors that draw
+  one in the same place are joined by it, and which ends open onto a hall says whether it runs
+  straight or turns back at a landing (`stairs.py`). A flight only one floor draws leads nowhere
+  anyone can say, so it isn't a stair.
 - **Good to a meter or two**, and 2.3 m at worst. That's how closely the plans' outer walls follow
   the mapped outlines, on average, building by building.
-- **A flight's direction isn't read from the plan.** It rises along its long side.
-- **The plans change the routes as well as the picture.** Corridors go from 3.1 km to 8.8 km,
-  and every building has some. PAC joins SLC indoors, and LHI joins BMH and EXP.
+- **The plans change the routes as well as the picture.** Corridors go from 3.1 km on 38 floors to
+  33.6 km on 148, joined by 416 stairs, and every building has some. PAC joins SLC indoors, and LHI
+  joins BMH and EXP.
+- **Without them, a building shows one floor**, with a known set of corridors and no stairs to
+  other floors.
 
 ## Details that matter
 
@@ -72,12 +85,24 @@ choices made from them and the traced shapes are in `data/private`, which isn't.
 - **Labels and doors are in a separate view** over the scene, `CampusOverlayView`. The Metal
   layer presents with Core Animation's transaction, so the two can't drift apart.
 - **Whatever hides the walker dissolves**, so navigation can pass under a bridge.
-- **Shadows are drawn once**, since nothing in the scene moves, and a frame that would look
-  like the last one isn't drawn at all.
+- **Every floor is in one mesh, in runs.** `scene.bin` says which indices are each floor, stair and
+  bridge, so changing floors only changes which runs are drawn. The storeys under a floor are one
+  run too, which the shader cuts off at the right height.
+- **Stairs rise 1.7 m past the cut**, so they read as leading somewhere.
+- **The ground is drawn without depth**, so a floor below it shows as a sunken model. Where its
+  stairs go deeper still, an invisible cover beside the building hides them.
+- **Shadows are drawn again only when a floor changes**, and a frame that would look like the last
+  one isn't drawn at all.
 - **Shaders compile at launch** from source in the package, off the main thread, so building
   the app doesn't need Xcode's Metal toolchain.
 - **A tap follows the line of sight** down through the buildings (`BuildingPicker`), because the
   ground under a tower's roof is some way behind the tower.
+
+## Checking it
+
+`tools/scene_preview` draws any view of the scene to a PNG on a Mac, in a moment. Looking at the
+whole campus hides most mistakes in a trace. Every floor was checked at 95 m, about as close as
+MapKit lets anyone zoom, and every exterior beside an aerial view of the real building.
 
 ## Not yet measured
 

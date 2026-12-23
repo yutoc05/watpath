@@ -8,12 +8,14 @@ public struct Endpoint: Sendable {
     struct Attachment: Sendable {
         var node: Int
         /// From the endpoint to the node.
-        var points: [GeoCoordinate]
+        var points: [RoutePoint]
         /// Meters indoors and outdoors.
         var inside: Double
         var outside: Double
         /// What the walk along it looks like, from the endpoint to the node.
         var kind: WalkGraph.Edge.Kind
+        /// The floor it's on, indoors.
+        var level: WalkGraph.Level?
     }
 
     /// Where on an edge the endpoint sits.
@@ -24,10 +26,10 @@ public struct Endpoint: Sendable {
         /// How far off the edge the endpoint really is, and the point it joins at.
         var stub: Double
         var stubIsInside: Bool
-        var join: GeoCoordinate
+        var join: RoutePoint
     }
 
-    public var coordinate: GeoCoordinate
+    public var place: RoutePoint
     var attachments: [Attachment]
     var position: Position?
 }

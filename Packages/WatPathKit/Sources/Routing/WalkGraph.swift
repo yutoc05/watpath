@@ -2,38 +2,44 @@ import CampusGeo
 import Foundation
 
 /// The walking graph (build/CampusBundle/graph.json, built by tools/compiler/graph.py):
-/// the Path Map's lines indoors and OSM's footpaths outdoors, joined at doors.
+/// every floor's halls and the stairs between them indoors, and OSM's footpaths outdoors,
+/// joined at doors.
 public struct WalkGraph: Sendable, Decodable {
-    public static let supportedSchemaVersion = 10
+    public static let supportedSchemaVersion = 11
 
     public enum LoadError: Error, Equatable {
         case unsupportedSchema(Int)
     }
 
-    /// One way across an edge that changes floors, read from `a` to `b`. Values are
-    /// storeys (the basement is 0, floor 1 is 1); nil means nobody knows.
-    public struct FloorChange: Sendable, Equatable, Decodable {
-        public var enter: Double?
-        public var exit: Double?
+    /// One floor of one building.
+    public struct Level: Sendable, Hashable, Decodable {
+        public var building: String
+        /// Its short name, like "2" or "B".
+        public var floor: String
 
-        public init(enter: Double?, exit: Double?) {
-            self.enter = enter
-            self.exit = exit
+        public init(building: String, floor: String) {
+            self.building = building
+            self.floor = floor
         }
+    }
 
-        public init(from decoder: Decoder) throws {
-            var pair = try decoder.unkeyedContainer()
-            enter = try pair.decode(Double?.self)
-            exit = try pair.decode(Double?.self)
+    public struct Node: Sendable, Equatable {
+        public var place: RoutePoint
+        /// Nil outdoors, and in the middle of a bridge.
+        public var level: Level?
+
+        public init(_ coordinate: GeoCoordinate, height: Double = 0, level: Level? = nil) {
+            place = RoutePoint(coordinate, height: height)
+            self.level = level
         }
-
-        var reversed: FloorChange { FloorChange(enter: exit, exit: enter) }
     }
 
     public struct Edge: Sendable, Decodable {
         public enum Kind: String, Sendable, Decodable {
-            /// A hallway on the Path Map.
+            /// A hallway.
             case corridor
+            /// From one floor to the next.
+            case stairs
             /// From a corridor to a door: there's no line, only that the door is there.
             case door
             case bridge, tunnel
@@ -47,32 +53,26 @@ public struct WalkGraph: Sendable, Decodable {
         public var a: Int
         public var b: Int
         public var kind: Kind
-        /// True meters.
+        /// True meters across the ground.
         public var length: Double
         /// Bends between `a` and `b`.
-        public var points: [GeoCoordinate]
-        /// The building an indoor edge runs through.
-        public var building: String?
-        /// Set when the edge changes floors: one entry per way across.
-        public var floors: [FloorChange]?
+        public var points: [RoutePoint]
+        /// How many storeys it climbs, for stairs.
+        public var storeys: Double
         /// Walkable only from `a` to `b`.
         public var isOneWay: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case a, b, kind, length, points, building, floors, oneWay
+            case a, b, kind, length, points, storeys, oneWay
         }
 
-        public init(
-            a: Int, b: Int, kind: Kind, length: Double, points: [GeoCoordinate] = [], building: String? = nil,
-            floors: [FloorChange]? = nil, isOneWay: Bool = false
-        ) {
+        public init(a: Int, b: Int, kind: Kind, length: Double, points: [RoutePoint] = [], storeys: Double = 0, isOneWay: Bool = false) {
             self.a = a
             self.b = b
             self.kind = kind
             self.length = length
             self.points = points
-            self.building = building
-            self.floors = floors
+            self.storeys = storeys
             self.isOneWay = isOneWay
         }
 
@@ -82,9 +82,8 @@ public struct WalkGraph: Sendable, Decodable {
             b = try container.decode(Int.self, forKey: .b)
             kind = try container.decode(Kind.self, forKey: .kind)
             length = try container.decode(Double.self, forKey: .length)
-            points = try container.decodeIfPresent([[Double]].self, forKey: .points)?.map(GeoCoordinate.init(lonLat:)) ?? []
-            building = try container.decodeIfPresent(String.self, forKey: .building)
-            floors = try container.decodeIfPresent([FloorChange].self, forKey: .floors)
+            points = try container.decodeIfPresent([[Double]].self, forKey: .points)?.map(RoutePoint.init(numbers:)) ?? []
+            storeys = try container.decodeIfPresent(Double.self, forKey: .storeys) ?? 0
             isOneWay = try container.decodeIfPresent(Bool.self, forKey: .oneWay) ?? false
         }
     }
@@ -109,7 +108,7 @@ public struct WalkGraph: Sendable, Decodable {
         var isForward: Bool
     }
 
-    public var nodes: [GeoCoordinate]
+    public var nodes: [Node]
     public var edges: [Edge]
     public var doors: [String: Int]
     public var buildings: [String: Building]
@@ -117,10 +116,10 @@ public struct WalkGraph: Sendable, Decodable {
     let steps: [[Step]]
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, nodes, edges, doors, buildings
+        case schemaVersion, levels, nodes, edges, doors, buildings
     }
 
-    public init(nodes: [GeoCoordinate], edges: [Edge], doors: [String: Int] = [:], buildings: [String: Building] = [:]) {
+    public init(nodes: [Node], edges: [Edge], doors: [String: Int] = [:], buildings: [String: Building] = [:]) {
         self.nodes = nodes
         self.edges = edges
         self.doors = doors
@@ -132,8 +131,14 @@ public struct WalkGraph: Sendable, Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let schema = try container.decode(Int.self, forKey: .schemaVersion)
         guard schema == Self.supportedSchemaVersion else { throw LoadError.unsupportedSchema(schema) }
+        let levels = try container.decode([Level].self, forKey: .levels)
+        let nodes = try container.decode([[Double]].self, forKey: .nodes).map { numbers in
+            // [longitude, latitude, height, index into the levels or -1]
+            let place = RoutePoint(numbers: numbers), level = Int(numbers[3])
+            return Node(place.coordinate, height: place.height, level: levels.indices.contains(level) ? levels[level] : nil)
+        }
         try self.init(
-            nodes: container.decode([[Double]].self, forKey: .nodes).map(GeoCoordinate.init(lonLat:)),
+            nodes: nodes,
             edges: container.decode([Edge].self, forKey: .edges),
             doors: container.decode([String: Int].self, forKey: .doors),
             buildings: container.decode([String: Building].self, forKey: .buildings)
@@ -156,14 +161,24 @@ public struct WalkGraph: Sendable, Decodable {
     }
 
     /// The edge's whole line, from `a` to `b`.
-    func line(of edge: Edge) -> [GeoCoordinate] {
-        [nodes[edge.a]] + edge.points + [nodes[edge.b]]
+    func line(of edge: Edge) -> [RoutePoint] {
+        [nodes[edge.a].place] + edge.points + [nodes[edge.b].place]
     }
 }
 
-extension GeoCoordinate {
-    /// From GeoJSON order, [longitude, latitude].
-    fileprivate init(lonLat pair: [Double]) {
-        self.init(latitude: pair[1], longitude: pair[0])
+/// A place on a route: where it is on the map, and how high.
+public struct RoutePoint: Sendable, Equatable {
+    public var coordinate: GeoCoordinate
+    /// Meters above the ground.
+    public var height: Double
+
+    public init(_ coordinate: GeoCoordinate, height: Double = 0) {
+        self.coordinate = coordinate
+        self.height = height
+    }
+
+    /// From the bundle's order: longitude, latitude, height.
+    init(numbers: [Double]) {
+        self.init(GeoCoordinate(latitude: numbers[1], longitude: numbers[0]), height: numbers.count > 2 ? numbers[2] : 0)
     }
 }

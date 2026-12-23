@@ -21,7 +21,7 @@ struct ReadmeRoutes {
         for route in routes {
             var spans: [[String: Any]] = []
             for span in route.spans {
-                let points: [[Double]] = span.points.map { (point: GeoCoordinate) -> [Double] in [point.longitude, point.latitude] }
+                let points: [[Double]] = span.points.map { (point: RoutePoint) -> [Double] in [point.coordinate.longitude, point.coordinate.latitude, point.height] }
                 spans.append(["kind": span.kind.rawValue, "points": points])
             }
             json.append([

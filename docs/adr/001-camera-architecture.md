@@ -14,9 +14,11 @@ MapKit doesn't document its camera: not its field of view, how it turns
 ## Decision
 
 - MapKit owns gestures and the camera in both modes.
-- In Path mode an opaque view sits on top. Touches pass through it to the map.
-- Every display frame, that view reads `MKMapView.camera` and draws from it using the
-  measured model below (`CampusGeo.CameraPose`).
+- The 3D campus sits on top in both. Touches pass through it to the map.
+- Every display frame, it reads `MKMapView.camera` and draws from it using the measured
+  model below (`CampusGeo.CameraPose`).
+- Over the Street Map it draws from the camera of two frames ago: see
+  [Keeping up with Apple's map](#keeping-up-with-apples-map).
 
 Two exceptions:
 - Path mode pans with its own one-finger gesture, because MapKit's fling momentum can't
@@ -64,6 +66,25 @@ recalibrating.
 
 `MapKitFidelityTests` pins this model against recorded MapKit output, so a MapKit change
 that breaks alignment fails a unit test.
+
+## Keeping up with Apple's map
+
+The model says where things belong, but not when. `MKMapView.camera` is ahead of the map on
+screen: MapKit reports a new camera at once and takes two more frames to show it. Drawing the
+campus from the newest camera made its buildings lead the streets under them during a pan.
+
+`tools/pan_lag` measures that. A UI test (`AppUITests/PanLag.swift`) pans the Street Map while
+the Simulator records, and `measure.py` follows one patch of Apple's map and one of ours through
+every frame of the recording. In the iPhone 17 Simulator:
+
+| Drawn from | RMS gap | Worst gap |
+|---|---|---|
+| The newest camera | 6.3–6.5 pt | 23.8 pt |
+| The camera two frames ago | **0.1 pt** | **0.2 pt** |
+
+Labels, doors and routes wait with it. Once the Path Map covers the screen there's nothing of
+Apple's to match, so it draws from the newest camera again. The delay hasn't been measured on an
+iPhone. `-mapFrameDelay N` tries another one.
 
 ## Other measurements
 

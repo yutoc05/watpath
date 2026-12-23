@@ -29,11 +29,39 @@ struct SceneRendererTests {
     @Test func whatHidesTheWalkerDissolves() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
         let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 130, pitch: 70))
-        func image(_ walker: SIMD2<Double>?) throws -> [UInt8] {
+        func image(_ walker: SIMD3<Double>?) throws -> [UInt8] {
             try renderer.image(of: .init(camera: camera, reveal: 0, walker: walker), width: Self.width, height: Self.height)
         }
         // MC's middle, with its towers standing in front.
-        #expect(try image(nil) != image(SIMD2(5, 30)))
+        #expect(try image(nil) != image(SIMD3(5, 30, 0)))
+    }
+
+    @Test func theFloorTheWalkerIsOnStaysWhole() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice(),
+              let building = scene.buildings.first(where: { $0.code == "MC" })
+        else { return }
+        let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 60, pitch: 60))
+        let floor = building.floors[building.shown].z
+        func image(_ walker: SIMD3<Double>?) throws -> [UInt8] {
+            try renderer.image(of: .init(camera: camera, reveal: 1, walker: walker), width: Self.width, height: Self.height)
+        }
+        #expect(try image(nil) == image(SIMD3(0, 0, floor)))
+    }
+
+    @Test func aBuildingOpensAtTheFloorItsSetTo() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice(),
+              let building = scene.buildings.firstIndex(where: { $0.code == "MC" }), scene.buildings[building].floors.count > 1
+        else { return }
+        let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 500))
+        func image(_ level: Double) throws -> [UInt8] {
+            var cutaway = Cutaway(scene)
+            cutaway[building] = level
+            return try renderer.image(of: .init(camera: camera, reveal: 1, cutaway: cutaway), width: Self.width, height: Self.height)
+        }
+        let first = try image(0), second = try image(1)
+        #expect(first != second)
+        #expect(try image(0.5) != first && image(0.5) != second)
+        #expect(try image(0) == first, "changing back leaves nothing behind")
     }
 }
 #endif

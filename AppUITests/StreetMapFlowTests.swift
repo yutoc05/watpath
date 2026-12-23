@@ -76,21 +76,34 @@ final class StreetMapFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testPathMapIsFlatButCardsKeepEveryFloor() {
+    func testPickingAFloorOpensTheBuildingThere() {
         launch()
         search(for: "mc")
         tapResult(beginningWith: "Mathematics & Computer")
         _ = cardTitle()
-        // The card lists every floor MC has...
+        // The card lists every floor MC has.
         XCTAssertTrue(app.staticTexts["Basement, 1–6, Penthouse"].waitForExistence(timeout: 2))
+        let floor = { (name: String) in self.app.buttons["floor-\(name)"] }
+        XCTAssertFalse(floor("3").exists, "nothing to pick while buildings are closed")
         saveScreenshot("path-card-street")
+
         app.segmentedControls.buttons["Path"].tap()
-        XCTAssertTrue(pathLabel().waitForExistence(timeout: 3))
-        sleep(1)
-        // ...and still does in Path mode, where the map has no floors to pick.
-        XCTAssertTrue(app.staticTexts["Basement, 1–6, Penthouse"].exists)
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'MC floor'")).firstMatch.exists, "no floor picker")
-        saveScreenshot("path-selected")
+        XCTAssertTrue(floor("3").waitForExistence(timeout: 3))
+        XCTAssertTrue(floor("3").isSelected, "MC opens on floor 3")
+        XCTAssertGreaterThan(floor("1").frame.minY, floor("6").frame.minY, "the top floor goes on top")
+        saveScreenshot("floor-3")
+        for name in ["5", "1"] {
+            floor(name).tap()
+            XCTAssertTrue(floor(name).isSelected)
+            XCTAssertFalse(floor("3").isSelected)
+            saveScreenshot("floor-\(name)")
+        }
+
+        // It's MC's picker, so it goes away with a look at all of campus, and floor 1 stays.
+        app.buttons["Close"].tap()
+        XCTAssertTrue(floor("1").isSelected)
+        app.segmentedControls.buttons["Street"].tap()
+        XCTAssertTrue(floor("1").waitForNonExistence(timeout: 3))
     }
 
     @MainActor

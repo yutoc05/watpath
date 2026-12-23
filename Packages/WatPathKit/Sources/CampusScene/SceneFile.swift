@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 1
+    public static let supportedVersion: UInt32 = 2
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
 
@@ -28,10 +28,69 @@ public struct SceneFile: Sendable {
         public var glass: [Float]
     }
 
+    /// Part of the inside mesh: a stretch of its indices.
+    public struct Run: Sendable, Decodable, Equatable {
+        public var start: Int
+        public var count: Int
+    }
+
+    /// One floor of a building, cut open.
+    public struct Floor: Sendable, Decodable {
+        public var name: String
+        /// Meters above the ground.
+        public var z: Double
+        public var own: Run
+        /// The closed storeys below it.
+        public var under: Run
+    }
+
+    /// Every stair from one floor up to the next.
+    public struct Stairs: Sendable, Decodable {
+        /// Index of the lower floor.
+        public var from: Int
+        public var run: Run
+
+        private enum CodingKeys: String, CodingKey { case from }
+
+        public init(from decoder: any Decoder) throws {
+            from = try decoder.container(keyedBy: CodingKeys.self).decode(Int.self, forKey: .from)
+            run = try Run(from: decoder)
+        }
+    }
+
     public struct Building: Sendable, Decodable {
         public var code: String
         /// Meters from the ground to the highest roof.
         public var height: Double
+        /// Index of the floor to open on.
+        public var shown: Int
+        /// Bottom to top. Only the ones there's anything to see on.
+        public var floors: [Floor]
+        public var stairs: [Stairs]
+    }
+
+    /// One way across a bridge or tunnel. A two-storey bridge is two.
+    public struct Bridge: Sendable, Decodable {
+        public struct End: Sendable, Decodable, Equatable {
+            /// Index into the scene's buildings, and into that building's floors.
+            public var building: Int
+            public var floor: Int
+        }
+
+        public var id: String
+        public var z: Double
+        public var ends: [End]
+        public var run: Run
+
+        private enum CodingKeys: String, CodingKey { case id, z, ends }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            z = try container.decode(Double.self, forKey: .z)
+            ends = try container.decode([End].self, forKey: .ends)
+            run = try Run(from: decoder)
+        }
     }
 
     public struct Trees: Sendable, Decodable {
@@ -51,6 +110,7 @@ public struct SceneFile: Sendable {
         var meshes: Meshes
         var looks: [Look]
         var buildings: [Building]
+        var bridges: [Bridge]
         var patch: [[Double]]
         var trees: Trees
     }
@@ -65,6 +125,7 @@ public struct SceneFile: Sendable {
     public let looks: [Look]
     /// In the order vertices refer to them.
     public let buildings: [Building]
+    public let bridges: [Bridge]
     /// The edge of the illustrated campus, on the map plane.
     public let patch: [SIMD2<Double>]
     public let trees: Trees
@@ -80,11 +141,14 @@ public struct SceneFile: Sendable {
         meshes = directory.meshes
         looks = directory.looks
         buildings = directory.buildings
+        bridges = directory.bridges
         patch = directory.patch.map { SIMD2($0[0], $0[1]) }
         trees = directory.trees
         payload = data.dropFirst(start)
         let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside].flatMap { [$0.vertices, $0.indices] }
         guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }) else { throw LoadError.truncated }
+        let runs = buildings.flatMap { b in b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run) } + bridges.map(\.run)
+        guard runs.allSatisfy({ $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= meshes.inside.indexCount }) else { throw LoadError.truncated }
     }
 
     public static func load(from directory: URL) throws -> SceneFile {

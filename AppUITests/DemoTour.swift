@@ -118,7 +118,7 @@ final class DemoTour: XCTestCase {
         XCTAssertTrue(app.buttons["Search"].waitForExistence(timeout: 10))
         pause(2)
 
-        // Frame the middle of campus in 3D: open a building, close its card, step back, tilt.
+        // Frame the middle of campus in 3D: open a building, close its card, step back.
         app.buttons["Search"].tap()
         type("c2")
         choose("Chemistry 2")
@@ -127,10 +127,7 @@ final class DemoTour: XCTestCase {
         app.buttons["Close"].tap()
         pause(1)
         app.pinch(withScale: Double(ProcessInfo.processInfo.environment["DEMO_XRAY_PINCH"] ?? "0.7") ?? 0.7, velocity: -0.5)
-        pause(1)
-        app.buttons["3D"].tap()
         pause(3)
-
         mark("xray")
         pause(1.2)
         mode("Path")

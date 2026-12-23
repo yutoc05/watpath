@@ -85,7 +85,9 @@ def flatten(item: tuple, turn) -> list[tuple[float, float]]:
 
 
 class Sheet:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, crop: list[float] | None = None):
+        """`crop` is the part of the page to read, as shares of its width and height: left, top,
+        right, bottom. It leaves out a site map that would pass for a building."""
         page = pymupdf.open(path)[0]
         turn, paper = page.rotation_matrix, page.mediabox
         self.size = (page.rect.width, page.rect.height)
@@ -112,6 +114,10 @@ class Sheet:
             for run in runs:
                 if wall or len(run) > 2 or math.dist(*run) <= 0.33 * max(self.size):
                     self.strokes.append(Stroke(kind, False, run))
+        if crop:
+            low, high = np.array(crop[:2]) * self.size, np.array(crop[2:]) * self.size
+            inside = lambda points: bool((np.array(points) >= low).all() and (np.array(points) <= high).all())
+            self.strokes = [s for s in self.strokes if inside(s.points)]
 
     def picture(self, kinds: set[str], place, size: tuple[int, int]) -> np.ndarray:
         """The strokes of these kinds as pixels. `place` takes page points to pixels."""

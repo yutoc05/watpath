@@ -1,25 +1,49 @@
 import plans
 
-
-def feature(kind, **properties):
-    return {"type": "Feature", "properties": {"kind": kind, **properties}, "geometry": None}
-
-
-def test_corridors_come_from_the_plans_and_bridges_stay():
-    lines = [feature("corridor", old=True), feature("bridge"), feature("tunnel")]
-    replaced = plans.replace_corridors(lines, [feature("corridor", new=True), feature("hall", code="MC")])
-    assert [f["properties"]["kind"] for f in replaced] == ["bridge", "tunnel", "corridor"]
-    assert replaced[-1]["properties"]["new"]
+BUILDINGS = [{"code": "MC", "floors": [{"name": n} for n in ("1", "2", "10")]}]
+SQUARE = [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]
+SHAPES = {"Polygon": SQUARE, "LineString": [[0, 0], [1, 0]]}
 
 
-def test_shapes_leave_the_walking_lines_out():
+def feature(kind, shape="Polygon", code="MC", **properties):
+    return {"type": "Feature", "properties": {"kind": kind, "code": code, **properties}, "geometry": {"type": shape, "coordinates": SHAPES[shape]}}
+
+
+def stairs(lower, upper):
+    path = [[0, 0, 0], [1, 1, 1]]
+    return feature("stairs", **{"from": lower, "to": upper}, turns=False, path=path)
+
+
+def read(*features):
     issues = []
-    assert plans.shapes([feature("corridor"), feature("hall", code="MC")], {"MC"}, issues) == [feature("hall", code="MC")]
+    return plans.read(list(features), BUILDINGS, issues), [i.message for i in issues]
+
+
+def test_everything_traced_goes_to_its_floor():
+    found, issues = read(feature("hall", floor="1"), feature("hall", floor="1"), feature("corridor", "LineString", floor="2"))
     assert issues == []
+    assert found.floors["MC", "1"].hall == [SQUARE, SQUARE]
+    assert found.floors["MC", "2"].corridor == [SHAPES["LineString"]]
 
 
-def test_unknown_kinds_and_buildings_are_errors():
-    issues = []
-    plans.shapes([feature("moat", code="MC"), feature("hall", code="XX")], {"MC"}, issues)
-    assert [i.severity for i in issues] == ["error", "error"]
-    assert "moat" in issues[0].message and "XX" in issues[1].message
+def test_floors_are_listed_bottom_to_top():
+    found, _ = read(*[feature("hall", floor=name) for name in ("10", "2", "1")])
+    assert found.of("MC") == ["1", "2", "10"]
+    assert found.of("DC") == []
+
+
+def test_a_stair_knows_where_its_stepped_onto():
+    found, issues = read(feature("hall", floor="1"), feature("hall", floor="2"), stairs("1", "2"))
+    assert issues == []
+    assert found.stairs[0].ends() == [((0, 0), ("MC", "1")), ((1, 1), ("MC", "2"))]
+
+
+def test_whats_not_in_the_data_is_an_error():
+    _, issues = read(feature("moat", floor="1"), feature("hall", "LineString", floor="1"), feature("hall", code="XX", floor="1"), feature("hall", floor="7"))
+    assert len(issues) == 4
+    assert "moat" in issues[0] and "LineString" in issues[1] and "XX" in issues[2] and "'7'" in issues[3]
+
+
+def test_stairs_to_a_floor_that_isnt_traced_are_an_error():
+    _, issues = read(feature("hall", floor="1"), stairs("1", "2"))
+    assert issues == ["plans.geojson: MC's stairs reach floor 2, which isn't traced"]

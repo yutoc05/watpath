@@ -1,6 +1,4 @@
-"""Floors per building: what each building has, for its place card and for the floor
-numbers at each end of a bridge or tunnel. The Path Map itself has no floors.
-"""
+"""What a building's floors are called, and what order they come in."""
 
 from __future__ import annotations
 

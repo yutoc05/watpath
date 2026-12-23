@@ -1,4 +1,5 @@
 import CampusGeo
+import CampusScene
 import Routing
 import UIKit
 
@@ -16,8 +17,8 @@ final class NavigationOverlayView: UIView {
     private let walker = UIImageView(image: UIImage(named: "Goose"))
     private let flag = UIImageView(image: UIImage(systemName: "flag.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)))
     private let progressBar = NavigationProgressBar()
-    private var dots: [(distance: Double, point: SIMD2<Double>)] = []
-    private var end = SIMD2<Double>.zero
+    private var dots: [RouteTrack.Dot] = []
+    private var end = SIMD3<Double>.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -64,10 +65,11 @@ final class NavigationOverlayView: UIView {
         dots = []
     }
 
-    /// Redraws for the current camera. Each dot is projected from its place on the
-    /// ground, so the dots stay put as the camera moves. A dash pattern is measured along
-    /// the line on screen, which would send them sliding along it.
-    func update(projector: PinholeProjector, pose: NavigationRig.Pose) {
+    /// Redraws for the current camera. Each dot is projected from its place in the world,
+    /// so the dots stay put as the camera moves. A dash pattern is measured along the line on
+    /// screen, which would send them sliding along it. Dots indoors wait until `cutaway` shows
+    /// the floor they're on, and it's nil while buildings are closed.
+    func update(projector: PinholeProjector, pose: NavigationRig.Pose, cutaway: Cutaway?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -76,7 +78,11 @@ final class NavigationOverlayView: UIView {
         let visible = bounds.insetBy(dx: -Self.dotSize, dy: -Self.dotSize)
         for index in stride(from: 0, to: dots.count, by: max(1, Int(pose.cameraDistance / Self.metersPerDotSkipped))) {
             let dot = dots[index]
-            guard let screen = projector.project(SIMD3(dot.point.x, dot.point.y, 0)) else { continue }
+            if let floor = dot.floor {
+                guard let cutaway else { continue }
+                if let place = cutaway.place(in: floor.building, from: floor.from, to: floor.to), !cutaway.shows(place) { continue }
+            }
+            guard let screen = projector.project(dot.point) else { continue }
             let point = CGPoint(x: screen.x, y: screen.y)
             guard visible.contains(point) else { continue }
             // A line of no length with round caps is a dot, and strokes faster than ellipses.
@@ -87,13 +93,13 @@ final class NavigationOverlayView: UIView {
         upcoming.path = ahead
         passed.path = behind
 
-        if let screen = projector.project(SIMD3(pose.walker.x, pose.walker.y, 0)) {
+        if let screen = projector.project(pose.walker) {
             walker.isHidden = false
             walker.layer.position = CGPoint(x: screen.x, y: screen.y)
         } else {
             walker.isHidden = true
         }
-        if let screen = projector.project(SIMD3(end.x, end.y, 0)) {
+        if let screen = projector.project(end) {
             flag.isHidden = false
             flag.layer.position = CGPoint(x: screen.x, y: screen.y)
         } else {

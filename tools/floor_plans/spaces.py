@@ -9,6 +9,7 @@ import numpy as np
 from scipy import ndimage
 from sheet import Fit, Sheet
 from tidy import PIXELS_PER_METER, wall_directions
+from treads import Row, rows
 
 PAD = 3  # meters of picture around the building
 PICTURE = 1000  # choices are given in pixels of a picture this wide or tall
@@ -25,6 +26,7 @@ class Spaces:
     area: np.ndarray  # of each space, in square meters
     walls: np.ndarray
     stairs: np.ndarray
+    rows: list[Row]  # the treads drawn on them
     inside: np.ndarray  # the building's mapped outline
     origin: tuple[float, float]  # the picture's top left corner, in map meters
     directions: list[float]
@@ -60,6 +62,44 @@ def split_at_doorways(free: np.ndarray, radius: float) -> np.ndarray:
     return grown.astype(np.int32)
 
 
+def close_gaps(walls: np.ndarray, directions: list[float], widest: float) -> np.ndarray:
+    """The openings in line with a wall on both sides, up to `widest` meters across, for sheets
+    that draw doorways as gaps. Across a hall the same reach runs on for longer than a wall is
+    thick, which is how a doorway is told from a hall."""
+    height, width = walls.shape
+    side = int(np.hypot(height, width)) + 4
+    closed = np.zeros_like(walls)
+    reach = np.ones((1, int(widest * PIXELS_PER_METER) | 1), np.uint8)
+    thick = np.ones((int(0.75 * PIXELS_PER_METER) | 1, 1), np.uint8)
+    for degrees in [d + quarter for d in directions for quarter in (0, 90)]:
+        turn = cv2.getRotationMatrix2D((width / 2, height / 2), -degrees, 1)  # lays walls at this heading level
+        turn[:, 2] += (side - width) / 2, (side - height) / 2
+        level = (cv2.warpAffine(walls, turn, (side, side), flags=cv2.INTER_LINEAR) > 90).astype(np.uint8)
+        filled = cv2.morphologyEx(level, cv2.MORPH_CLOSE, reach) & (level == 0)
+        gaps = filled & (cv2.morphologyEx(filled, cv2.MORPH_OPEN, thick) == 0)
+        back = cv2.warpAffine(gaps * 255, turn, (width, height), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+        closed |= (back > 90).astype(np.uint8)
+    return closed
+
+
+def columns(marks: np.ndarray, stats: np.ndarray, among: np.ndarray) -> np.ndarray:
+    """Which of the small marks are columns, not room numbers: solid ones, and empty squares."""
+    found = np.zeros(marks.shape, bool)
+    for index in np.nonzero(among)[0]:
+        x, y, w, h, area = stats[index]
+        if area < 6 or max(w, h) < 0.25 * PIXELS_PER_METER:
+            continue
+        own = marks[y : y + h, x : x + w] == index
+        _, sides, _ = cv2.minAreaRect(np.argwhere(own)[:, ::-1].astype(np.float32))
+        thin, long = sorted(side + 1 for side in sides)
+        hull = cv2.contourArea(cv2.convexHull(np.argwhere(own)[:, ::-1].astype(np.int32))) + long + thin
+        solid = area > 0.7 * thin * long and thin > 0.24 * PIXELS_PER_METER
+        square = thin > 0.35 * PIXELS_PER_METER and thin > 0.86 * long and hull > 0.9 * thin * long
+        if solid or square:
+            found[y : y + h, x : x + w] |= own
+    return found
+
+
 def find_stairs(strokes: np.ndarray, labels: np.ndarray, inside: np.ndarray) -> np.ndarray:
     """Flights: close lines on a stair layer, or a row of slots as deep as a step."""
     treads = np.zeros(labels.shape, np.uint8)
@@ -90,9 +130,12 @@ def sized(mask: np.ndarray, smallest: float, inside: np.ndarray) -> np.ndarray:
     return np.isin(found, [i for i in range(1, count) if smallest < sizes[i] < 70])
 
 
-def split(sheet: Sheet, fit: Fit, outline, cuts: list = (), doorway: float | None = None) -> Spaces:
-    """`cuts` are lines, in picture pixels, that close a gap the drawing leaves. `doorway` is half
-    the width of the widest doorway, on a sheet that draws doors as gaps with no swing."""
+def split(
+    sheet: Sheet, fit: Fit, outline, cuts: list = (), doorway: float | None = None, gaps: float | None = None
+) -> Spaces:
+    """`cuts` are lines, in picture pixels, that close a gap the drawing leaves. For a sheet that
+    draws doors as gaps with no swing, `gaps` is the width of the widest one, closed in line with
+    its wall, and `doorway` is half of it, to part spaces wherever they are that narrow."""
     left, bottom, right, top = outline.bounds
     origin = (left - PAD, top + PAD)
     size = (int((top - bottom + 2 * PAD) * PIXELS_PER_METER), int((right - left + 2 * PAD) * PIXELS_PER_METER))
@@ -107,21 +150,30 @@ def split(sheet: Sheet, fit: Fit, outline, cuts: list = (), doorway: float | Non
     _, marks, stats, _ = cv2.connectedComponentsWithStats(blocked, connectivity=8)
     lettering = np.maximum(stats[:, 2], stats[:, 3]) < LETTERING * PIXELS_PER_METER
     lettering[0] = False
-    blocked[lettering[marks]] = 0
+    letters = lettering[marks]
+    blocked[letters] = 0
+    walls[letters & ~columns(marks, stats, lettering)] = 0
 
     inside = np.zeros(size, np.uint8)
     for part in getattr(outline, "geoms", [outline]):
         cv2.fillPoly(inside, [np.round(pixels(part.exterior.coords)).astype(np.int32)], 1)
     shell = draw("wall", "window", "door", "elevator", "flat")
-    shell[blocked == 0] = 0
+    shell[letters] = 0
+    segments = sheet.walls()
+    directions = wall_directions(np.stack([fit(segments[:, 0]), fit(segments[:, 1])], 1))
+    if gaps:
+        blocked[close_gaps(blocked, directions, gaps) > 0] = 255
+        shell |= blocked
     free = ((blocked == 0) & (inside > 0) & (outdoors(shell, blocked) == 0)).astype(np.uint8)
     labels = cv2.connectedComponents(free, connectivity=4)[1]
     # Before any splitting, which slices narrow halls into what looks like steps.
     stairs = find_stairs(draw("stair"), labels, inside)
+    treads = [row for row in rows(sheet, fit) if row.shape.intersection(outline).area > 0.7 * row.shape.area]
+    for row in treads:
+        cv2.fillPoly(stairs, [np.round(pixels(row.shape.exterior.coords)).astype(np.int32)], 1)
+    stairs &= inside
     if doorway:
         labels = split_at_doorways(free, doorway)
     area = np.bincount(labels.ravel()) / PIXELS_PER_METER**2
 
-    segments = sheet.walls()
-    on_map = np.stack([fit(segments[:, 0]), fit(segments[:, 1])], 1)
-    return Spaces(labels, area, walls, stairs, inside, origin, wall_directions(on_map), fit.off)
+    return Spaces(labels, area, walls, stairs, treads, inside, origin, directions, fit.off)

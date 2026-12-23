@@ -5,15 +5,15 @@ import Testing
 
 struct CampusBundleTests {
     let json = """
-    {"schemaVersion":10,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
+    {"schemaVersion":11,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
      "buildings":[{"code":"MC","name":"Mathematics & Computer","aliases":["Math & Computer"],"group":"core","priority":1,
-       "levelsEstimated":false,"label":[-80.5436,43.4723],
-       "floors":[{"name":"B","title":"Basement"},{"name":"1","title":"Floor 1"},{"name":"2","title":"Floor 2"},{"name":"3","title":"Floor 3"}],
+       "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],
+       "floors":[{"name":"B","title":"Basement","height":-9.0,"drawn":false},{"name":"1","title":"Floor 1","height":-4.8,"drawn":true},{"name":"2","title":"Floor 2","height":-0.6,"drawn":false},{"name":"3","title":"Floor 3","height":3.5,"drawn":true}],
        "parts":[{"osmId":"way/1","outline":[[-80.544,43.472],[-80.543,43.472],[-80.543,43.473],[-80.544,43.472]],"holes":[]}]}],
-     "corridors":[[[-80.5436,43.4723],[-80.5435,43.4723],[-80.5435,43.4724]]],
+     "corridors":[{"building":"MC","floor":"3","points":[[-80.5436,43.4723],[-80.5435,43.4723],[-80.5435,43.4724]]},{"points":[[-80.5436,43.4723],[-80.5435,43.4723]]}],
      "dividers":[[[-80.544,43.472],[-80.544,43.473]]],
      "doors":[{"id":"MC-n1","building":"MC","name":"North main entrance","kind":"main","coordinate":[-80.5435,43.4729],
-       "level":"1","accessible":true,"verified":false,"photos":[]},
+       "level":"1","floor":"2","accessible":true,"verified":false,"photos":[]},
       {"id":"MC-n2","building":"MC","name":"South exit","kind":"exit","coordinate":[-80.5436,43.4721],
        "level":null,"accessible":null,"verified":false,"photos":["photos/MC-n2/a.jpg"]}],
      "connections":[{"id":"conn-w1","buildings":["MC","QNC"],"kind":"bridge","name":"MC to QNC Walkway",
@@ -36,13 +36,18 @@ struct CampusBundleTests {
         #expect(mc.floors.map(\.name) == ["B", "1", "2", "3"])
         #expect(mc.floors.map(\.title) == ["Basement", "Floor 1", "Floor 2", "Floor 3"])
         #expect(mc.floorSummary == "Basement, 1–3")
+        #expect(mc.shown == "3")
+        #expect(mc.floor(named: "1")?.height == -4.8)
+        #expect(mc.drawnFloors.map(\.name) == ["1", "3"])
     }
 
     @Test func decodesCorridorsAsLines() throws {
         let bundle = try CampusBundle.decode(Data(json.utf8))
-        #expect(bundle.corridors.count == 1)
-        #expect(bundle.corridors[0].count == 3)
-        #expect(bundle.corridors[0][0] == .init(latitude: 43.4723, longitude: -80.5436))
+        #expect(bundle.corridors.count == 2)
+        #expect(bundle.corridors[0].building == "MC" && bundle.corridors[0].floor == "3")
+        #expect(bundle.corridors[0].points.count == 3)
+        #expect(bundle.corridors[0].points[0] == .init(latitude: 43.4723, longitude: -80.5436))
+        #expect(bundle.corridors[1].building == nil, "lines that aren't on a known floor")
         #expect(bundle.dividers == [[.init(latitude: 43.472, longitude: -80.544), .init(latitude: 43.473, longitude: -80.544)]])
     }
 
@@ -50,7 +55,9 @@ struct CampusBundleTests {
         let bundle = try CampusBundle.decode(Data(json.utf8))
         let mc = try #require(bundle.building(code: "MC"))
         #expect(bundle.doors(of: mc).map(\.id) == ["MC-n1", "MC-n2"])
+        #expect(bundle.door(id: "MC-n1")?.floor == "2")
         let exit = try #require(bundle.door(id: "MC-n2"))
+        #expect(exit.floor == nil)
         #expect(exit.kind == .exit)
         #expect(exit.level == nil && exit.accessible == nil)
         #expect(exit.coordinate == .init(latitude: 43.4721, longitude: -80.5436))
@@ -80,7 +87,7 @@ struct CampusBundleTests {
     }
 
     @Test func rejectsOtherSchemaVersions() {
-        let old = json.replacingOccurrences(of: "\"schemaVersion\":10", with: "\"schemaVersion\":9")
+        let old = json.replacingOccurrences(of: "\"schemaVersion\":11", with: "\"schemaVersion\":9")
         #expect(throws: CampusBundle.LoadError.unsupportedSchema(9)) {
             try CampusBundle.decode(Data(old.utf8))
         }
@@ -98,22 +105,28 @@ struct CampusBundleTests {
         #expect(!bundle.buildings.contains { $0.floors.contains { $0.name == "0" } })
         #expect(bundle.doors.allSatisfy { bundle.building(code: $0.building) != nil })
         #expect(bundle.connections.allSatisfy { $0.buildings.allSatisfy { bundle.building(code: $0) != nil } })
-        // Every floor a connection meets exists.
+        // Every building opens on a floor there's something to see on, and floors go up.
+        #expect(bundle.buildings.allSatisfy { $0.floor(named: $0.shown)?.drawn == true })
+        #expect(bundle.buildings.allSatisfy { building in zip(building.floors, building.floors.dropFirst()).allSatisfy { $0.height < $1.height } })
+        #expect(bundle.doors.allSatisfy { door in door.floor.map { bundle.building(code: door.building)?.floor(named: $0) != nil } ?? true })
+        // Every floor a connection meets exists, and is level with the one at its other end.
         for connection in bundle.connections {
             for end in connection.ends {
                 #expect(end.floors.allSatisfy { name in bundle.building(code: end.building)?.floors.contains { $0.name == name } == true }, "\(connection.id)")
             }
+            let heights = connection.ends.compactMap { end in end.floors.first.flatMap { bundle.building(code: end.building)?.floor(named: $0)?.height } }
+            #expect((heights.max() ?? 0) - (heights.min() ?? 0) < 0.01, "\(connection.id)")
         }
         // Links are part of the white lines; a bridge or tunnel draws its own, unless
         // its route isn't known.
-        #expect(bundle.corridors.allSatisfy { $0.count >= 2 })
+        #expect(bundle.corridors.allSatisfy { $0.points.count >= 2 })
         let drawn = bundle.connections.filter { $0.kind != .link }
         #expect(drawn.filter(\.paths.isEmpty).map(\.id) == ["conn-esc-eit-tunnel"])
         #expect(bundle.connections.filter { $0.kind == .link }.allSatisfy { $0.paths.isEmpty })
         // Every line joins the network: each end of a bridge or tunnel meets a corridor
         // or another bridge or tunnel, so none floats on its own.
         let plane = MapPlane(origin: bundle.origin)
-        let lines = bundle.corridors + drawn.flatMap { $0.paths.map(\.points) }
+        let lines = bundle.corridors.map(\.points) + drawn.flatMap { $0.paths.map(\.points) }
         func touchesAnotherLine(_ point: GeoCoordinate, excluding own: [GeoCoordinate]) -> Bool {
             lines.contains { line in
                 line != own && zip(line, line.dropFirst()).contains { a, b in

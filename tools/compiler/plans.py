@@ -8,25 +8,77 @@ in git (tools/floor_plans writes the file; docs/adr/005-3d-campus.md says why).
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
+from floors import ordinal
 from issues import Issue
 
 PATH = "data/private/plans.geojson"
-SHAPES = {"hall", "stairs", "elevator"}
+# What a floor can have, and how each is drawn.
+KINDS = {"storey": "Polygon", "hall": "Polygon", "standing": "Polygon", "door": "LineString", "open": "LineString", "corridor": "LineString"}
+
+Level = tuple[str, str]  # a building and one of its floors
 
 
-def replace_corridors(lines: list[dict], plans: list[dict]) -> list[dict]:
-    """The Path Map's lines with every corridor taken from the plans instead. The bridges and
-    tunnels stay: the plans' corridors were traced to end on them."""
-    return [f for f in lines if f["properties"].get("kind") != "corridor"] + [f for f in plans if f["properties"].get("kind") == "corridor"]
+@dataclass
+class Floor:
+    """One floor of a building, as [lon, lat]: rings for shapes, points for lines."""
+
+    storey: list = field(default_factory=list)  # how much of the building it covers
+    hall: list = field(default_factory=list)
+    standing: list = field(default_factory=list)  # columns and partitions in the halls
+    door: list = field(default_factory=list)
+    open: list = field(default_factory=list)  # edges of halls with no wall
+    corridor: list = field(default_factory=list)  # where people walk
 
 
-def shapes(plans: list[dict], codes: set[str], issues: list[Issue]) -> list[dict]:
-    """What the plans say each building's inside looks like."""
-    found = [f for f in plans if f["properties"].get("kind") != "corridor"]
-    for feature in found:
-        kind, code = feature["properties"].get("kind"), feature["properties"].get("code")
-        if kind not in SHAPES:
-            issues.append(Issue("error", f"plans.geojson: unknown kind {kind!r}"))
-        if code not in codes:
+@dataclass
+class Stair:
+    """A stair between two floors. `box` is its foot's left and right, then its far right and left,
+    and `path` is where people walk: [lon, lat, how far up from 0 to 1]."""
+
+    code: str
+    lower: str
+    upper: str
+    turns: bool  # up to a landing and back
+    box: list
+    path: list
+
+    def ends(self) -> list[tuple[tuple[float, float], Level]]:
+        """Where it's stepped onto, on each floor."""
+        return [(tuple(self.path[side][:2]), (self.code, name)) for side, name in ((0, self.lower), (-1, self.upper))]
+
+
+@dataclass
+class Plans:
+    floors: dict[Level, Floor] = field(default_factory=dict)
+    stairs: list[Stair] = field(default_factory=list)
+
+    def of(self, code: str) -> list[str]:
+        """The floors of a building that are traced, bottom to top."""
+        return sorted((name for c, name in self.floors if c == code), key=ordinal)
+
+
+def read(features: list[dict], buildings: list[dict], issues: list[Issue]) -> Plans:
+    """Everything traced, checked against the floors each building has."""
+    known = {b["code"]: {f["name"] for f in b["floors"]} for b in buildings}
+    plans = Plans()
+    for feature in features:
+        properties, geometry = feature["properties"], feature["geometry"]
+        kind, code = properties.get("kind"), properties.get("code")
+        names = [properties.get("from"), properties.get("to")] if kind == "stairs" else [properties.get("floor")]
+        if kind != "stairs" and KINDS.get(kind) != geometry["type"]:
+            issues.append(Issue("error", f"plans.geojson: unknown kind {kind!r}, or it's a {geometry['type']}"))
+        elif code not in known:
             issues.append(Issue("error", f"plans.geojson: unknown building {code!r}"))
-    return found
+        elif any(name not in known[code] for name in names):
+            issues.append(Issue("error", f"plans.geojson: {code} has no floor {' or '.join(map(repr, names))}"))
+        elif kind == "stairs":
+            plans.stairs.append(Stair(code, *names, properties["turns"], geometry["coordinates"][0][:4], properties["path"]))
+        else:
+            getattr(plans.floors.setdefault((code, names[0]), Floor()), kind).append(geometry["coordinates"])
+    for stair in plans.stairs:
+        for name in (stair.lower, stair.upper):
+            if (stair.code, name) not in plans.floors:
+                issues.append(Issue("error", f"plans.geojson: {stair.code}'s stairs reach floor {name}, which isn't traced"))
+    return plans

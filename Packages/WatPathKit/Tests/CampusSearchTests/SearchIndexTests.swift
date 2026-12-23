@@ -22,7 +22,7 @@ struct SearchIndexTests {
             let aliasList = aliases.map { "\"\($0)\"" }.joined(separator: ",")
             return """
             {"code":"\(code)","name":"\(name)","aliases":[\(aliasList)],"group":"core","priority":1,
-             "levelsEstimated":false,"floors":[{"name":"1","title":"Floor 1"}],"parts":[{"osmId":"way/1","outline":\(ring),"holes":[]}]}
+             "levelsEstimated":false,"shown":"1","floors":[{"name":"1","title":"Floor 1","height":0,"drawn":true}],"parts":[{"osmId":"way/1","outline":\(ring),"holes":[]}]}
             """
         }
         let doorJSON = """
@@ -30,7 +30,7 @@ struct SearchIndexTests {
          "level":null,"accessible":null,"verified":false,"photos":[]}
         """
         let json = """
-        {"schemaVersion":10,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"",
+        {"schemaVersion":11,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"",
          "buildings":[\(buildingJSON.joined(separator: ","))],"corridors":[],"dividers":[],"doors":[\(doorJSON)],"connections":[],"popular":[]}
         """
         return try! CampusBundle.decode(Data(json.utf8))

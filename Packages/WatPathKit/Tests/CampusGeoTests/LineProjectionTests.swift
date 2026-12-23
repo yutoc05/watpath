@@ -1,7 +1,7 @@
 import CampusGeo
 import Testing
 
-struct GroundProjectionTests {
+struct LineProjectionTests {
     private let plane = MapPlane(origin: GeoCoordinate(latitude: 43.472, longitude: -80.544))
 
     private func projector(distance: Double = 500, pitch: Double = 0, heading: Double = 30) -> PinholeProjector {
@@ -16,11 +16,11 @@ struct GroundProjectionTests {
 
     @Test func agreesWithThePinholeProjector() throws {
         let projector = projector(pitch: 60)
-        let ground = GroundProjection(projector)
-        let points: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(120, -40), SIMD2(-300, 250)]
-        let screen = try #require(ground.project(line: points).first)
+        let lines = LineProjection(projector)
+        let points: [SIMD3<Double>] = [SIMD3(0, 0, 0), SIMD3(120, -40, 8), SIMD3(-300, 250, -4)]
+        let screen = try #require(lines.project(line: points).first)
         for (point, projected) in zip(points, screen) {
-            let expected = try #require(projector.project(SIMD3(point.x, point.y, 0)))
+            let expected = try #require(projector.project(point))
             #expect(abs(projected.x - expected.x) < 1e-6 && abs(projected.y - expected.y) < 1e-6)
         }
     }
@@ -29,11 +29,11 @@ struct GroundProjectionTests {
     private var tilted: PinholeProjector { projector(distance: 100, pitch: 75, heading: 0) }
 
     @Test func aLineStopsAtTheCameraAndResumesPastIt() {
-        let ground = GroundProjection(tilted)
-        let cut = ground.project(line: [SIMD2(0, 100), SIMD2(0, -2_000)])
+        let lines = LineProjection(tilted)
+        let cut = lines.project(line: [SIMD3(0, 100, 0), SIMD3(0, -2_000, 0)])
         #expect(cut.count == 1 && cut[0].count == 2)
-        let there = ground.project(line: [SIMD2(0, 100), SIMD2(0, -2_000), SIMD2(30, 100)])
+        let there = lines.project(line: [SIMD3(0, 100, 0), SIMD3(0, -2_000, 0), SIMD3(30, 100, 0)])
         #expect(there.count == 2)
-        #expect(ground.project(line: [SIMD2(0, -2_000), SIMD2(30, -2_000)]).isEmpty)
+        #expect(lines.project(line: [SIMD3(0, -2_000, 0), SIMD3(30, -2_000, 0)]).isEmpty)
     }
 }

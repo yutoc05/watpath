@@ -59,6 +59,24 @@ struct MapCameraTests {
         }
     }
 
+    /// Walking upstairs mustn't move the walker on screen, or bring them closer.
+    @Test func aCameraCanHoldSomethingAtAnyHeightInPlace() {
+        let spot = SIMD2<Double>(180, 506), anchor = SIMD2<Double>(0, 14)
+        var scales: [Double] = []
+        for height in [0.0, 10.9, -4.8] {
+            let target = SIMD3(40, -25, height)
+            let state = MapCameraState(
+                drawing: target, at: spot, distance: 130, heading: 70, pitch: 70,
+                plane: plane, model: .measured, viewportSize: viewport, anchor: anchor
+            )
+            let projector = PinholeProjector(state: state, plane: plane, model: .measured, viewportSize: viewport, anchor: anchor)
+            let drawn = projector.project(target)!, beside = projector.project(target + SIMD3(1, 0, 0))!
+            #expect(abs(drawn.x - spot.x) < 0.01 && abs(drawn.y - spot.y) < 0.01, "at \(height) m")
+            scales.append(((beside - drawn) * (beside - drawn)).sum().squareRoot())
+        }
+        #expect(scales.allSatisfy { abs($0 - scales[0]) < 0.01 })
+    }
+
     @Test func skyDoesNotUnproject() {
         let projector = PinholeProjector(state: state(pitch: 75), plane: plane, model: model, viewportSize: viewport, anchor: .zero)
         #expect(projector.unproject(SIMD2(195, 0)) == nil)

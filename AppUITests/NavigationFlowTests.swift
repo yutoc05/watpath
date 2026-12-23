@@ -113,6 +113,19 @@ final class NavigationFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testARouteUpstairsChangesFloors() {
+        launch()
+        openRoutes(to: ("e5", "Engineering 5"), from: ("mc", "Mathematics & Computer"))
+        startMostIndoorRoute()
+        save("stairs-start")
+        for step in 1...12 where progress < 100 {
+            drag(from: 0.3, to: 0.62)
+            save("stairs-\(step)")
+        }
+        XCTAssertGreaterThan(progress, 30)
+    }
+
+    @MainActor
     func testDraggingDownWalksForwardAndUpWalksBack() {
         launch()
         openRoutes(to: ("e5", "Engineering 5"), from: ("slc", "Student Life Centre"))

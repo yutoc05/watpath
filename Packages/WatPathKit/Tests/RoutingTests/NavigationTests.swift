@@ -8,15 +8,38 @@ import Testing
 private let origin = GeoCoordinate(latitude: 43.47, longitude: -80.54)
 private let plane = MapPlane(origin: origin)
 
+private func distance(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double {
+    ((b - a) * (b - a)).sum().squareRoot()
+}
+
+/// Two corridors in A, joined by a stair from floor 1 to 2 that turns back on itself: 6 m
+/// north and up, across, then 6 m south and up again.
+private let upstairs: Route = {
+    func span(_ kind: WalkGraph.Edge.Kind, _ points: [SIMD3<Double>], _ from: String, _ to: String) -> Route.Span {
+        let length = zip(points, points.dropFirst()).reduce(0) { $0 + MeasuredLine.distance($1.0, $1.1) }
+        return Route.Span(
+            kind: kind, points: points.map { RoutePoint(plane.coordinate(fromPlanar: SIMD2($0.x, $0.y)), height: $0.z) },
+            from: .init(building: "A", floor: from), to: .init(building: "A", floor: to), length: length, seconds: length
+        )
+    }
+    let spans = [
+        span(.corridor, [[0, 0, 0], [0, 50, 0]], "1", "1"),
+        span(.stairs, [[0, 50, 0], [0, 56, 2], [2, 56, 2], [2, 50, 4]], "1", "2"),
+        span(.corridor, [[2, 50, 4], [52, 50, 4]], "2", "2"),
+    ]
+    let total = spans.reduce(0) { $0 + $1.length }
+    return Route(spans: spans, distance: total, insideLength: total, outsideLength: 0, seconds: total, storeys: 1, buildings: ["A"], edges: [])
+}()
+
 /// A route through plane points, with each stretch its own kind.
 private func route(_ stretches: [(WalkGraph.Edge.Kind, [SIMD2<Double>])]) -> Route {
     let spans = stretches.map { kind, points -> Route.Span in
-        let length = zip(points, points.dropFirst()).reduce(0) { $0 + MeasuredLine.distance($1.0, $1.1) }
-        return Route.Span(kind: kind, points: points.map(plane.coordinate(fromPlanar:)), length: length, seconds: length / 1.3)
+        let length = zip(points, points.dropFirst()).reduce(0) { $0 + distance($1.0, $1.1) }
+        return Route.Span(kind: kind, points: points.map { RoutePoint(plane.coordinate(fromPlanar: $0)) }, length: length, seconds: length / 1.3)
     }
-    let distance = spans.reduce(0) { $0 + $1.length }
+    let total = spans.reduce(0) { $0 + $1.length }
     let outside = spans.filter { $0.kind == .outdoor }.reduce(0) { $0 + $1.length }
-    return Route(spans: spans, distance: distance, insideLength: distance - outside, outsideLength: outside, seconds: distance / 1.3, storeys: 0, buildings: [], edges: [])
+    return Route(spans: spans, distance: total, insideLength: total - outside, outsideLength: outside, seconds: total / 1.3, storeys: 0, buildings: [], edges: [])
 }
 
 /// 100 m north, then 100 m east: a square corner at (0, 100).
@@ -56,16 +79,16 @@ struct RouteTrackTests {
     }
 
     @Test func pointsFollowTheRouteExactly() {
-        #expect(length(track.point(at: 0) - [0, 0]) < 1e-6)
-        #expect(length(track.point(at: 50) - [0, 50]) < 1e-6)
-        #expect(length(track.point(at: 100) - [0, 100]) < 1e-6)
-        #expect(length(track.point(at: 150) - [50, 100]) < 1e-6)
-        #expect(length(track.point(at: 200) - [100, 100]) < 1e-6)
+        #expect(length(track.point(at: 0) - [0, 0, 0]) < 1e-6)
+        #expect(length(track.point(at: 50) - [0, 50, 0]) < 1e-6)
+        #expect(length(track.point(at: 100) - [0, 100, 0]) < 1e-6)
+        #expect(length(track.point(at: 150) - [50, 100, 0]) < 1e-6)
+        #expect(length(track.point(at: 200) - [100, 100, 0]) < 1e-6)
     }
 
     @Test func distancesOffTheRouteStayOnIt() {
-        #expect(length(track.point(at: -10) - [0, 0]) < 1e-6)
-        #expect(length(track.point(at: 1_000) - [100, 100]) < 1e-6)
+        #expect(length(track.point(at: -10) - [0, 0, 0]) < 1e-6)
+        #expect(length(track.point(at: 1_000) - [100, 100, 0]) < 1e-6)
     }
 
     @Test func theCameraStaysCloseToTheRouteAndRoundsTheCorner() {
@@ -74,8 +97,8 @@ struct RouteTrackTests {
         #expect(length(track.aim(at: 150) - track.point(at: 150)) < 0.5)
         // At the corner it cuts inside by a little, and never swings outside.
         let atCorner = track.aim(at: 100)
-        #expect(length(atCorner - [0, 100]) > 0.05)
-        #expect(length(atCorner - [0, 100]) < 6)
+        #expect(length(atCorner - [0, 100, 0]) > 0.05)
+        #expect(length(atCorner - [0, 100, 0]) < 6)
         #expect(atCorner.x >= -0.5 && atCorner.y <= 100.5)
     }
 
@@ -93,7 +116,7 @@ struct RouteTrackTests {
 
     @Test func theCamerasPathHasNoSharpTurns() {
         var previous = track.aim(at: 0)
-        var previousDirection: SIMD2<Double>?
+        var previousDirection: SIMD3<Double>?
         for step in 1...200 {
             let next = track.aim(at: Double(step))
             let direction = next - previous
@@ -120,14 +143,14 @@ struct RouteTrackTests {
 
     @Test func aRouteTooShortForASplineStillWorks() {
         let tiny = RouteTrack(route: route([(.corridor, [[0, 0], [0, 3]])]), plane: plane)
-        #expect(length(tiny.aim(at: 1.5) - [0, 1.5]) < 1e-6)
+        #expect(length(tiny.aim(at: 1.5) - [0, 1.5, 0]) < 1e-6)
         #expect(abs(tiny.facing(at: 1.5)) < 1e-6)
     }
 
     @Test func aRouteWithNoLengthDoesntBreak() {
         let empty = RouteTrack(route: route([(.corridor, [[5, 5]])]), plane: plane)
         #expect(empty.length == 0)
-        #expect(length(empty.point(at: 0) - [5, 5]) < 1e-6)
+        #expect(length(empty.point(at: 0) - [5, 5, 0]) < 1e-6)
         #expect(empty.dots(every: 3).isEmpty)
     }
 
@@ -176,11 +199,67 @@ struct RouteTrackTests {
     @Test func dotsAreEvenlySpacedAlongTheRoute() {
         let dots = track.dots(every: 25)
         #expect(dots.count == 9)
-        #expect(length(dots[4].point - [0, 100]) < 1e-6)
+        #expect(length(dots[4].point - [0, 100, 0]) < 1e-6)
         #expect(dots[8].distance == 200)
     }
 
-    private func length(_ v: SIMD2<Double>) -> Double {
+    // MARK: Floors
+
+    private let climb = RouteTrack(route: upstairs, plane: plane)
+
+    @Test func stairsClimbAsTheyreWalked() {
+        #expect(climb.length == 114)
+        #expect(climb.point(at: 25).z == 0)
+        #expect(abs(climb.point(at: 53).z - 1) < 0.01)
+        #expect(abs(climb.point(at: 57).z - 2) < 0.01, "level on the landing")
+        #expect(abs(climb.point(at: 90).z - 4) < 1e-6)
+    }
+
+    @Test func theBuildingOpensAtTheFloorBeingWalked() throws {
+        func floor(_ distance: Double) throws -> FloorPosition { try #require(climb.floors(at: distance).first) }
+        #expect(climb.floors(at: 10).count == 1)
+        #expect(try floor(10) == .init(building: "A", from: "1", to: "1"))
+        #expect(try floor(100) == .init(building: "A", from: "2", to: "2"))
+        // Halfway up from the first step of the landing to the last.
+        for distance in [56.5, 57.5] {
+            let landing = try floor(distance)
+            #expect(landing.from == "1" && landing.to == "2" && abs(landing.share - 0.5) < 0.01)
+        }
+    }
+
+    @Test func aBuildingAheadShowsTheFloorItsEnteredOn() throws {
+        var spans = upstairs.spans
+        spans.insert(.init(kind: .outdoor, points: [], length: 40, seconds: 40), at: 0)
+        for index in 1..<spans.count { spans[index].from?.building = "B"; spans[index].to?.building = "B" }
+        let walk = RouteTrack(route: Route(
+            spans: spans + [.init(kind: .outdoor, points: [], length: 40, seconds: 40)],
+            distance: 194, insideLength: 114, outsideLength: 80, seconds: 194, storeys: 1, buildings: ["B"], edges: []
+        ), plane: plane)
+        #expect(walk.floors(at: 0) == [.init(building: "B", from: "1", to: "1")])
+        #expect(walk.floors(at: 190) == [.init(building: "B", from: "2", to: "2")])
+    }
+
+    @Test func dotsKnowTheirFloor() throws {
+        let dots = climb.dots(every: 1)
+        #expect(dots[10].floor?.from == "1" && dots[10].floor?.to == "1")
+        #expect(dots[53].floor?.from == "1" && dots[53].floor?.to == "2")
+        #expect(dots[100].floor?.from == "2" && dots[100].point.z == 4)
+        #expect(track.dots(every: 10).allSatisfy { $0.floor == nil })
+    }
+
+    /// The stair runs north, then south. The camera goes from facing north to facing east,
+    /// where the route leaves it, and never looks back.
+    @Test func aStairThatTurnsBackDoesntSpinTheCamera() {
+        var previous = climb.facing(at: 0)
+        for step in 0...228 {
+            let facing = climb.facing(at: Double(step) / 2)
+            #expect(facing > -0.35 && facing < .pi / 2 + 0.35, "\(facing) at \(Double(step) / 2) m")
+            #expect(abs(facing - previous) < 0.5)
+            previous = facing
+        }
+    }
+
+    private func length(_ v: SIMD3<Double>) -> Double {
         (v * v).sum().squareRoot()
     }
 }

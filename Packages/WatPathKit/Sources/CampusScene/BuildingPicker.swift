@@ -6,13 +6,10 @@ public struct BuildingPicker: Sendable {
     public struct Footprint: Sendable {
         public var code: String
         public var rings: [[SIMD2<Double>]]
-        /// Meters.
-        public var height: Double
 
-        public init(code: String, rings: [[SIMD2<Double>]], height: Double) {
+        public init(code: String, rings: [[SIMD2<Double>]]) {
             self.code = code
             self.rings = rings
-            self.height = height
         }
     }
 
@@ -24,14 +21,17 @@ public struct BuildingPicker: Sendable {
         self.footprints = footprints
     }
 
-    /// Follows the line of sight down to the ground and returns the first building it
-    /// enters. `standing` is how much of their height buildings show, from 0 (cut open) to 1.
-    public func building(at screen: SIMD2<Double>, projector: PinholeProjector, standing: Double = 1) -> String? {
-        var level = ((footprints.map(\.height).max() ?? 0) * standing / Self.step).rounded(.up) * Self.step
-        while level >= 0 {
+    /// Follows the line of sight down and returns the first building it enters. `height` gives
+    /// how high each one stands now, in meters: lower when it's cut open, and below the
+    /// ground when that's at its basement.
+    public func building(at screen: SIMD2<Double>, projector: PinholeProjector, height: (String) -> Double) -> String? {
+        let heights = footprints.map { height($0.code) }
+        guard let top = heights.max(), let bottom = heights.min() else { return nil }
+        var level = max(top, 0)
+        while level > min(bottom, 0) - Self.step {
             if let point = projector.unproject(screen, height: level) {
-                let hit = footprints.first { level <= $0.height * standing && PolygonGeometry.contains($0.rings, SIMD2(point.x, point.y)) }
-                if let hit { return hit.code }
+                let hit = footprints.indices.first { level <= heights[$0] && PolygonGeometry.contains(footprints[$0].rings, SIMD2(point.x, point.y)) }
+                if let hit { return footprints[hit].code }
             }
             level -= Self.step
         }

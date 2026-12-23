@@ -1,10 +1,10 @@
-# ADR-003: Routes know about floors the map doesn't show
+# ADR-003: Every floor is its own part of the graph
 
-*Status: Accepted · 2026-11-06*
+*Status: Accepted · 2026-11-06 · Floors reworked 2026-12-23*
 
 ## Context
 
-The Path Map lies on one level ([ADR-005](005-3d-campus.md)), but campus doesn't. The bridge from MC reaches QNC on floor 2, and the one from E3 leaves on floor 4. A route through E3 from one to the other involves stairs that no line shows.
+Buildings here are joined at different floors. The bridge from MC reaches QNC on floor 2, and the one from E3 leaves on floor 4. A route through E3 from one to the other climbs stairs, and has to say so.
 
 Routes also have to trade time against time outside. Someone choosing between walking across the quad and going through three buildings wants to see both, with honest numbers, and offline.
 
@@ -12,21 +12,26 @@ Routes also have to trade time against time outside. Someone choosing between wa
 
 ### One graph, built ahead of time
 
-`tools/compiler/graph.py` builds one walking graph from three sources, and ships it as `graph.json`:
+`tools/compiler/graph.py` builds one walking graph, and ships it as `graph.json`:
 
-- **Indoors:** the Path Map's own lines, so a route can only go where the map shows a line. Lines join only at shared vertices, and the compiler rejects a line that stops within 1 m of another without sharing one.
+- **Indoors:** the Path Map's own lines, on the floor each belongs to, so a route can only go where the map shows a hall. Two lines meet only where they share a vertex and a floor.
+- **Between floors:** stairs, bridges, tunnels, and links where a hall runs on into the next building.
 - **Outdoors:** OSM footpaths. Ring Road and bigger roads are left out, because their sidewalks and crossings are mapped separately.
 - **Doors:** the join. A straight stub reaches the nearest corridor, as long as it stays inside the building, and another reaches the nearest footpath, as long as it doesn't cross a building.
 
 A door that only lets people out has a one-way stub. You can still walk up to it from outside: it just doesn't let you in.
 
-### Floors live on the edges that change them
+### Floors are places, not a tally
 
-Search runs over (node, floor), not nodes alone. A corridor keeps the floor you're on. A bridge, tunnel or link says what floor it takes you from and to, and charges for the stairs to reach it. A two-storey bridge offers both ways across, and the search takes whichever needs fewer stairs. Where a corridor passes into the next building, a zero-length link carries the change of numbering (DC's floor 2 is E3's floor 3).
+At first the map had one level. The graph did too, and the search ran over (node, floor), charging for stairs nobody could see. Now that every floor is drawn, every floor has its own nodes, with their heights. A stair is an edge like any other, and costs 15 s a storey. The search is plain Dijkstra, and a route knows where it climbs as well as how far.
 
-**An unknown floor is never guessed, and costs nothing.** You start on an unknown floor, and going outside forgets the floor. The estimate can only be low, never padded. Door levels from OSM are ignored until a door is surveyed, because OSM counts from 0 and no sign on campus does.
+A two-storey bridge is two edges, one for each floor it joins. A link has no length: it only carries the change of numbering (DC's floor 2 is E3's floor 3).
 
-This is the same state expansion road routers use for turn costs. It stays small: about 3,400 nodes and 5 floor values, and most of those pairs are never reached.
+### Without the floor plans
+
+Where the stairs are comes from UW's floor plans, which [aren't in git](005-3d-campus.md). A building without them has one known set of corridors. So every floor that a connection reaches gets a copy of it, with stairs between the copies right where the connection comes in. That charges for the climb without claiming to know where it happens.
+
+A door opens on the floor nearest the ground, or on every copy where only one floor is known. Door levels from OSM are ignored until a door is surveyed, because OSM counts from 0 and no sign on campus does.
 
 ### Several routes from one idea: how much is outside worth?
 
@@ -46,7 +51,7 @@ A pin joins the nearest edge through temporary attachments to that edge's two en
 
 ## Measured
 
-On an iPhone 12, in a Debug build, off the main thread:
+On an iPhone 12, in a Debug build, off the main thread, with the smaller graph from before floors had their own nodes (about 3,400 nodes; with the floor plans there are now 6,400):
 
 | Step | Time |
 |---|---|
@@ -58,8 +63,8 @@ On an iPhone 12, in a Debug build, off the main thread:
 
 ## Consequences
 
-- **Times are estimates that lean low**, until the survey adds door levels.
-- **Stubs are the one place a route draws a line the Path Map doesn't.** A route through a door has to reach the corridor somehow, and the straight line inside the building is a stand-in for a room or hallway we haven't mapped. They appear only on a route, never on the map itself.
+- **Times are estimates.** A stair takes the same time however it's built, and nobody waits for an elevator.
+- **Stubs are the one place a route goes where the Path Map shows no hall.** A route through a door has to reach the corridor somehow, and the straight line is a stand-in for a vestibule or hallway nobody has mapped. Past 15 m, the building stays closed there.
 - **Buildings with no lines** (CIF, DP, ERC, LHI, M3, OPT, PAC and PAS, without [the floor plans](005-3d-campus.md)) can be reached but not crossed: routes end at their doors. Giving them lines later is a data change.
 - **ESC–EIT tunnel:** it has no line, so routes can't use it until it's mapped.
 - **Nothing is known about hours, locks or accessibility.** A route may use a door that's locked at night, or stairs someone can't climb.

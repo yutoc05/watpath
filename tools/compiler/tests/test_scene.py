@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 import scene
 import scene_inside
+from plans import Floor, Plans
+from plans import Stair as TracedStair
 from scene_mesh import MapFrame, Mesh
 from shapely.geometry import LineString, Point, box
 
@@ -18,8 +20,9 @@ LOOKS = {
     **{k: v for k, v in json.loads(LOOKS_PATH.read_text()).items() if k not in ("looks", "interiors", "buildings")},
     "looks": {"brick": LOOK, "curtain": {**LOOK, "style": "curtain"}},
     "interiors": {"default": INSIDE},
-    "buildings": {"AA": {"look": "brick"}, "BB": {"look": "brick"}},
+    "buildings": {},
 }
+EXTERIOR = {"look": "brick", "at": [-80.54, 43.47], "bearing": 90, "blocks": [{"top": 12}]}
 
 
 def lonlat(points):
@@ -32,21 +35,24 @@ def square(x, y, size):
     return [(x, y), (x + size, y), (x + size, y + size), (x, y + size), (x, y)]
 
 
-def building(code, ring):
-    return {"code": code, "parts": [{"osmId": f"way/{code}", "outline": lonlat(ring), "holes": []}], "floors": [{"name": "1"}, {"name": "2"}]}
+def building(code, ring, shown="1"):
+    return {"code": code, "parts": [{"osmId": f"way/{code}", "outline": lonlat(ring), "holes": []}], "floors": [{"name": "1"}, {"name": "2"}], "shown": shown}
 
 
 def polygon(ring, **properties):
     return {"type": "Feature", "properties": properties, "geometry": {"type": "Polygon", "coordinates": [lonlat(ring)]}}
 
 
-def built(surroundings=(), corridors=(), entries=(), plans=(), interiors=()):
-    """Two 40 m buildings, 20 m apart, with a bridge between them."""
+def built(surroundings=(), corridors=(), entries=(), plans=None, interiors=()):
+    """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
-    bridge = {"id": "b", "kind": "bridge", "buildings": ["AA", "BB"], "ends": [{"building": "AA", "floors": ["2"]}, {"building": "BB", "floors": ["2"]}],
-              "paths": [{"points": lonlat([(40, 20), (60, 20)])}]}
-    sources = {"looks": LOOKS, "plans": list(plans), "interiors": list(interiors), "rooms": [], "parts": [], "landscape": [], "surroundings": list(surroundings)}
-    return scene.build_scene({"origin": ORIGIN}, buildings, [], [bridge], [lonlat(c) for c in corridors], [(c, lonlat(p)) for c, p in entries], sources)
+    levels = [("AA", "2"), ("BB", "2")]
+    bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
+    heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
+    exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "interiors": list(interiors), "rooms": [], "parts": [], "landscape": [], "surroundings": list(surroundings)}
+    ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
+    return scene.build_scene({"origin": ORIGIN}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
 
 def read(data):
@@ -68,12 +74,15 @@ def floor_area(mesh, height=0.0):
     return cross.sum() / 2
 
 
-def inside(corridors=(), halls=(), rooms=(), traced=(), doors=()):
+def storey(traced=False, z=0.0, **parts):
+    return scene_inside.Storey("AA", 0, z, box(0, 0, 40, 40), traced, **parts)
+
+
+def drawn(one):
+    """A storey's mesh, and what it was made from."""
     mesh = Mesh()
     _, index = scene.look_table(LOOKS)
-    result = scene_inside.add_inside(mesh, "AA", 0, box(0, 0, 40, 40), [LineString(c) for c in corridors], [LineString(h) for h in halls],
-                                     list(traced), list(rooms), [Point(d) for d in doors], [], LOOKS, index, FRAME)
-    return mesh, result
+    return mesh, scene_inside.add_storey(mesh, one, LOOKS, index)
 
 
 def test_the_file_holds_every_buffer_it_lists():
@@ -90,24 +99,24 @@ def test_the_file_holds_every_buffer_it_lists():
 
 
 def test_a_corridor_is_carved_and_the_rest_stays_closed():
-    mesh, result = inside(corridors=[[(-5, 20), (45, 20)]])
-    assert result["source"] == "lines"
-    assert result["walk"].area == pytest.approx(40 * scene_inside.CORRIDOR_WIDTH, abs=8)
-    assert floor_area(mesh) == pytest.approx(result["walk"].area, rel=0.01)
+    one = storey(lanes=[LineString([(-5, 20), (45, 20)])])
+    walk = scene_inside.carve(one)
+    assert walk.area == pytest.approx(40 * scene_inside.CORRIDOR_WIDTH, abs=8)
+    mesh, source = drawn(one)
+    assert source == "lines"
+    assert floor_area(mesh) == pytest.approx(walk.area, rel=0.01)
 
 
 def test_rooms_off_the_hall_are_not_walkable():
-    room = polygon([(5, 22), (15, 22), (15, 30), (5, 30), (5, 22)], code="AA", kind="room")
-    _, result = inside(corridors=[[(0, 20), (40, 20)]], rooms=[room])
-    assert not result["walk"].contains(Point(10, 26))
+    walk = scene_inside.carve(storey(lanes=[LineString([(0, 20), (40, 20)])], rooms=[box(5, 22, 15, 30)]))
+    assert walk.contains(Point(10, 20)) and not walk.contains(Point(10, 26))
 
 
 def test_a_short_way_in_is_floor_and_a_long_one_is_not():
-    corridor = [(5, 20), (35, 20)]
-    _, near = inside(corridors=[corridor], halls=[[(20, 20), (20, 32)]], doors=[(20, 32)])
-    assert near["walk"].contains(Point(20, 28))
-    _, far = inside(corridors=[corridor], halls=[[(20, 20), (20, 40)]], doors=[(20, 40)])
-    assert not far["walk"].contains(Point(20, 28))
+    lane, way = LineString([(5, 20), (35, 20)]), lambda top: LineString([(20, 20), (20, top)])
+    carve = lambda top: scene_inside.carve(storey(lanes=[lane], ways=[way(top)], entrances=[Point(20, top)]))
+    assert carve(32).contains(Point(20, 28))
+    assert not carve(40).contains(Point(20, 28))
 
 
 def test_an_opening_is_square_to_its_wall():
@@ -133,38 +142,42 @@ def test_a_bridge_mapped_again_as_a_building_is_drawn_once():
 
 
 def test_looks_are_checked():
-    issues = scene.validate({**LOOKS, "buildings": {"AA": {"look": "marble"}, "ZZ": {"look": "brick"}}}, {"AA", "BB"}, [polygon(square(0, 0, 5), code="QQ")])
-    errors = [i.message for i in issues if i.severity == "error"]
-    assert len(errors) == 3 and any("marble" in e for e in errors) and any("ZZ" in e for e in errors) and any("QQ" in e for e in errors)
-    assert [i.message for i in issues if i.severity == "warning"] == ["looks.json: BB has no look, using plain brick"]
+    looks = {**LOOKS, "looks": {"brick": {**LOOK, "style": "wavy"}}, "buildings": {"AA": {"interior": "marble"}, "ZZ": {}}}
+    issues = scene.validate(looks, {"AA": EXTERIOR, "BB": EXTERIOR}, [], {"AA", "BB"}, [polygon(square(0, 0, 5), code="QQ")])
+    assert {i.severity for i in issues} == {"error"} and len(issues) == 4
+    assert all(any(word in i.message for i in issues) for word in ("wavy", "marble", "ZZ", "QQ"))
 
 
-HALLS = [polygon([(1, 8), (15, 8), (15, 12), (1, 12), (1, 8)], code="AA", kind="hall"), polygon([(25, 8), (39, 8), (39, 12), (25, 12), (25, 8)], code="AA", kind="hall")]
+HALLS = [box(1, 8, 15, 12), box(25, 8, 39, 12)]
+BETWEEN = LineString([(2, 10), (38, 10)])
 
 
 def test_a_plan_says_how_wide_the_halls_are():
-    corridor = [(2, 10), (38, 10)]
-    mesh, result = inside(corridors=[corridor], traced=HALLS)
+    one = storey(traced=True, halls=HALLS, lanes=[BETWEEN])
+    walk = scene_inside.carve(one)
     # Two 4 m halls, and only the 10 m between them carved at a guess.
-    assert result["source"] == "plan"
-    assert result["walk"].area == pytest.approx(2 * 14 * 4 + 10 * scene_inside.LINK_WIDTH, rel=0.03)
-    assert floor_area(mesh) == pytest.approx(result["walk"].area, rel=0.01)
+    assert walk.area == pytest.approx(2 * 14 * 4 + 10 * scene_inside.LINK_WIDTH, rel=0.03)
+    mesh, source = drawn(one)
+    assert source == "plan"
+    assert floor_area(mesh) == pytest.approx(walk.area, rel=0.01)
 
 
 def test_the_universitys_plans_come_before_any_other():
+    plans = Plans({("AA", "1"): Floor(hall=[[lonlat(h.exterior.coords)] for h in HALLS])})
     other = polygon([(5, 20), (35, 20), (35, 35), (5, 35), (5, 20)], code="AA", kind="hall")
-    alone, both = (read(built(plans=HALLS, interiors=i)[0])[1] for i in ((), (other,)))
-    assert alone == both
-    assert read(built(interiors=(other,))[0])[1] != read(built()[0])[1]
+    meshes = lambda **more: read(built(**more)[0])[1]
+    assert meshes(plans=plans) == meshes(plans=plans, interiors=[other])
+    assert meshes() != meshes(interiors=[other])
 
 
 def test_the_shadow_stays_at_the_foot_of_the_walls():
-    mesh, result = inside(traced=HALLS, corridors=[[(2, 10), (38, 10)]])
+    one = storey(traced=True, halls=HALLS, lanes=[BETWEEN])
+    mesh, _ = drawn(one)
     raw = np.frombuffer(mesh.arrays()[0].tobytes(), dtype=np.uint8).reshape(-1, 32)
     spots = raw[:, :12].copy().view("<f4").reshape(-1, 3)
     shadow = np.abs(spots[:, 2] - 0.03) < 1e-4
     assert shadow.any()
-    walk = result["walk"]
+    walk = scene_inside.carve(one)
     walls, middle = box(0, 0, 40, 40).difference(walk), LineString([(3, 10), (37, 10)])
     for (x, y, _), alpha in zip(spots[shadow], raw[shadow, 19]):
         assert walk.distance(Point(x, y)) < 0.01
@@ -172,3 +185,86 @@ def test_the_shadow_stays_at_the_foot_of_the_walls():
             assert walls.distance(Point(x, y)) < scene_inside.SHADOW
             # So nothing dark lies across the way from one hall to the next.
             assert middle.distance(Point(x, y)) > 0.05
+
+
+def test_every_traced_floor_has_its_own_part_of_the_mesh():
+    ring = lambda shape: [lonlat(shape.exterior.coords)]
+    floors = {("AA", name): Floor(storey=[ring(box(0, 0, 40, 40))], hall=[ring(HALLS[0])]) for name in ("1", "2")}
+    box_ = lonlat([(6, 9), (6, 11), (12, 11), (12, 9)])
+    stair = TracedStair("AA", "1", "2", False, box_, [[*lonlat([(5, 10)])[0], 0], [*lonlat([(13, 10)])[0], 1]])
+    header, _ = read(built(plans=Plans(floors, [stair]))[0])
+    aa, bb = header["buildings"]
+    assert [(f["name"], f["z"]) for f in aa["floors"]] == [("1", 0.0), ("2", 4.0)] and aa["shown"] == 0
+    assert [s["from"] for s in aa["stairs"]] == [0]
+    # Nobody traced BB, so it only has the floor it's shown on.
+    assert [f["name"] for f in bb["floors"]] == ["1"] and bb["stairs"] == []
+    assert header["bridges"][0]["ends"] == [{"building": 0, "floor": 1}]
+    # Under floor 1 there's nothing, and under floor 2 the storey below, closed.
+    assert aa["floors"][0]["under"]["count"] == 0 < aa["floors"][1]["under"]["count"]
+    # Between them, the parts cover the whole mesh and never share any of it.
+    parts = [part for b in (aa, bb) for part in (b["floors"][-1]["under"], *(f["own"] for f in b["floors"]), *b["stairs"])] + header["bridges"]
+    at = 0
+    for part in sorted(parts, key=lambda p: (p["start"], p["count"])):
+        assert part["start"] == at
+        at += part["count"]
+    assert at == header["meshes"]["inside"]["indexCount"]
+
+
+def flight(**more):
+    """A stair 2 m wide and 6 m long, from the ground to 4 m up."""
+    return scene_inside.Stair(**{"box": [(10, 12), (10, 10), (16, 10), (16, 12)], "turns": False, "low": 0.0, "high": 4.0, **more})
+
+
+@pytest.mark.parametrize("turns", [False, True])
+def test_steps_climb_evenly_from_one_floor_to_the_next(turns):
+    steps = flight(turns=turns).steps()
+    tops = [top for _, top in steps]
+    assert tops == sorted(tops) and 0 < tops[0] < 0.6 and 3.4 < tops[-1] < 4
+    assert max(b - a for a, b in zip(tops, tops[1:])) < 0.4
+    assert sum(step.area for step, _ in steps) == pytest.approx(12, rel=0.05)
+    first, last = steps[0][0].centroid.x, steps[-1][0].centroid.x
+    # One that turns back comes out beside its own foot.
+    assert first < 11 and (last < 12 if turns else last > 15)
+
+
+def test_the_floor_is_open_above_a_stair():
+    hall = {"halls": [box(5, 5, 35, 20)]}
+    whole, opened = (floor_area(drawn(storey(traced=True, z=4.0, down=down, **hall))[0], 4.0) for down in ([], [flight()]))
+    assert whole - opened == pytest.approx(12, rel=0.02)
+
+
+def test_the_ground_hides_a_stair_that_goes_down_outside_the_building():
+    def cover(stair):
+        mesh = Mesh()
+        scene_inside.add_cover(mesh, storey(down=[stair]), box(0, 0, 40, 40))
+        return mesh.vertices
+
+    outside = [(38, 12), (38, 10), (44, 10), (44, 12)]
+    hidden = cover(flight(box=outside, low=-4.0, high=0.0))
+    assert hidden and all(rgba[3] == 0 for _, _, rgba, _, _ in hidden)
+    assert all(position[0] >= 40 and position[2] == 0 for position, *_ in hidden)
+    assert cover(flight(box=outside)) == []
+
+
+OUTLINE = box(0, 0, 40, 40)
+BODY = OUTLINE.buffer(-0.5, join_style="mitre")
+
+
+def test_stubs_and_slots_are_tidied_away():
+    hall = box(5, 5, 35, 15)
+    stub, slot = box(20, 5, 20.4, 7), box(10, 15, 10.6, 16.5)
+    tidied = scene_inside.tidied(hall.difference(stub).union(slot), OUTLINE, BODY)
+    assert tidied.symmetric_difference(hall).area < 0.1
+
+
+def test_a_thin_wall_between_two_halls_is_kept():
+    wall = box(20, 5, 20.4, 15)
+    tidied = scene_inside.tidied(box(5, 5, 35, 15).difference(wall), OUTLINE, BODY)
+    assert tidied.intersection(wall).area < 0.1
+
+
+def test_a_door_whose_wall_is_gone_goes_with_it():
+    hall = {"traced": True, "halls": [box(5, 5, 35, 15)]}
+    size = lambda *doors: len(drawn(storey(**hall, doors=[LineString(d) for d in doors]))[0].indices)
+    assert size([(10, 15), (11, 15)]) > size()
+    assert size([(20, 9), (20, 10)]) == size()

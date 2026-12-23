@@ -64,7 +64,7 @@ final class MapControlsView: UIView {
 
     @objc private func togglePitch() {
         guard let camera = mapView.camera.copy() as? MKMapCamera else { return }
-        camera.pitch = mapView.camera.pitch < 1 ? 60 : 0
+        camera.pitch = mapView.camera.pitch < 1 ? CampusMapController.tilt : 0
         mapView.setCamera(camera, animated: true)
     }
 }

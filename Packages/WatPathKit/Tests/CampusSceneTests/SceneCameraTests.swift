@@ -38,24 +38,29 @@ struct BuildingPickerTests {
         [[SIMD2(x, y), SIMD2(x + size, y), SIMD2(x + size, y + size), SIMD2(x, y + size), SIMD2(x, y)]]
     }
     private let picker = BuildingPicker(footprints: [
-        .init(code: "tower", rings: square(-10, -10, 20), height: 40),
-        .init(code: "behind", rings: square(-10, 20, 20), height: 5),
+        .init(code: "tower", rings: square(-10, -10, 20)),
+        .init(code: "behind", rings: square(-10, 20, 20)),
     ])
+
+    private let standing = { (code: String) in code == "tower" ? 40.0 : 5 }
 
     @Test func aTapOnARoofPicksTheBuildingItBelongsTo() throws {
         let tilted = projector(pitch: 60), roof = try #require(tilted.project(SIMD3(0, 0, 40)))
-        #expect(picker.building(at: roof, projector: tilted) == "tower")
+        #expect(picker.building(at: roof, projector: tilted, height: standing) == "tower")
     }
 
-    @Test func cutOpenATapGoesByTheGround() throws {
+    @Test func cutOpenATapGoesByTheFloorShowing() throws {
         let tilted = projector(pitch: 60)
         let roof = try #require(tilted.project(SIMD3(0, 0, 40))), floor = try #require(tilted.project(SIMD3(0, 0, 0)))
-        #expect(picker.building(at: roof, projector: tilted, standing: 0) != "tower")
-        #expect(picker.building(at: floor, projector: tilted, standing: 0) == "tower")
+        #expect(picker.building(at: roof, projector: tilted) { _ in 0 } != "tower")
+        #expect(picker.building(at: floor, projector: tilted) { _ in 0 } == "tower")
+        // A basement is below the ground, and can still be tapped.
+        let basement = try #require(tilted.project(SIMD3(0, 0, -4)))
+        #expect(picker.building(at: basement, projector: tilted) { $0 == "tower" ? -4 : 5 } == "tower")
     }
 
     @Test func aTapOnOpenGroundPicksNothing() throws {
         let flat = projector(), lawn = try #require(flat.project(SIMD3(60, 0, 0)))
-        #expect(picker.building(at: lawn, projector: flat) == nil)
+        #expect(picker.building(at: lawn, projector: flat, height: standing) == nil)
     }
 }

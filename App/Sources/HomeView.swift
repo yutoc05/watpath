@@ -25,6 +25,9 @@ struct HomeView: View {
     private static let modePickerTop = 74.0
     /// On the search field's line, which is free throughout directions.
     private static let modePickerTopInDirections = 13.0
+    /// Below the mode picker.
+    private static let floorPickerTop = 130.0
+    private static let floorPickerTopInDirections = 69.0
 
     @Bindable var model: AppModel
     @State private var cardDetent = PresentationDetent.height(AppModel.cardPeekHeight)
@@ -51,6 +54,14 @@ struct HomeView: View {
                 MapModePicker(mode: $model.mapMode)
                     .padding(.leading, 16)
                     .padding(.top, model.activity == .directions ? Self.modePickerTopInDirections : Self.modePickerTop)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let building = floorPickerBuilding {
+                FloorPicker(building: building, floor: model.floor(of: building)) { model.showFloor($0, in: building.code) }
+                    .padding(.leading, 16)
+                    .padding(.top, model.activity == .directions ? Self.floorPickerTopInDirections : Self.floorPickerTop)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)))
             }
         }
         .overlay(alignment: .bottom) {
@@ -80,6 +91,7 @@ struct HomeView: View {
             .interactiveDismissDisabled()
         }
         .animation(.snappy, value: model.activity)
+        .animation(.snappy, value: floorPickerBuilding?.code)
         .onChange(of: model.activity) { _, activity in
             // Left alone, the keyboard stays up until the search has slid away, nearly a
             // second later.
@@ -95,6 +107,14 @@ struct HomeView: View {
             if isEmpty { cardDetent = .height(AppModel.cardPeekHeight) }
         }
         .task { model.requestLocationPermission() }
+    }
+
+    /// The building whose floors can be picked, if there's one in view with more than one.
+    private var floorPickerBuilding: Building? {
+        guard model.mapMode == .path, [.browsing, .directions, .pickingLocation].contains(model.activity),
+              let building = model.focusedBuilding.flatMap(model.campus.building(code:)), building.drawnFloors.count > 1
+        else { return nil }
+        return building
     }
 
     private func updateCardHeight() {

@@ -1,6 +1,7 @@
 """The tool on a made-up floor plan, since the real ones aren't in git."""
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -9,15 +10,18 @@ for needed in ("cv2", "networkx", "pymupdf", "skimage"):
 
 import numpy as np
 import pymupdf
-from halls import Choice, Traced, trace
+from halls import MOST_TURNING, Choice, Traced, read, runs, shape, turning
 from network import network, straight_in, untie, weld
-from shapely import line_merge
 from shapely.affinity import rotate, translate
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 from sheet import METERS_PER_POINT, Sheet, fit, layer_kind
 from spaces import split
-from tidy import PIXELS_PER_METER, clean, outline, wall_directions
+from stack import stack, wall_points
+from stairs import Flight, join, stairs_between
+from storeys import storey
+from tidy import PIXELS_PER_METER, clean, wall_directions
+from walls import outline
 
 SCALE = 200
 TURN = 27  # degrees the building is turned from the sheet
@@ -76,6 +80,12 @@ def spaces(plan):
     return split(plan, fit(plan, building), building)
 
 
+def trace(spaces, choice):
+    """The floor as if every flight drawn on it turned out to be a stair."""
+    found = read(spaces, choice)
+    return shape(spaces, choice, found, [flight.box for flight in found.flights])
+
+
 def picture_point(spaces, x, y):
     spot = on_map(Point(x, y))
     scaled = PIXELS_PER_METER * spaces.zoom
@@ -111,22 +121,18 @@ def test_halls_have_straight_walls(spaces):
 
 
 def test_a_flight_beside_a_hall_is_found(spaces):
-    (flight,) = trace(spaces, Choice(at=[picture_point(spaces, 25, 10.5)])).stairs
-    assert flight.intersection(on_map(STAIRS)).area > 0.75 * STAIRS.area
-    assert flight.area < 1.3 * STAIRS.area
+    [flight] = read(spaces, Choice(at=[picture_point(spaces, 25, 10.5)])).flights
+    assert flight.box.intersection(on_map(STAIRS)).area > 0.75 * STAIRS.area
+    assert flight.box.area < 1.3 * STAIRS.area
+    # It climbs across its treads, which here is along the building.
+    assert abs((flight.heading - TURN + 90) % 180 - 90) < 3
 
 
 def test_a_dropped_area_has_no_hall_or_stairs(spaces):
     corners = [picture_point(spaces, x, y) for x, y in ((-1, 12), (12, 12), (12, 18), (-1, 18))]
-    traced = trace(spaces, Choice(at=[picture_point(spaces, 25, 10.5)], drop=[corners]))
-    assert traced.stairs == []
-    assert unary_union(traced.halls).intersection(on_map(box(0, 12.5, 12, 17))).area < 1
-
-
-def test_a_dropped_landing_stays_dropped(spaces):
-    foot = [picture_point(spaces, x, y) for x, y in ((4.8, 12.3), (11.8, 12.3), (11.8, 16.8), (4.8, 16.8))]
-    halls = unary_union(trace(spaces, Choice(at=[picture_point(spaces, 25, 10.5)], drop=[foot])).halls)
-    assert halls.intersection(on_map(box(6, 13.5, 11, 16))).area < 1
+    choice = Choice(at=[picture_point(spaces, 25, 10.5)], drop=[corners])
+    assert read(spaces, choice).flights == []
+    assert unary_union(trace(spaces, choice).halls).intersection(on_map(box(0, 12.5, 12, 17))).area < 1
 
 
 def test_lines_go_around_an_open_stairwell(spaces):
@@ -165,6 +171,81 @@ def test_walking_lines_run_down_the_hall(spaces):
     assert lines.length > 30
     assert lines.difference(unary_union(traced.halls).buffer(0.1)).length < 0.5
     assert lines.distance(on_map(Point(25, 10.5))) < 0.4
+
+
+def test_doors_are_where_the_walls_have_gaps(spaces):
+    doors = trace(spaces, Choice(at=[picture_point(spaces, 25, 10.5)])).doors
+    for x, y in ((20.5, 9), (30.5, 12)):
+        spot = on_map(Point(x, y))
+        assert any(door.distance(spot) < 0.4 and 0.6 < door.length < 1.6 for door in doors)
+    assert all(on_map(Point(35, 9)).distance(door) > 2 for door in doors)
+
+
+def test_a_storey_covers_what_its_outer_walls_go_around(spaces):
+    building = on_map(Polygon(SHELL))
+    assert unary_union(storey(spaces, building)).symmetric_difference(building).area < 1
+    # The same drawing under a building mapped much bigger only fills its own part of it.
+    bigger = on_map(box(0, 0, 40, 60))
+    wide = replace(spaces, inside=np.ones_like(spaces.inside))
+    drawn = unary_union(storey(wide, bigger))
+    assert drawn.symmetric_difference(building).area < 0.1 * building.area
+    assert unary_union(storey(wide, bigger, whole=True)).equals(bigger)
+
+
+def test_a_floor_is_laid_over_the_one_below_it(plan):
+    placed = fit(plan, on_map(Polygon(SHELL)))
+    below = placed(wall_points(plan, 0.3 / (SCALE * METERS_PER_POINT)))
+    # Told only the scale is off by half, it finds the same place again.
+    again, agreement = stack(plan, below, replace(placed, scale=placed.scale * 2))
+    assert agreement > 0.9
+    assert again.scale == pytest.approx(placed.scale, rel=0.01)
+    corners = np.array([(60, 500), (300, 400)])
+    assert np.abs(again(corners) - placed(corners)).max() < 0.3
+
+
+def flight(low=0.0, high=6.0, left=0.0, right=1.5, ends=(1.0, 0.0)):
+    return Flight(0.0, low, high, left, right, ends)
+
+
+def test_a_stair_stepped_onto_at_opposite_ends_runs_straight():
+    stair = join(("1", flight(ends=(1, 0))), ("2", flight(ends=(0, 1))))
+    assert (stair.lower, stair.upper, stair.turns) == ("1", "2", False)
+    assert [round(x, 1) for x, _, _ in stair.path] == [-0.4, 0, 6, 6.4]
+    assert [up for *_, up in stair.path] == [0, 0, 1, 1]
+
+
+def test_a_stair_stepped_onto_at_one_end_turns_back():
+    stair = join(("1", flight(right=3, ends=(0, 1))), ("2", flight(right=3, ends=(0, 1))))
+    assert stair.turns
+    first, *_, last = stair.path
+    # In and out at the same end, one flight up and the other back, with a landing halfway.
+    assert first[0] == pytest.approx(last[0]) and abs(first[1] - last[1]) == pytest.approx(1.5)
+    assert max(stair.path, key=lambda p: -p[0])[2] == 0.5
+
+
+def test_drawings_in_different_places_are_different_stairs():
+    assert join(("1", flight()), ("2", flight(left=10, right=11.5))) is None
+    found = stairs_between([("1", [flight()]), ("2", [flight(ends=(0, 1)), flight(left=10, right=11.5)]), ("3", [flight(left=10, right=11.5, ends=(0, 1))])])
+    assert [(s.lower, s.upper) for s in found] == [("1", "2"), ("2", "3")]
+
+
+def test_a_partition_is_read_as_its_straight_walls():
+    mark = np.zeros((80, 160), bool)
+    mark[10:14, 5:150] = True  # 12 m of wall along
+    mark[10:70, 80:84] = True  # and 5 m across it
+    mark[40:46, 20:26] = True  # lettering
+    walls = runs(mark, [0.0])
+    assert len(walls) == 2
+    lengths = sorted(np.linalg.norm(corners[1] - corners[0]) / PIXELS_PER_METER for corners in walls)
+    assert lengths == pytest.approx([60 / PIXELS_PER_METER, 145 / PIXELS_PER_METER], abs=0.5)
+
+
+def test_doors_ajar_turn_more_than_a_curved_wall():
+    around = np.linspace(0, math.pi, 12)
+    curve = np.concatenate([np.stack([np.cos(around), np.sin(around)], 1) * r for r in (10, 9.7)])
+    curve[12:] = curve[12:][::-1]
+    zigzag = np.array([(x, x % 2) for x in range(14)] + [(x, x % 2 + 0.2) for x in range(13, -1, -1)], float)
+    assert turning(curve) < MOST_TURNING < turning(zigzag)
 
 
 def test_a_door_swing_is_filled_and_a_doorway_cut_off():
@@ -214,57 +295,65 @@ def test_a_bridge_that_ends_outside_the_wall_is_met_straight_through_it():
     assert line[1] == pytest.approx((9.6, 5))
 
 
-def joined(traced, bridges=(), mapped=(), ways=()):
-    outlines = {"AA": box(0, 0, 40, 20), "BB": box(60, 0, 100, 20), "CC": box(100.2, 0, 140, 20)}
-    lines, notes = network(traced, outlines, [LineString(m) for m in mapped], list(bridges), dict(ways))
-    return unary_union([LineString(line) for line in lines]), notes
+OUTLINES = {"AA": box(0, 0, 40, 20), "BB": box(60, 0, 100, 20), "CC": box(100.2, 0, 140, 20)}
+
+
+def joined(floors, bridges=(), mapped=(), links=(), stairs=(), ways=()):
+    """Each floor's lines as one shape, by "AA 1", and the notes."""
+    level = lambda name: tuple(name.split())
+    ends = lambda joint: {**joint, "ends": tuple(level(end) for end in joint["ends"])}
+    lines, notes = network(
+        {level(name): floor for name, floor in floors.items()}, OUTLINES, [LineString(m) for m in mapped],
+        [ends(b) for b in bridges], [{"ends": (level(a), level(b))} for a, b in links], [ends(s) for s in stairs],
+        {level(name): own for name, own in dict(ways).items()},
+    )
+    return {" ".join(name): unary_union([LineString(line) for line in own]) for name, own in lines.items()}, notes
 
 
 def hall(x0, x1, y=10.0):
-    return Traced([box(x0, y - 1.5, x1, y + 1.5)], [], [LineString([(x0 + 1, y), (x1 - 1, y)])])
+    return Traced([box(x0, y - 1.5, x1, y + 1.5)], [LineString([(x0 + 1, y), (x1 - 1, y)])])
 
 
 def test_halls_reach_the_bridge_between_them():
-    bridge = {"points": [(40, 10), (60, 10)], "ends": ("AA", "BB"), "name": "bridge"}
-    walked, notes = joined({"AA": hall(0, 40), "BB": hall(60, 100)}, [bridge])
-    assert walked.distance(Point(40, 10)) < 0.01 and walked.distance(Point(60, 10)) < 0.01
+    bridge = {"points": [(40, 10), (60, 10)], "ends": ("AA 2", "BB 1"), "name": "bridge"}
+    walked, notes = joined({"AA 1": hall(0, 40), "AA 2": hall(0, 40), "BB 1": hall(60, 100)}, [bridge])
+    assert walked["AA 2"].distance(Point(40, 10)) < 0.01 and walked["BB 1"].distance(Point(60, 10)) < 0.01
+    # The floor it doesn't leave from isn't drawn out to it.
+    assert walked["AA 1"].distance(Point(40, 10)) > 0.5
     assert notes == []
 
 
-def test_a_mapped_way_into_the_building_next_door_is_kept():
-    walked, _ = joined({"BB": hall(60, 100), "CC": hall(100.2, 140)}, mapped=[[(80, 10), (120, 10)]])
-    assert LineString([(80, 10), (120, 10)]).difference(walked.buffer(0.3)).length < 0.01
+def test_halls_reach_the_stairs_on_both_floors():
+    stair = {"points": [(20, 12), (26, 12)], "ends": ("AA 1", "AA 2"), "name": "the stairs", "box": box(20.4, 11.2, 25.6, 12.8)}
+    walked, notes = joined({"AA 1": hall(0, 40), "AA 2": hall(0, 40)}, stairs=[stair])
+    assert walked["AA 1"].distance(Point(20, 12)) < 0.01 and walked["AA 2"].distance(Point(26, 12)) < 0.01
+    assert notes == []
+
+
+def test_linked_floors_meet_where_the_mapped_corridor_goes_through():
+    floors = {"BB 1": hall(60, 100), "CC 1": hall(100.2, 140), "CC 2": hall(100.2, 140)}
+    walked, notes = joined(floors, mapped=[[(80, 10), (120, 10)]], links=[("BB 1", "CC 1")])
+    assert notes == []
+    assert walked["BB 1"].distance(walked["CC 1"]) < 0.01
+    assert walked["BB 1"].distance(walked["CC 2"]) > 0.5
 
 
 def test_a_marked_way_joins_two_buildings():
-    halls = {"BB": hall(60, 100), "CC": hall(100.2, 140, y=16)}
-    walked, _ = joined(halls, ways={"BB": [[(98, 12), (103, 14)]]})
-    assert line_merge(walked).geom_type == "LineString"
-    assert walked.distance(Point(63, 10)) < 0.1 and walked.distance(Point(137, 16)) < 0.1
+    halls = {"BB 1": hall(60, 100), "CC 1": hall(100.2, 140, y=16)}
+    walked, _ = joined(halls, links=[("BB 1", "CC 1")], ways={"BB 1": [[(98, 12), (103, 14)]]})
+    assert walked["BB 1"].distance(walked["CC 1"]) < 0.01
+    assert walked["BB 1"].distance(Point(63, 10)) < 0.1 and walked["CC 1"].distance(Point(137, 16)) < 0.1
 
 
-def test_a_marked_way_joins_halls_of_one_building():
-    apart = Traced(
-        [box(0, 8, 14, 11), box(26, 8, 40, 11)],
-        [],
-        [LineString([(1, 9.5), (13, 9.5)]), LineString([(27, 9.5), (39, 9.5)])],
-    )
-    assert any("left out" in note for note in joined({"AA": apart})[1])
-    walked, notes = joined({"AA": apart}, ways={"AA": [[(14, 12), (26, 12)]]})
-    assert notes == [] and walked.distance(Point(20, 12)) < 0.01
-
-
-def test_a_building_with_no_plan_keeps_its_mapped_corridors():
-    walked, _ = joined({"AA": hall(0, 40)}, mapped=[[(62, 5), (98, 5)]])
-    assert walked.distance(Point(80, 5)) < 0.01
+def test_a_marked_way_joins_halls_of_one_floor():
+    apart = Traced([box(0, 8, 14, 11), box(26, 8, 40, 11)], [LineString([(1, 9.5), (13, 9.5)]), LineString([(27, 9.5), (39, 9.5)])])
+    assert any("left out" in note for note in joined({"AA 1": apart})[1])
+    walked, notes = joined({"AA 1": apart}, ways={"AA 1": [[(14, 12), (26, 12)]]})
+    assert notes == [] and walked["AA 1"].distance(Point(20, 12)) < 0.01
 
 
 def test_a_hall_nothing_leads_to_is_left_out_and_reported():
-    lost = Traced(
-        [box(0, 8, 25, 11), box(36, 0, 39, 5)],
-        [],
-        [LineString([(1, 9.5), (24, 9.5)]), LineString([(37.5, 0.5), (37.5, 4.5)])],
-    )
-    walked, notes = joined({"AA": lost})
-    assert walked.distance(Point(37.5, 2)) > 5
-    assert len(notes) == 1 and notes[0].startswith("AA: left out 4 m")
+    lost = Traced([box(0, 8, 25, 11), box(36, 0, 39, 5)], [LineString([(1, 9.5), (24, 9.5)]), LineString([(37.5, 0.5), (37.5, 4.5)])])
+    walked, notes = joined({"AA 1": lost})
+    assert walked["AA 1"].distance(Point(37.5, 2)) > 5
+    assert len(notes) == 1 and notes[0].startswith("AA 1: left out 4 m")

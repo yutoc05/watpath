@@ -21,6 +21,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private static let logger = Logger(subsystem: "ca.yutochau.watpath", category: "map")
     /// How far inside a building "choose location inside the path" puts the pin.
     private static let snapInset = 3.0
+    /// How far the map leans back at first, in degrees, so buildings stand up from it.
+    static let tilt = 45.0
     /// Picking a spot indoors means seeing the lines, so the map comes in at least this close.
     private static let pickingDistance = 700.0
     /// How close to look when the pin starts where the phone is.
@@ -33,6 +35,16 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private static let routeMargin = CGSize(width: 64, height: 36)
     /// How close and how far to come when framing a route, in meters.
     private static let routeDistances = 180.0...3_000.0
+    /// How many frames after MapKit reports a camera the street map is on screen as seen from
+    /// it. Everything of ours waits as long, or it would slide against the streets as the
+    /// map moves. Measured with tools/pan_lag; `-mapFrameDelay 0` turns the wait off.
+    private static let mapFrameDelay = UserDefaults.standard.object(forKey: "mapFrameDelay").map { _ in UserDefaults.standard.integer(forKey: "mapFrameDelay") } ?? 2
+    /// How fast a building changes floors: the share of the way left shrinks by a factor of
+    /// e this many times a second.
+    private static let floorRate = 9.0
+    /// Below this camera distance, the building in the middle of the screen is the one being
+    /// looked at.
+    private static let focusDistance = 480.0
 
     let mapView = MKMapView()
     var onSelect: ((Place?) -> Void)?
@@ -40,6 +52,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     var onPickerCoordinateChange: ((GeoCoordinate) -> Void)?
     /// Screen point (in this view) where MapKit keeps the camera center.
     var onAnchorChange: ((CGPoint) -> Void)?
+    /// The building being looked at in the Path Map, or nil when that's all of campus.
+    var onFocus: ((String?) -> Void)?
     /// While navigating: what's left of the route, whenever the card would show a change.
     var onNavigationStatus: ((AppModel.NavigationStatus, Bool) -> Void)?
     /// Height of the card over the bottom of the map; selections and routes are framed above it.
@@ -69,8 +83,16 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private let campusScene = CampusSceneView()
     private let overlay: CampusOverlayView
     private var picker: BuildingPicker
-    /// Building code → index in the 3D scene, once that has loaded.
-    private var sceneIndices: [String: Int] = [:]
+    /// Which floor every building is cut open at, once the 3D scene has loaded.
+    private var cutaway: Cutaway?
+    /// Where the buildings' roofs are, in meters, by code.
+    private var roofs: [String: Double] = [:]
+    /// Floors to show other than the usual ones, by building code.
+    private var floors: [String: String] = [:]
+    private var usualFloors: [String: String]
+    private var focus: String?
+    private var focusedCamera: MapCameraState?
+    private var focusedSelection: Place?
     private let navigationOverlay = NavigationOverlayView()
     private var mode = AppModel.MapMode.street
     /// Whether buildings are open, or opening. Navigation closes them outdoors.
@@ -78,6 +100,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// How far open they are, from 0 (Street Map) to 1 (Path Map), at a steady pace.
     private var openness = 0.0
     private var displayLink: CADisplayLink?
+    /// What there was to draw at the end of each of the last few frames, newest last.
+    private var moments: [Moment] = []
     private var lastFrame: CFTimeInterval?
     /// Everything that moves during navigation. Nil the rest of the time.
     private var rig: NavigationRig?
@@ -99,17 +123,22 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// One finger of a pinch can register as a drag first, and lifting it mustn't flick.
     private var touchIsPinch = false
 
+    private struct Moment {
+        var camera: MapCameraState
+        var pose: NavigationRig.Pose?
+    }
+
     private enum ScrubAxis {
         case walk, turn
     }
     private let pathPan = UIPanGestureRecognizer()
-    /// While panning the Path Map: the map-plane point the finger is holding.
-    private var pathPanAnchor: SIMD2<Double>?
+    /// While panning the Path Map: the point the finger is holding.
+    private var pathPanAnchor: SIMD3<Double>?
     /// Building outlines on the map plane, for hit-testing taps and snapping.
     private let outlines: [(code: String, rings: [[SIMD2<Double>]])]
-    /// Everything the Path Map draws a line for, and the buildings with none of those
-    /// inside: the places a pin can stand when it needs to be somewhere walkable.
-    private let walkableLines: [[SIMD2<Double>]]
+    /// Everywhere indoors with a way through, and the buildings with none: the places a pin
+    /// can stand when it needs to be somewhere walkable.
+    private let walkableLines: [(corridor: Corridor?, points: [SIMD2<Double>])]
     private let linelessOutlines: [[[SIMD2<Double>]]]
     private var appliedSelection: Place?
     private var appliedCameraRequest: UUID?
@@ -123,12 +152,15 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         outlines = campus.buildings.map { building in
             (building.code, building.parts.flatMap { part in ([part.outline] + part.holes).map { $0.map(plane.planar) } })
         }
-        picker = BuildingPicker(footprints: outlines.map { .init(code: $0.code, rings: $0.rings, height: 0) })
-        let lines = (campus.corridors + campus.connections.flatMap { $0.paths.map(\.points) }).map { $0.map(plane.planar) }
+        picker = BuildingPicker(footprints: outlines.map { .init(code: $0.code, rings: $0.rings) })
+        usualFloors = Dictionary(uniqueKeysWithValues: campus.buildings.map { ($0.code, $0.shown) })
+        let lines = campus.corridors.map { (corridor: Corridor?.some($0), points: $0.points.map(plane.planar)) }
+            + campus.connections.flatMap(\.paths).map { (corridor: nil, points: $0.points.map(plane.planar)) }
         walkableLines = lines
-        linelessOutlines = outlines.map(\.rings).filter { rings in
-            !lines.contains { line in line.contains { PolygonGeometry.contains(rings, $0) } }
-        }
+        let traced = Set(campus.corridors.compactMap(\.building))
+        linelessOutlines = outlines.filter { outline in
+            !traced.contains(outline.code) && !lines.contains { line in line.points.contains { PolygonGeometry.contains(outline.rings, $0) } }
+        }.map(\.rings)
         super.init(frame: .zero)
 
         mapView.delegate = self
@@ -136,7 +168,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         mapView.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat)
         mapView.overrideUserInterfaceStyle = .light
         mapView.showsUserLocation = true
-        mapView.camera = MKMapCamera(lookingAtCenter: Self.campusCenter(campus).clCoordinate, fromDistance: 2_400, pitch: 0, heading: 0)
+        mapView.camera = MKMapCamera(lookingAtCenter: Self.campusCenter(campus).clCoordinate, fromDistance: 2_400, pitch: Self.tilt, heading: 0)
         addSubview(mapView)
 
         addSubview(overlay)
@@ -217,9 +249,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     func loadScene(from directory: URL) async {
         do {
             let (renderer, scene) = try await SceneRenderer.load(from: directory)
-            sceneIndices = Dictionary(uniqueKeysWithValues: scene.buildings.enumerated().map { ($1.code, $0) })
-            picker = BuildingPicker(footprints: outlines.map { .init(code: $0.code, rings: $0.rings, height: scene.height(of: $0.code)) })
-            overlay.setHeights(scene.height)
+            roofs = Dictionary(uniqueKeysWithValues: scene.buildings.map { ($0.code, $0.height) })
+            cutaway = Cutaway(scene)
+            moveFloors(seconds: .infinity)
             campusScene.show(renderer)
             syncOverlays()
             UIView.animate(withDuration: 0.4) { self.campusScene.alpha = 1 }
@@ -235,6 +267,12 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         mode = newMode
         enableMapGestures()
         open(mode == .path, animated: animated)
+        if isPicking { snapPickerIntoPathIfNeeded() }
+    }
+
+    func apply(floors newFloors: [String: String]) {
+        guard newFloors != floors else { return }
+        floors = newFloors
         if isPicking { snapPickerIntoPathIfNeeded() }
     }
 
@@ -300,7 +338,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         // The route's extent along the screen's axes, which the heading turns.
         let heading = mapView.camera.heading * .pi / 180
         let right = SIMD2(cos(heading), -sin(heading)), up = SIMD2(sin(heading), cos(heading))
-        let points = route.points.map(plane.planar)
+        let points = route.points.map { plane.planar($0.coordinate) }
         let across = points.map { ($0 * right).sum() }, along = points.map { ($0 * up).sum() }
         guard let west = across.min(), let east = across.max(), let south = along.min(), let north = along.max() else { return }
         let middle = right * ((west + east) / 2) + up * ((south + north) / 2)
@@ -322,13 +360,86 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         if rig != nil { advanceNavigation(seconds: seconds) }
         let step = seconds / Self.revealSeconds
         openness = isOpen ? min(openness + step, 1) : max(openness - step, 0)
+        moveFloors(seconds: UIAccessibility.isReduceMotionEnabled ? .infinity : seconds)
+        moments.append(Moment(camera: currentCamera, pose: rig?.pose))
+        if moments.count > Self.mapFrameDelay + 1 { moments.removeFirst() }
         syncOverlays()
+        updateFocus()
     }
 
-    /// Redraws what we draw ourselves from MapKit's current camera.
+    /// Moves every building on toward the floor it should show.
+    private func moveFloors(seconds: Double) {
+        guard var cutaway else { return }
+        var targets = usualFloors.merging(floors) { $1 }.compactMap { code, name -> (building: Int, level: Double)? in
+            guard let building = cutaway.index(of: code), let level = cutaway.level(of: name, in: building) else { return nil }
+            return (building, level)
+        }
+        if let rig {
+            // On stairs, the building opens up at the pace of the climb.
+            for floor in rig.pose.floors {
+                guard let building = cutaway.index(of: floor.building),
+                      let from = cutaway.level(of: floor.from, in: building), let to = cutaway.level(of: floor.to, in: building)
+                else { continue }
+                targets.removeAll { $0.building == building }
+                targets.append((building, from + (to - from) * floor.share))
+            }
+        }
+        let share = 1 - exp(-seconds * Self.floorRate)
+        for (building, level) in targets {
+            let left = level - cutaway[building]
+            cutaway[building] = abs(left) < 0.004 ? level : cutaway[building] + left * share
+        }
+        self.cutaway = cutaway
+    }
+
+    /// How high a building stands now: its roof, or where it's cut open.
+    private func height(of code: String) -> Double {
+        let roof = roofs[code] ?? 0
+        guard openness > 0, let cutaway, let building = cutaway.index(of: code) else { return roof }
+        return roof + (cutaway.top(building) - roof) * reveal
+    }
+
+    /// How high someone at a spot on the map stands, as far as the map shows: on the floor
+    /// it's cut open at, in a building, or on the ground.
+    private func standingHeight(at point: SIMD2<Double>) -> Double {
+        guard openness > 0, let cutaway,
+              let code = outlines.first(where: { PolygonGeometry.contains($0.rings, point) })?.code,
+              let building = cutaway.index(of: code)
+        else { return 0 }
+        return cutaway.ground(building) * reveal
+    }
+
+    /// Works out which building is being looked at, when the camera has moved.
+    private func updateFocus() {
+        let camera = currentCamera
+        guard camera != focusedCamera || isOpen != (focusedCamera != nil) || focusedSelection != appliedSelection else { return }
+        focusedCamera = isOpen ? camera : nil
+        focusedSelection = appliedSelection
+        var code: String?
+        if isOpen, rig == nil {
+            code = switch appliedSelection {
+            case .campus(.building(let selected)): selected
+            case .campus(.door(let id)): campus.door(id: id)?.building
+            default: nil
+            }
+            if code == nil, camera.distance < Self.focusDistance {
+                let middle = isPicking ? SIMD2(Double(bounds.midX) + cameraAnchor.x, Double(bounds.midY) + cameraAnchor.y) : SIMD2(Double(visibleBand.midX), Double(visibleBand.midY))
+                code = picker.building(at: middle, projector: projector(for: camera), height: height(of:))
+            }
+        }
+        guard code != focus else { return }
+        focus = code
+        Task { @MainActor [weak self] in self?.onFocus?(code) }
+    }
+
+    /// Redraws what we draw ourselves, from the camera that Apple's map on screen is seen
+    /// from. That's a little behind the one MapKit reports, unless we cover the map entirely.
     private func syncOverlays() {
         guard bounds.height > 0 else { return }
-        let state = currentCamera
+        let now = Moment(camera: currentCamera, pose: rig?.pose)
+        if !moments.isEmpty { moments[moments.count - 1] = now }
+        let moment = openness < 1 ? moments.first ?? now : now
+        let state = moment.camera, pose = rig == nil ? nil : moment.pose ?? now.pose
         let projector = projector(for: state)
         // Close up, a highlighted destination would fill the screen. The flag marks it.
         let selection = rig == nil ? appliedSelection : nil
@@ -337,18 +448,19 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         campusScene.update(SceneRenderer.Frame(
             camera: SceneCamera(projector),
             reveal: reveal,
-            selected: building.flatMap { sceneIndices[$0] },
-            walker: rig?.pose.walker
+            selected: building.flatMap { cutaway?.index(of: $0) },
+            walker: pose?.walker,
+            cutaway: cutaway
         ))
         overlay.update(
-            projector: projector,
+            CampusOverlayView.Frame(projector: projector, distance: state.distance, reveal: reveal, cutaway: cutaway),
             plane: plane,
-            distance: state.distance,
-            reveal: reveal,
             selection: selection,
-            userLocation: mapView.userLocation.location
+            userLocation: mapView.userLocation.location,
+            height: height(of:),
+            standing: standingHeight(at:)
         )
-        if let pose = rig?.pose { navigationOverlay.update(projector: projector, pose: pose) }
+        if let pose { navigationOverlay.update(projector: projector, pose: pose, cutaway: reveal > 0.5 ? cutaway : nil) }
     }
 
     /// While Apple's map shows around the campus, its logo and legal link have to show too,
@@ -382,7 +494,11 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         var candidates = (pickerSnapsToLines ? linelessOutlines : outlines.map(\.rings)).map {
             PolygonGeometry.nearestPointInside($0, center, inset: Self.snapInset)
         }
-        if pickerSnapsToLines, let onLine = PolygonGeometry.nearestPoint(onLines: walkableLines, to: center) {
+        let lines = walkableLines.filter { line in
+            guard let corridor = line.corridor, let code = corridor.building else { return true }
+            return corridor.floor == floors[code] ?? usualFloors[code]
+        }.map(\.points)
+        if pickerSnapsToLines, let onLine = PolygonGeometry.nearestPoint(onLines: lines, to: center) {
             candidates.append(onLine)
         }
         guard let target = candidates.min(by: { length($0 - center) < length($1 - center) }) else { return }
@@ -419,7 +535,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             navigationOverlay.hide()
             open(mode == .path, animated: true)
             // Back to looking at the destination from above, clear of its card.
-            if let end = selectionCoordinate { mapView.setCamera(camera(showing: end, distance: Self.arrivalDistance, pitch: 0), animated: true) }
+            if let end = selectionCoordinate { mapView.setCamera(camera(showing: end, distance: Self.arrivalDistance, pitch: Self.tilt), animated: true) }
         }
         let navigating = rig != nil
         overlay.hidesDoors = navigating
@@ -480,7 +596,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         guard let rig else { return 0 }
         let screen = SIMD2(Double(bounds.midX), Double(bounds.height) * rig.tuning.walkerHeight)
         let projector = projector(for: currentCamera)
-        guard let here = projector.unproject(screen), let next = projector.unproject(screen + SIMD2(0, 1)) else { return 0 }
+        let height = rig.pose.walker.z
+        guard let here = projector.unproject(screen, height: height), let next = projector.unproject(screen + SIMD2(0, 1), height: height) else { return 0 }
         return length(SIMD2(here.x - next.x, here.y - next.y)) * rig.tuning.dragGain
     }
 
@@ -559,22 +676,21 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private func camera(showing coordinate: GeoCoordinate, distance: Double, pitch: CGFloat? = nil) -> MKMapCamera {
         let band = visibleBand
         let state = cameraState(
-            drawing: plane.planar(coordinate),
+            drawing: SIMD3(plane.planar(coordinate), 0),
             at: SIMD2(Double(band.midX), Double(band.midY)),
             distance: distance,
             heading: mapView.camera.heading,
             pitch: Double(pitch ?? mapView.camera.pitch)
         )
-        return MKMapCamera(lookingAtCenter: state.center.clCoordinate, fromDistance: distance, pitch: state.pitch, heading: state.heading)
+        return MKMapCamera(lookingAtCenter: state.center.clCoordinate, fromDistance: state.distance, pitch: state.pitch, heading: state.heading)
     }
 
     /// The camera that draws `target` at the screen point `screen`.
-    private func cameraState(drawing target: SIMD2<Double>, at screen: SIMD2<Double>, distance: Double, heading: Double, pitch: Double) -> MapCameraState {
-        var state = MapCameraState(center: plane.coordinate(fromPlanar: target), distance: distance, heading: heading, pitch: pitch)
-        if let ground = projector(for: state).unproject(screen) {
-            state.center = plane.coordinate(fromPlanar: target + (target - SIMD2(ground.x, ground.y)))
-        }
-        return state
+    private func cameraState(drawing target: SIMD3<Double>, at screen: SIMD2<Double>, distance: Double, heading: Double, pitch: Double) -> MapCameraState {
+        MapCameraState(
+            drawing: target, at: screen, distance: distance, heading: heading, pitch: pitch,
+            plane: plane, model: .measured, viewportSize: viewportSize, anchor: cameraAnchor
+        )
     }
 
     /// Camera distance that fits the building across a portrait screen. MapKit's
@@ -601,7 +717,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     // MARK: MKMapViewDelegate
 
     func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-        syncOverlays()  // as soon as MapKit moves, for the least lag behind the finger
+        syncOverlays()  // in the Path Map, as soon as the camera moves, for the least lag behind the finger
         controls.updatePitchButton()
         if isPicking {
             onPickerCoordinateChange?(GeoCoordinate(mapView.centerCoordinate))
@@ -641,14 +757,16 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
                 return
             }
             let projector = projector(for: MapCameraState(mapView.camera))
-            guard let under = projector.unproject(SIMD2(Double(point.x), Double(point.y))) else { return }
+            let finger = SIMD2(Double(point.x), Double(point.y))
             guard let anchor = pathPanAnchor else {
-                pathPanAnchor = SIMD2(under.x, under.y)
+                // Whatever floor it landed on is what it holds.
+                let floor = picker.building(at: finger, projector: projector, height: height(of:)).flatMap { cutaway?.index(of: $0) }
+                pathPanAnchor = projector.unproject(finger, height: floor.flatMap { cutaway?.ground($0) } ?? 0)
                 return
             }
-            // Moving the camera across the flat map moves every ground point equally.
-            guard let camera = mapView.camera.copy() as? MKMapCamera else { return }
-            let center = plane.planar(GeoCoordinate(camera.centerCoordinate)) + anchor - SIMD2(under.x, under.y)
+            // Moving the camera across the map moves everything at one height equally.
+            guard let under = projector.unproject(finger, height: anchor.z), let camera = mapView.camera.copy() as? MKMapCamera else { return }
+            let center = plane.planar(GeoCoordinate(camera.centerCoordinate)) + SIMD2(anchor.x - under.x, anchor.y - under.y)
             camera.centerCoordinate = plane.coordinate(fromPlanar: center).clCoordinate
             mapView.setCamera(camera, animated: false)
         default:
@@ -666,7 +784,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             keepVisible(door.coordinate)
             return
         }
-        let code = picker.building(at: SIMD2(Double(point.x), Double(point.y)), projector: projector(for: currentCamera), standing: 1 - reveal)
+        let code = picker.building(at: SIMD2(Double(point.x), Double(point.y)), projector: projector(for: currentCamera), height: height(of:))
         let selection = code.map { Place.campus(.building(code: $0)) }
         guard selection != appliedSelection else { return }
         onSelect?(selection)

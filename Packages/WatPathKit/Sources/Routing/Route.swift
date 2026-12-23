@@ -10,11 +10,15 @@ public struct Route: Sendable, Identifiable, Equatable {
         case mostIndoor = "Most indoor"
     }
 
-    /// A stretch of one kind, in walking order.
+    /// A stretch of one kind on one floor, in walking order. Each stair is its own.
     public struct Span: Sendable, Equatable {
         public var kind: WalkGraph.Edge.Kind
-        public var points: [GeoCoordinate]
-        /// Meters.
+        public var points: [RoutePoint]
+        /// The floors it starts and ends on: nil outdoors. They're only different for stairs,
+        /// and for what joins two buildings.
+        public var from: WalkGraph.Level?
+        public var to: WalkGraph.Level?
+        /// Meters across the ground.
         public var length: Double
         /// How long it takes, including any door and stairs along it.
         public var seconds: Double
@@ -29,7 +33,7 @@ public struct Route: Sendable, Identifiable, Equatable {
     public var insideLength: Double
     public var outsideLength: Double
     public var seconds: Double
-    /// Storeys climbed or descended, as far as anyone knows.
+    /// Storeys climbed or descended.
     public var storeys: Double
     /// Buildings passed through, in order.
     public var buildings: [String]
@@ -37,12 +41,28 @@ public struct Route: Sendable, Identifiable, Equatable {
     var edges: Set<Int>
 
     /// The whole line, from start to finish.
-    public var points: [GeoCoordinate] {
-        var line: [GeoCoordinate] = []
+    public var points: [RoutePoint] {
+        var line: [RoutePoint] = []
         for point in spans.flatMap(\.points) where line.last != point {
             line.append(point)
         }
         return line
+    }
+
+    /// The floor it covers the most ground on in each building, by code.
+    public var mainFloors: [String: String] {
+        var walked: [WalkGraph.Level: Double] = [:]
+        for span in spans where span.kind == .corridor {
+            if let level = span.from { walked[level, default: 0] += span.length }
+        }
+        return Dictionary(grouping: walked, by: \.key.building).compactMapValues { floors in
+            floors.max { ($0.value, $1.key.floor) < ($1.value, $0.key.floor) }?.key.floor
+        }
+    }
+
+    /// The last floor it's on indoors.
+    public var lastLevel: WalkGraph.Level? {
+        spans.last { $0.to != nil }?.to
     }
 
     /// How much of the walk is indoors, from 0 to 1.

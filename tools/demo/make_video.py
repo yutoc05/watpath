@@ -171,7 +171,7 @@ def compose_main(phone, spans, stage, mask, captions):
     length = duration(phone)
     inputs = ["-loop", "1", "-t", f"{length:.3f}", "-i", stage, "-i", phone,
               "-loop", "1", "-t", f"{length:.3f}", "-i", mask]
-    graph = [f"[2:v]format=gray[mask]", f"[1:v][mask]alphamerge[screen]",
+    graph = ["[2:v]format=gray[mask]", "[1:v][mask]alphamerge[screen]",
              f"[0:v][screen]overlay={PHONE['x']}:{PHONE['y']}:shortest=1[v0]"]
     for i, (key, start, end) in enumerate(spans):
         inputs += ["-loop", "1", "-t", f"{length:.3f}", "-i", captions[key]]

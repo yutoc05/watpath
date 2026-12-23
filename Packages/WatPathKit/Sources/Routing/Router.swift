@@ -16,6 +16,8 @@ public struct Router: Sendable {
     /// Each edge's line on the plane, with its bends.
     private let lines: [[SIMD2<Double>]]
     private let outlines: [(code: String, rings: [[SIMD2<Double>]])]
+    /// The floor the map opens on in each building.
+    private let shown: [String: String]
 
     public init(graph: WalkGraph, campus: CampusBundle, model: TimeModel = .standard) {
         let plane = MapPlane(origin: campus.origin)
@@ -23,10 +25,11 @@ public struct Router: Sendable {
         self.model = model
         self.plane = plane
         search = PathSearch(graph: graph, model: model)
-        lines = graph.edges.map { edge in graph.line(of: edge).map(plane.planar) }
+        lines = graph.edges.map { edge in graph.line(of: edge).map { plane.planar($0.coordinate) } }
         outlines = campus.buildings.map { building in
             (building.code, building.parts.flatMap { part in ([part.outline] + part.holes).map { $0.map(plane.planar) } })
         }
+        shown = Dictionary(uniqueKeysWithValues: campus.buildings.map { ($0.code, $0.shown) })
     }
 
     // MARK: Endpoints
@@ -34,35 +37,39 @@ public struct Router: Sendable {
     /// A building: its point of arrival if it has lines, otherwise any of its doors.
     public func endpoint(building code: String) -> Endpoint? {
         guard let anchors = graph.buildings[code]?.anchors, !anchors.isEmpty else { return nil }
-        return Endpoint(
-            coordinate: graph.nodes[anchors[0]],
-            attachments: anchors.map { .init(node: $0, points: [graph.nodes[$0]], inside: 0, outside: 0, kind: .corridor) }
-        )
+        return Endpoint(place: graph.nodes[anchors[0]].place, attachments: anchors.map(attachment(at:)))
     }
 
     public func endpoint(door id: String) -> Endpoint? {
         guard let node = graph.doors[id] else { return nil }
-        return Endpoint(
-            coordinate: graph.nodes[node],
-            attachments: [.init(node: node, points: [graph.nodes[node]], inside: 0, outside: 0, kind: .corridor)]
-        )
+        return Endpoint(place: graph.nodes[node].place, attachments: [attachment(at: node)])
     }
 
-    /// A point on the map. In a building it joins the nearest indoor line, or the
-    /// building's doors if it has no lines. Elsewhere, it joins the nearest line on
-    /// `surface`. Nil when that's too far away.
-    public func endpoint(at coordinate: GeoCoordinate, surface: Surface) -> Endpoint? {
+    private func attachment(at node: Int) -> Endpoint.Attachment {
+        .init(node: node, points: [graph.nodes[node].place], inside: 0, outside: 0, kind: .corridor, level: graph.nodes[node].level)
+    }
+
+    /// A point on the map. In a building it joins the nearest indoor line on the floor that
+    /// `floors` gives by building code, or on the floor the map opens on, or the building's
+    /// doors if it has no lines. Elsewhere, it joins the nearest line on `surface`. Nil when
+    /// that's too far away.
+    public func endpoint(at coordinate: GeoCoordinate, floors: [String: String] = [:], surface: Surface) -> Endpoint? {
         let point = plane.planar(coordinate)
         let building = outlines.first { PolygonGeometry.contains($0.rings, point) }?.code
         if let building, let entry = graph.buildings[building], !entry.hasLines {
             let attachments = entry.anchors.map { node in
                 let target = graph.nodes[node]
-                return Endpoint.Attachment(node: node, points: [coordinate, target], inside: Self.length(point, plane.planar(target)), outside: 0, kind: .corridor)
+                let length = Self.length(point, plane.planar(target.place.coordinate))
+                return Endpoint.Attachment(node: node, points: [RoutePoint(coordinate, height: target.place.height), target.place], inside: length, outside: 0, kind: .corridor, level: target.level)
             }
-            return attachments.isEmpty ? nil : Endpoint(coordinate: coordinate, attachments: attachments)
+            return attachments.first.map { Endpoint(place: $0.points[0], attachments: attachments) }
         }
         let indoors = building != nil || surface == .indoors
-        guard let snap = nearest(to: point, indoors: indoors), snap.distance <= model.maximumSnapMeters else { return nil }
+        var snap: Snap?
+        if let building, let name = floors[building] ?? shown[building] {
+            snap = nearest(to: point, indoors: true, on: .init(building: building, floor: name))
+        }
+        guard let snap = snap ?? nearest(to: point, indoors: indoors), snap.distance <= model.maximumSnapMeters else { return nil }
         return endpoint(at: coordinate, on: snap, stubIsInside: indoors)
     }
 
@@ -73,9 +80,14 @@ public struct Router: Sendable {
         var distance: Double
     }
 
-    private func nearest(to point: SIMD2<Double>, indoors: Bool) -> Snap? {
+    /// The nearest line indoors or outdoors, on one floor if `level` is set. Where floors
+    /// are stacked with the same line on each, it's the one the map opens on.
+    private func nearest(to point: SIMD2<Double>, indoors: Bool, on level: WalkGraph.Level? = nil) -> Snap? {
         var best: Snap?
-        for (index, edge) in graph.edges.enumerated() where edge.kind.isInside == indoors && !edge.isOneWay && edge.length > 0 {
+        for (index, edge) in graph.edges.enumerated() where edge.kind.isInside == indoors && edge.kind != .stairs && !edge.isOneWay && edge.length > 0 {
+            let own = graph.nodes[edge.a].level
+            if let level, own != level || edge.kind != .corridor { continue }
+            if level == nil, let own, shown[own.building] != own.floor { continue }
             let line = lines[index]
             var walked = 0.0
             let total = Self.polylineLength(line)
@@ -93,22 +105,25 @@ public struct Router: Sendable {
 
     private func endpoint(at coordinate: GeoCoordinate, on snap: Snap, stubIsInside: Bool) -> Endpoint {
         let edge = graph.edges[snap.edge]
-        let join = plane.coordinate(fromPlanar: snap.join)
         let line = graph.line(of: edge)
         let bends = Self.bendsBefore(fraction: snap.fraction, line: lines[snap.edge])
-        func attachment(toward node: Int, along: [GeoCoordinate], fraction: Double) -> Endpoint.Attachment {
+        // Corridors are level, and everything else is close to it, so an even slope will do.
+        let height = line[0].height + (line[line.count - 1].height - line[0].height) * snap.fraction
+        let place = RoutePoint(coordinate, height: height), join = RoutePoint(plane.coordinate(fromPlanar: snap.join), height: height)
+        func attachment(toward node: Int, along: [RoutePoint], fraction: Double) -> Endpoint.Attachment {
             let length = edge.length * fraction
-            let points = [coordinate, join] + along
+            let points = [place, join] + along
             return Endpoint.Attachment(
                 node: node,
                 points: points,
                 inside: (stubIsInside ? snap.distance : 0) + (edge.kind.isInside ? length : 0),
                 outside: (stubIsInside ? 0 : snap.distance) + (edge.kind.isInside ? 0 : length),
-                kind: edge.kind
+                kind: edge.kind,
+                level: graph.nodes[edge.a].level
             )
         }
         return Endpoint(
-            coordinate: coordinate,
+            place: place,
             attachments: [
                 attachment(toward: edge.a, along: line[..<bends].reversed(), fraction: snap.fraction),
                 attachment(toward: edge.b, along: Array(line[bends...]), fraction: 1 - snap.fraction),
@@ -129,10 +144,11 @@ public struct Router: Sendable {
         let stubs = [(from.stub, from.stubIsInside), (to.stub, to.stubIsInside)]
         return Endpoint.Attachment(
             node: -1,
-            points: [start.coordinate, from.join] + middle + [to.join, end.coordinate],
+            points: [start.place, from.join] + middle + [to.join, end.place],
             inside: (edge.kind.isInside ? length : 0) + stubs.filter(\.1).reduce(0) { $0 + $1.0 },
             outside: (edge.kind.isInside ? 0 : length) + stubs.filter { !$0.1 }.reduce(0) { $0 + $1.0 },
-            kind: edge.kind
+            kind: edge.kind,
+            level: graph.nodes[edge.a].level
         )
     }
 
@@ -195,55 +211,57 @@ public struct Router: Sendable {
 
     private func route(_ walk: Walk, from start: Endpoint, to end: Endpoint, direct: Endpoint.Attachment?) -> Route {
         var spans: [Route.Span] = []
-        var inside = 0.0, outside = 0.0
-        var doors = 0
-        var buildings: [String] = []
+        var storeys = 0.0
 
-        func add(_ kind: WalkGraph.Edge.Kind, _ points: [GeoCoordinate], _ length: Double, extraSeconds: Double = 0) {
-            let seconds = length / model.walkingSpeed + extraSeconds
-            if let last = spans.indices.last, spans[last].kind == kind {
-                spans[last].points += points
-                spans[last].length += length
-                spans[last].seconds += seconds
-            } else if length > 0 || points.count > 1 {
-                spans.append(Route.Span(kind: kind, points: points, length: length, seconds: seconds))
+        func add(_ span: Route.Span) {
+            if let last = spans.last, last.kind == span.kind, last.to == span.from, span.kind != .stairs {
+                spans[spans.count - 1].points += span.points
+                spans[spans.count - 1].to = span.to
+                spans[spans.count - 1].length += span.length
+                spans[spans.count - 1].seconds += span.seconds
+            } else if span.length > 0 || span.seconds > 0 || span.points.count > 1 {
+                spans.append(span)
             }
         }
         func add(_ attachment: Endpoint.Attachment, reversed: Bool) {
-            inside += attachment.inside
-            outside += attachment.outside
-            add(attachment.kind, reversed ? attachment.points.reversed() : attachment.points, attachment.inside + attachment.outside)
+            let length = attachment.inside + attachment.outside
+            let points = reversed ? attachment.points.reversed() : attachment.points
+            add(Route.Span(kind: attachment.kind, points: points, from: attachment.level, to: attachment.level, length: length, seconds: length / model.walkingSpeed))
         }
 
-        guard let startAttachment = walk.startAttachment, let endAttachment = walk.endAttachment else {
-            if let direct { add(direct, reversed: false) }
-            return finish(spans: spans, inside: inside, outside: outside, doors: 0, storeys: 0, buildings: [], edges: [])
+        if let first = walk.startAttachment, let last = walk.endAttachment {
+            add(start.attachments[first], reversed: false)
+            for hop in walk.hops {
+                let edge = graph.edges[hop.edge], line = graph.line(of: edge)
+                let ends = (graph.nodes[edge.a].level, graph.nodes[edge.b].level)
+                add(Route.Span(
+                    kind: edge.kind, points: hop.isForward ? line : line.reversed(), from: hop.isForward ? ends.0 : ends.1, to: hop.isForward ? ends.1 : ends.0,
+                    length: edge.length, seconds: model.seconds(along: edge)
+                ))
+                storeys += edge.storeys
+            }
+            add(end.attachments[last], reversed: true)
+        } else if let direct {
+            add(direct, reversed: false)
         }
-        add(start.attachments[startAttachment], reversed: false)
-        for hop in walk.hops {
-            let edge = graph.edges[hop.edge]
-            let line = graph.line(of: edge)
-            let door = edge.kind == .door ? model.doorSeconds : 0
-            add(edge.kind, hop.isForward ? line : line.reversed(), edge.length, extraSeconds: door + hop.storeys * model.storeySeconds)
-            if edge.kind.isInside { inside += edge.length } else { outside += edge.length }
-            if edge.kind == .door { doors += 1 }
-            if let building = edge.building, buildings.last != building, edge.kind != .door { buildings.append(building) }
-        }
-        add(end.attachments[endAttachment], reversed: true)
-        return finish(spans: spans, inside: inside, outside: outside, doors: doors, storeys: walk.storeys, buildings: buildings, edges: Set(walk.hops.map(\.edge)))
-    }
 
-    private func finish(spans: [Route.Span], inside: Double, outside: Double, doors: Int, storeys: Double, buildings: [String], edges: Set<Int>) -> Route {
-        let distance = inside + outside
+        let attached = [walk.startAttachment.map { start.attachments[$0] }, walk.endAttachment.map { end.attachments[$0] }, walk.startAttachment == nil ? direct : nil].compactMap(\.self)
+        let walked = walk.hops.map { graph.edges[$0.edge] }
+        let inside = attached.reduce(0) { $0 + $1.inside } + walked.filter(\.kind.isInside).reduce(0) { $0 + $1.length }
+        let outside = attached.reduce(0) { $0 + $1.outside } + walked.filter { !$0.kind.isInside }.reduce(0) { $0 + $1.length }
+        var buildings: [String] = []
+        for span in spans where span.kind == .corridor && span.length > 0 {
+            if let building = span.from?.building, buildings.last != building { buildings.append(building) }
+        }
         return Route(
             spans: spans,
-            distance: distance,
+            distance: inside + outside,
             insideLength: inside,
             outsideLength: outside,
-            seconds: distance / model.walkingSpeed + Double(doors) * model.doorSeconds + storeys * model.storeySeconds,
+            seconds: spans.reduce(0) { $0 + $1.seconds },
             storeys: storeys,
             buildings: buildings,
-            edges: edges
+            edges: Set(walk.hops.map(\.edge))
         )
     }
 

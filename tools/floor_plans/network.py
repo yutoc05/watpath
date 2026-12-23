@@ -1,9 +1,10 @@
-"""Joins every building's walking lines into one network: to its bridges and tunnels, to the
-buildings it opens into, and to its own other halls.
+"""Joins the walking lines of every floor of every building into one network: to the stairs
+between floors, to bridges and tunnels, to the buildings next door, and to each floor's other halls.
 
-Where a bridge ends or two buildings meet is already mapped, in data/campus/lines.geojson. The
-halls come from the plans, so what's left is the few meters between the two. A line that stops
-just short of another looks joined and isn't, so everything that should meet shares a vertex.
+Where a bridge ends or two buildings meet is already mapped, in data/campus/lines.geojson, and
+which floors it joins is in connections.json. The halls come from the plans, so what's left is the
+few meters between the two. A line that stops just short of another looks joined and isn't, so
+everything that should meet shares a vertex. Floors only ever meet at stairs, bridges and links.
 """
 
 from __future__ import annotations
@@ -22,15 +23,20 @@ SAME_HALL = 9.0  # halls of one building this close are joined; further apart, s
 THROUGH_WALLS = 3.5  # a join may cross this much that isn't hall before the mapped line is better
 DOORWAY = 4.0  # two dead ends this close are two sides of a door
 REACH = 1.1  # an end this close to another line was meant to meet it
+STAIR = "the stairs"
+LINK_REACH = 10.0  # how far from a hall the opening into the next building may be
 KNOT = 8.0  # a loop no longer than this goes around nothing
+
+
+Level = tuple[str, str]  # a building and one of its floors
 
 
 @dataclass
 class End:
-    """Where a building's halls must reach: the end of a bridge, or an opening next door."""
+    """Where a floor's halls must reach: a stair, the end of a bridge, or an opening next door."""
 
     point: Point
-    building: str
+    level: Level
     name: str
 
 
@@ -43,38 +49,50 @@ def merged(lines) -> list[LineString]:
     return parts(linemerge(joined) if joined.geom_type == "MultiLineString" else joined)
 
 
-def neighbor_ends(codes, outlines: dict, mapped, ends: list[End]) -> list[End]:
-    """Where a mapped corridor walked from one building straight into another. The two sides
-    share one point."""
-    found: list[End] = []
-    for code in codes:
-        for other, shape in outlines.items():
-            if other == code or outlines[code].distance(shape) > WALL_GAP:
+def openings(a: str, b: str, outlines: dict, mapped) -> list[Point]:
+    """Where a mapped corridor walks from one building straight into another."""
+    found: list[Point] = []
+    if outlines[a].distance(outlines[b]) > WALL_GAP:
+        return found
+    for one, other in ((a, b), (b, a)):
+        crossing = mapped.intersection(outlines[one].boundary.intersection(outlines[other].buffer(WALL_GAP)))
+        for spot in getattr(crossing, "geoms", [crossing]):
+            if spot.is_empty:
                 continue
-            crossing = mapped.intersection(outlines[code].boundary.intersection(shape.buffer(WALL_GAP)))
-            for spot in getattr(crossing, "geoms", [crossing]):
-                if spot.is_empty:
-                    continue
-                point = spot if spot.geom_type == "Point" else spot.representative_point()
-                around = mapped.intersection(point.buffer(3))
-                both = all(around.intersection(outlines[c]).length > 1 for c in (code, other))
-                if not both or any(e.building == code and e.point.distance(point) < 3 for e in ends + found):
-                    continue
-                twin = (e.point for e in found if e.name == f"{other}|{code}" and e.point.distance(point) < 2)
-                found.append(End(next(twin, point), code, f"{code}|{other}"))
+            point = spot if spot.geom_type == "Point" else spot.representative_point()
+            around = mapped.intersection(point.buffer(3))
+            both = all(around.intersection(outlines[c]).length > 1 for c in (a, b))
+            if both and all(point.distance(p) > 3 for p in found):
+                found.append(point)
     return found
 
 
+def link_ends(link: dict, buildings: dict[Level, Building], outlines: dict, mapped) -> tuple[list[End], str | None]:
+    """The openings between two adjoining buildings on one pair of floors. Both sides share a point."""
+    a, b = link["ends"]
+    name = f"{a[0]} {a[1]}|{b[0]} {b[1]}"
+    spots = [p for p in openings(a[0], b[0], outlines, mapped) if all(buildings[level].halls.distance(p) < LINK_REACH for level in (a, b))]
+    if not spots:
+        near = nearest_points(buildings[a].halls, buildings[b].halls)
+        if near[0].distance(near[1]) > LINK_REACH:
+            return [], f"{name}: their halls stay {near[0].distance(near[1]):.0f} m apart"
+        spots = [LineString(near).interpolate(0.5, normalized=True)]
+    return [End(spot, level, name) for spot in spots for level in (a, b)], None
+
+
 class Building:
-    def __init__(self, code: str, outline, halls, lines: list[LineString], mapped: list[LineString]):
-        self.code, self.outline, self.halls, self.lines = code, outline, halls, list(lines)
+    """One floor of one building."""
+
+    def __init__(self, level: Level, outline, halls, shafts, lines: list[LineString], mapped: list[LineString]):
+        self.level, self.name = level, " ".join(level)
+        self.outline, self.halls, self.lines = outline, halls, list(lines)
         self.mapped = [m.intersection(outline.buffer(0.6)) for m in mapped if m.intersects(outline)]
-        self.floor = halls.buffer(0.6)
+        self.floor = halls.buffer(0.6).difference(shafts.buffer(-0.3))  # nobody walks through a stair
         self.notes: list[str] = []
 
     def connect_halls(self, ends: list[End]) -> None:
         """Joins the building's separate halls, nearest first. One that's far from the rest is
-        kept only if a bridge or a neighbour is there to reach it."""
+        kept only if a stair, a bridge or a neighbour is there to reach it."""
         while True:
             groups = merged(self.lines)
             graph = nx.Graph()
@@ -91,11 +109,11 @@ class Building:
             if main.distance(nearest) <= SAME_HALL:
                 self.lines.append(LineString(nearest_points(main, nearest)))
                 continue
-            reached = [h for h in rest if any(e.building == self.code and h.distance(e.point) < 12 for e in ends)]
+            reached = [h for h in rest if any(e.level == self.level and h.distance(e.point) < (4 if e.name.startswith(STAIR) else 12) for e in ends)]
             self.lines = [line for line in groups if any(hall.distance(line) < 0.01 for hall in [main, *reached])]
             lost = sum(h.length for h in rest if h not in reached)
             if lost:
-                self.notes.append(f"{self.code}: left out {lost:.0f} m of hall that nothing leads to")
+                self.notes.append(f"{self.name}: left out {lost:.0f} m of hall that nothing leads to")
             return
 
     def off_floor(self, line: LineString) -> float:
@@ -144,7 +162,7 @@ class Building:
         self.lines.append(join)
         if self.off_floor(join) > THROUGH_WALLS:
             self.notes.append(
-                f"{self.code}: the way to {end.name} crosses {self.off_floor(join):.1f} m that isn't hall"
+                f"{self.name}: the way to {end.name} crosses {self.off_floor(join):.1f} m that isn't hall"
             )
 
     def tips(self) -> list[Point]:
@@ -164,22 +182,40 @@ def passage(way: list, lines) -> LineString:
     return LineString([first, *way, last])
 
 
+def cross(way: list, spot, sides: tuple[Building, Building]) -> list[End]:
+    """Splits a way between two buildings where it crosses the wall, and gives each its half."""
+    line = LineString(way)
+    at = line.project(spot if spot.geom_type == "Point" else spot.representative_point())
+    middle = line.interpolate(at)
+    points = [(line.project(Point(p)), tuple(p)) for p in way]
+    halves = [p for d, p in points if d < at - 0.05], [p for d, p in points if d > at + 0.05][::-1]
+    if not sides[0].outline.buffer(0.5).contains(Point(way[0])):
+        halves = halves[::-1]
+    for building, half in zip(sides, halves):
+        walked = unary_union(building.lines)
+        start = nearest_points(walked, Point(half[0] if half else middle))[0].coords[0]
+        building.lines.append(LineString([start, *half, middle.coords[0]]))
+    return [End(middle, building.level, "a way") for building in sides]
+
+
 def weld(lines: list[list], fixed: list[list]) -> list[list]:
     """Gives lines that nearly meet a vertex they share. `fixed` lines, the bridges, don't move."""
     rounded = lambda p: tuple(np.round(p, 3))
     lines, fixed = ([[rounded(p) for p in line] for line in group] for group in (lines, fixed))
+    held = {end for line in fixed for end in (line[0], line[-1])}
 
     def hold(index: int, spot: tuple) -> None:
-        """Puts `spot` on a line. A vertex that's nearly there moves to it, wherever it's used."""
+        """Puts `spot` on a line. A vertex that's nearly there moves to it, wherever it's used,
+        unless something is held to it."""
         line = lines[index]
         near = min(line, key=lambda p: math.dist(p, spot))
-        if math.dist(near, spot) < 0.5:
+        if near not in held and math.dist(near, spot) < 0.5:
             lines[:] = [[spot if p == near else p for p in other] for other in lines]
             return
         side = min(range(len(line) - 1), key=lambda k: LineString(line[k : k + 2]).distance(Point(spot)))
         line.insert(side + 1, spot)
 
-    for spot in sorted({end for line in fixed for end in (line[0], line[-1])}):
+    for spot in sorted(held):
         if any(spot in line for line in lines):
             continue
         index = min(range(len(lines)), key=lambda i: LineString(lines[i]).distance(Point(spot)))
@@ -250,58 +286,73 @@ def straight_in(line: list, built) -> list:
 
 
 def network(
-    traced: dict, outlines: dict, mapped: list[LineString], bridges: list[dict], ways: dict[str, list]
-) -> tuple[list[list], list[str]]:
-    """All the walking lines, as lists of points, and what's worth a look. `traced` has each
-    building's halls and lines; `bridges` have `points` and the buildings `ends` are in; `ways`
-    has each building's lines through doors that nothing else goes through."""
+    traced: dict[Level, object],
+    outlines: dict,
+    mapped: list[LineString],
+    bridges: list[dict],
+    links: list[dict],
+    stairs: list[dict],
+    ways: dict[Level, list],
+) -> tuple[dict[Level, list[list]], list[str]]:
+    """Each floor's walking lines, as lists of points, and what's worth a look. `traced` has each
+    floor's halls and lines. A bridge has `points`, the floors at its `ends` (None where that end
+    joins another bridge) and a `name`; a link has two `ends`; a stair has the `points` walked up
+    it, its `box` and its two `ends`. `ways` are lines through doors that nothing else goes through."""
+    shapes = {level: unary_union(t.halls) for level, t in traced.items()}
     buildings = {
-        code: Building(code, outlines[code], unary_union(t.halls), t.lines, mapped)
-        for code, t in sorted(traced.items())
+        level: Building(
+            level, outlines[level[0]], shapes[level], unary_union([s["box"] for s in stairs if level in s["ends"]]), t.lines, mapped
+        )
+        for level, t in sorted(traced.items())
         if t.lines
     }
+    everywhere, notes = unary_union(mapped), []
     ends = [
-        End(Point(bridge["points"][side]), code, bridge["name"])
-        for bridge in bridges
-        for side, code in zip((0, -1), bridge["ends"])
-        if code in buildings
+        End(Point(joint["points"][side]), level, joint["name"])
+        for joint in [*bridges, *stairs]
+        for side, level in zip((0, -1), joint["ends"])
+        if level in buildings
     ]
-    ends += neighbor_ends(list(buildings), outlines, unary_union(mapped), ends)
-    onward = []  # ways into the next building
-    for code, building in buildings.items():
-        for way in ways.get(code, ()):
+    for link in links:
+        if all(level in buildings for level in link["ends"]):
+            found, note = link_ends(link, buildings, outlines, everywhere)
+            ends += found
+            notes += [note] if note else []
+    for level, building in buildings.items():
+        for way in ways.get(level, ()):
             if building.outline.buffer(0.5).contains(LineString(way)):
                 building.lines.append(passage(way, unary_union(building.lines)))
-            else:
-                onward.append(way)
-                ends += [
-                    End(Point(p), c, "a way")
-                    for p in (way[0], way[-1])
-                    for c in buildings
-                    if outlines[c].contains(Point(p))
-                ]
+                continue
+            # A way into the next building is two, one for each floor it joins.
+            for link in links:
+                if level not in link["ends"]:
+                    continue
+                other = next(end for end in link["ends"] if end != level)
+                spot = LineString(way).intersection(building.outline.boundary)
+                if other in buildings and any(outlines[other[0]].buffer(0.5).contains(Point(way[side])) for side in (0, -1)) and not spot.is_empty:
+                    ends += cross(way, spot, (building, buildings[other]))
+    for building in buildings.values():
         building.connect_halls(ends)
     for end in ends:
-        buildings[end.building].attach(end)
-    for building in buildings.values():
-        building.pass_doors()
-    walked = unary_union([line for b in buildings.values() for line in b.lines])
-
-    # Buildings with no plan keep the corridors they're mapped with.
-    planned = unary_union([outlines[code] for code in buildings]).buffer(0.01)
-    kept = [piece for line in mapped for piece in parts(line.difference(planned)) if piece.length > 0.3]
-    everything = unary_union([walked, *kept, *(passage(way, walked) for way in onward)])
+        buildings[end.level].attach(end)
 
     # Nothing walks outside, except in the first few meters of a bridge, where outlines are rough.
-    built = unary_union(list(outlines.values()))
-    paths = [bridge["points"] for bridge in bridges]
-    allowed = unary_union([built, *(Point(p).buffer(5) for path in paths for p in (path[0], path[-1]))]).buffer(0.1)
-    lines = []
-    for line in parts(everything):
-        if line.difference(allowed).length > 0.15:
-            lines += [list(piece.coords) for piece in parts(line.intersection(allowed)) if piece.length > 0.3]
-        else:
-            lines.append(list(line.coords))
-    return [straight_in(line, built) for line in weld(untie(weld(lines, paths), paths), paths)], [
-        note for b in buildings.values() for note in b.notes
-    ]
+    # A stair tower may stand just outside its building's mapped outline.
+    built = unary_union([*outlines.values(), *(stair["box"].buffer(0.6) for stair in stairs)])
+    result = {}
+    for level, building in buildings.items():
+        building.pass_doors()
+        # What a floor's lines may not move: the ends of its bridges and stairs.
+        fixed = [joint["points"] for joint in bridges if level in joint["ends"]]
+        held = [[tuple(e.point.coords[0])] * 2 for e in ends if e.level == level]
+        allowed = unary_union([built, *(Point(p).buffer(5) for path in fixed for p in (path[0], path[-1]))]).buffer(0.1)
+        lines = []
+        for line in parts(unary_union(building.lines)):
+            if line.difference(allowed).length > 0.15:
+                lines += [list(piece.coords) for piece in parts(line.intersection(allowed)) if piece.length > 0.3]
+            else:
+                lines.append(list(line.coords))
+        joints = [*fixed, *held]
+        result[level] = [straight_in(line, built) for line in weld(untie(weld(lines, joints), joints), joints)]
+        notes += building.notes
+    return result, notes

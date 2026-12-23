@@ -59,4 +59,14 @@ public struct TimeModel: Sendable {
         self.detourAllowanceSeconds = detourAllowanceSeconds
         self.maximumSnapMeters = maximumSnapMeters
     }
+
+    /// How long an edge takes. Stairs are timed by the storey, however far along the ground
+    /// they happen to run.
+    func seconds(along edge: WalkGraph.Edge) -> Double {
+        switch edge.kind {
+        case .stairs: edge.storeys * storeySeconds
+        case .door: edge.length / walkingSpeed + doorSeconds
+        default: edge.length / walkingSpeed
+        }
+    }
 }

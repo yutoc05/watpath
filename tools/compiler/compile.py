@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Compile map source data (data/) into the bundle the app loads (build/CampusBundle).
 
-Schema v10. campus.json: building shells (Tier 0) with every floor they have, the Path
-Map's lines (corridors, each bridge's and tunnel's own, and the dividers between
-buildings that touch), doors, building-to-building connections with the floor at each
-end, and Popular places. graph.json: the walking graph routes are found on (graph.py).
+Schema v11. campus.json: building shells (Tier 0) with every floor they have and how high
+it is, the dividers between buildings that touch, doors, building-to-building connections
+with the floor at each end, and Popular places. graph.json: the walking graph routes are
+found on (graph.py). scene.bin: the 3D campus (scene.py).
 """
 
 from __future__ import annotations
@@ -19,12 +19,13 @@ from pathlib import Path
 
 import connections as connections_module
 import floors as floors_module
+import heights as heights_module
 import lines as lines_module
 import plans as plans_module
 from arms import LocalFrame, remove_bridge_arms
 from dividers import dividers
 from doors import apply_overrides, assign_names, attach_photos, base_doors, outline_center
-from graph import build_graph
+from graph import build_graph, crossings
 from issues import Issue
 from scene import build_scene
 from scene import validate as validate_looks
@@ -35,7 +36,7 @@ OUTPUT_DIR = REPO / "build/CampusBundle"
 PHOTOS_DIR = REPO / "data/photos"
 COVERAGE_PATH = REPO / "docs/coverage.md"
 SURVEY_PATH = REPO / "docs/survey.md"
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 DEFAULT_LEVELS = 2
 GROUPS = {"core"}
 CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{0,5}$")
@@ -105,7 +106,7 @@ def build_buildings(inventory: list[dict], features: list[dict]) -> list[dict]:
             "priority": entry["priority"],
             "levelsEstimated": estimated,
             **({"officialFloors": entry["floors"]} if "floors" in entry else {}),
-            **({"label": entry["label"]} if "label" in entry else {}),
+            **{key: entry[key] for key in ("label", "shown", "ground") if key in entry},
             "parts": [
                 {
                     "osmId": p["properties"]["osmId"],
@@ -129,6 +130,12 @@ def assign_floors(buildings: list[dict], connections: list[dict], issues: list[I
         above_ground = max(p.pop("levels") for p in b["parts"])
         names = floors_module.floor_names(above_ground, referenced.get(b["code"], set()), b["code"], issues, b.pop("officialFloors", None))
         b["floors"] = [{"name": name, "title": floors_module.title(name)} for name in names]
+        for key in ("shown", "ground"):
+            if key in b and b[key] not in names:
+                issues.append(Issue("error", f"{b['code']}: {key} is floor {b[key]!r}, which it doesn't have"))
+        # What nobody chose: the floor its connections use most, or the first.
+        uses = [f for c in connections for e in c["ends"] if e["building"] == b["code"] for f in e["floors"]]
+        b.setdefault("shown", max(names, key=uses.count) if uses else next((n for n in names if n.isdigit()), names[0]))
 
 
 def drop_unknown_levels(doors: list[dict], buildings: list[dict]) -> None:
@@ -273,19 +280,17 @@ def main() -> int:
     footpaths = load_json(REPO / "data/osm/footpaths.geojson")["features"]
     plans_path = REPO / plans_module.PATH
     plans = [] if public or not plans_path.exists() else load_json(plans_path)["features"]
-    if plans:
-        lines = plans_module.replace_corridors(lines, plans)
 
     scene_sources = {
         "looks": load_json(REPO / "data/campus/looks.json"),
+        "exteriors": load_json(REPO / "data/campus/exteriors.json")["buildings"],
         "interiors": load_json(REPO / "data/campus/interiors.geojson")["features"],
         **{name: load_json(REPO / f"data/osm/{name}.geojson")["features"] for name in ("parts", "surroundings", "landscape", "rooms")},
     }
 
     issues = validate(inventory, features)
     codes = {entry["code"] for entry in inventory}
-    issues += validate_looks(scene_sources["looks"], codes, scene_sources["interiors"])
-    scene_sources["plans"] = plans_module.shapes(plans, codes, issues)
+    issues += validate_looks(scene_sources["looks"], scene_sources["exteriors"], scene_sources["parts"], codes, scene_sources["interiors"])
     buildings = build_buildings(inventory, features)
     doors = apply_overrides(base_doors(entrances), door_overrides, codes, issues)
     assign_names(doors, {b["code"]: outline_center(b["parts"][0]["outline"]) for b in buildings})
@@ -297,6 +302,7 @@ def main() -> int:
     corridors = lines_module.attach_lines(connections, lines, issues)
     assign_floors(buildings, connections, issues)
     drop_unknown_levels(doors, buildings)
+    traced = plans_module.read(plans, buildings, issues)
     frame = LocalFrame(campus["origin"])
     lines_module.check_corridors_inside(corridors, buildings, frame, issues)
     lines_module.check_lines_meet(lines, frame, issues)
@@ -307,18 +313,32 @@ def main() -> int:
         return 1
 
     remove_bridge_arms(buildings, connections, frame)
-    walking_graph, routing = build_graph(buildings, doors, connections, corridors, footpaths, frame, campus["origin"]["latitude"], issues)
+    heights = heights_module.solve(buildings, connections)
+    bridges = crossings(connections, heights, {b["code"]: b["shown"] for b in buildings}, traced)
+    walking_graph, routing = build_graph(
+        buildings, doors, connections, bridges, corridors, traced, heights, footpaths, frame, campus["origin"]["latitude"], issues
+    )
     for issue in issues:
         if issue.message.startswith("graph:"):
             print(f"{issue.severity}: {issue.message}")
     shutil.rmtree(OUTPUT_DIR, ignore_errors=True)
     OUTPUT_DIR.mkdir(parents=True)
+    for b in buildings:
+        b.pop("ground", None)
+        for floor in b["floors"]:
+            floor["height"] = heights[b["code"], floor["name"]]
+            # Whether there's anything to see on it.
+            floor["drawn"] = (b["code"], floor["name"]) in traced.floors if traced.of(b["code"]) else floor["name"] == b["shown"]
     bundle = {
         "schemaVersion": SCHEMA_VERSION,
         "origin": campus["origin"],
         "attribution": "© OpenStreetMap contributors",
         "buildings": buildings,
-        "corridors": corridors,
+        # Everywhere a pin can stand: every floor's lines, or the flat ones if a building has no plan.
+        "corridors": [
+            *({"building": code, "floor": name, "points": points} for (code, name), floor in sorted(traced.floors.items()) for points in floor.corridor),
+            *({"points": points} for points in corridors if not traced.floors),
+        ],
         "dividers": dividers(buildings, frame),
         "doors": doors,
         "connections": connections,
@@ -327,9 +347,14 @@ def main() -> int:
     (OUTPUT_DIR / "campus.json").write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
     graph_file = {"schemaVersion": SCHEMA_VERSION, **walking_graph}
     (OUTPUT_DIR / "graph.json").write_text(json.dumps(graph_file, separators=(",", ":")), encoding="utf-8")
-    nodes = walking_graph["nodes"]
-    entries = [(e["building"], [nodes[e["a"]], nodes[e["b"]]]) for e in walking_graph["edges"] if e["kind"] == "door"]
-    scene, scene_stats = build_scene(campus, buildings, doors, connections, corridors, entries, scene_sources)
+    nodes, levels = walking_graph["nodes"], walking_graph["levels"]
+    entries = []
+    for edge in walking_graph["edges"]:
+        if edge["kind"] == "door":
+            hall, door = nodes[edge["a"]], nodes[edge["b"]]
+            level = levels[hall[3]]
+            entries.append((level["building"], level["floor"], [hall[:2], door[:2]]))
+    scene, scene_stats = build_scene(campus, buildings, doors, bridges, corridors, entries, traced, heights, scene_sources)
     (OUTPUT_DIR / "scene.bin").write_bytes(scene)
     for source, bundle_path in photo_copies:
         destination = OUTPUT_DIR / bundle_path
@@ -355,8 +380,7 @@ def main() -> int:
         f"{len(walking_graph['edges'])} graph edges, {len(photo_copies)} photos into {OUTPUT_DIR.relative_to(REPO)}"
     )
     if plans:
-        traced = len({f["properties"]["code"] for f in scene_sources["plans"]})
-        print(f"Halls of {traced} buildings come from {plans_module.PATH}: don't ship this bundle. `make data-public` leaves them out and updates docs/coverage.md.")
+        print(f"Halls on {len(traced.floors)} floors of {len({code for code, _ in traced.floors})} buildings come from {plans_module.PATH}: don't ship this bundle. `make data-public` leaves them out and updates docs/coverage.md.")
     print(f"3D scene: {scene_stats['triangles']} triangles, {scene_stats['trees']} trees, {scene_stats['bytes'] / 1e6:.1f} MB")
     return 0
 

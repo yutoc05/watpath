@@ -2,19 +2,18 @@ import CampusGeo
 import Foundation
 
 /// The compiled map data the app ships with (build/CampusBundle, produced by
-/// tools/compiler). Schema v10: Tier 0 building shells with every floor they have,
-/// the Path Map's lines (corridors, each bridge's and tunnel's own, and the dividers
-/// between buildings that touch), doors, building-to-building connections with the
-/// floor at each end, and Popular places.
+/// tools/compiler). Schema v11: Tier 0 building shells with every floor they have and how
+/// high it is, where people walk on each, the dividers between buildings that touch, doors,
+/// building-to-building connections with the floor at each end, and Popular places.
 public struct CampusBundle: Sendable, Decodable {
-    public static let supportedSchemaVersion = 10
+    public static let supportedSchemaVersion = 11
 
     public var schemaVersion: Int
     public var origin: GeoCoordinate
     public var attribution: String
     public var buildings: [Building]
-    /// The white lines on the Path Map: hallways, all on one flat level.
-    public var corridors: [[GeoCoordinate]]
+    /// Where people walk indoors.
+    public var corridors: [Corridor]
     /// Hairlines where two buildings touch, so they don't merge into one shape.
     public var dividers: [[GeoCoordinate]]
     public var doors: [Door]
@@ -35,9 +34,7 @@ public struct CampusBundle: Sendable, Decodable {
         origin = try container.decode(GeoCoordinate.self, forKey: .origin)
         attribution = try container.decode(String.self, forKey: .attribution)
         buildings = try container.decode([Building].self, forKey: .buildings)
-        corridors = try container.decode([[[Double]]].self, forKey: .corridors).map {
-            try GeoCoordinate.ring($0, at: [CodingKeys.corridors])
-        }
+        corridors = try container.decode([Corridor].self, forKey: .corridors)
         dividers = try container.decode([[[Double]]].self, forKey: .dividers).map {
             try GeoCoordinate.ring($0, at: [CodingKeys.dividers])
         }
@@ -69,6 +66,23 @@ public struct CampusBundle: Sendable, Decodable {
 
     public func doors(of building: Building) -> [Door] {
         doors.filter { $0.building == building.code }
+    }
+}
+
+/// A stretch of hallway.
+public struct Corridor: Sendable, Decodable {
+    /// The building and floor it's on, or nil where the data only has one flat set of lines.
+    public var building: String?
+    public var floor: String?
+    public var points: [GeoCoordinate]
+
+    private enum CodingKeys: String, CodingKey { case building, floor, points }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        building = try container.decodeIfPresent(String.self, forKey: .building)
+        floor = try container.decodeIfPresent(String.self, forKey: .floor)
+        points = try GeoCoordinate.ring(container.decode([[Double]].self, forKey: .points), at: [CodingKeys.points])
     }
 }
 
@@ -118,6 +132,8 @@ public struct Building: Sendable, Decodable, Identifiable {
     public var levelsEstimated: Bool
     /// Every floor the building has, bottom to top. Never empty.
     public var floors: [Floor]
+    /// The name of the floor the map opens on.
+    public var shown: String
     public var parts: [BuildingPart]
     /// Where the Path Map puts the building's label, when the data places it by
     /// hand; otherwise the app picks the widest point inside.
@@ -126,7 +142,7 @@ public struct Building: Sendable, Decodable, Identifiable {
     public var id: String { code }
 
     private enum CodingKeys: String, CodingKey {
-        case code, name, aliases, group, priority, levelsEstimated, floors, parts, label
+        case code, name, aliases, group, priority, levelsEstimated, floors, shown, parts, label
     }
 
     public init(from decoder: Decoder) throws {
@@ -138,10 +154,20 @@ public struct Building: Sendable, Decodable, Identifiable {
         priority = try container.decode(Int.self, forKey: .priority)
         levelsEstimated = try container.decode(Bool.self, forKey: .levelsEstimated)
         floors = try container.decode([Floor].self, forKey: .floors)
+        shown = try container.decode(String.self, forKey: .shown)
         parts = try container.decode([BuildingPart].self, forKey: .parts)
         label = try container.decodeIfPresent([Double].self, forKey: .label).map {
             try GeoCoordinate.point($0, at: [CodingKeys.label])
         }
+    }
+
+    public func floor(named name: String) -> Floor? {
+        floors.first { $0.name == name }
+    }
+
+    /// The floors there's something to see on, bottom to top.
+    public var drawnFloors: [Floor] {
+        floors.filter(\.drawn)
     }
 
     /// Every floor, with runs of numbered floors shortened: "Basement, 1–6, Penthouse".
@@ -173,10 +199,16 @@ public struct Floor: Sendable, Decodable, Equatable {
     public var name: String
     /// In full: "Floor 1", "Basement", "2nd floor mezzanine", "Penthouse".
     public var title: String
+    /// Meters above the ground.
+    public var height: Double
+    /// Whether the 3D campus has its halls.
+    public var drawn: Bool
 
-    public init(name: String, title: String? = nil) {
+    public init(name: String, title: String? = nil, height: Double = 0, drawn: Bool = false) {
         self.name = name
         self.title = title ?? name
+        self.height = height
+        self.drawn = drawn
     }
 }
 
@@ -212,6 +244,8 @@ public struct Door: Sendable, Decodable, Identifiable {
     public var coordinate: GeoCoordinate
     /// Floor label as signed at the door, when known (e.g. "1", "B").
     public var level: String?
+    /// The floor whose halls it opens on, worked out from the floor plans.
+    public var floor: String?
     /// Step-free access, when known.
     public var accessible: Bool?
     /// Checked on site (Tier 1).
@@ -220,7 +254,7 @@ public struct Door: Sendable, Decodable, Identifiable {
     public var photos: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case id, building, name, kind, coordinate, level, accessible, verified, photos
+        case id, building, name, kind, coordinate, level, floor, accessible, verified, photos
     }
 
     public init(from decoder: Decoder) throws {
@@ -231,6 +265,7 @@ public struct Door: Sendable, Decodable, Identifiable {
         kind = try container.decode(Kind.self, forKey: .kind)
         coordinate = try GeoCoordinate.point(container.decode([Double].self, forKey: .coordinate), at: [CodingKeys.coordinate])
         level = try container.decodeIfPresent(String.self, forKey: .level)
+        floor = try container.decodeIfPresent(String.self, forKey: .floor)
         accessible = try container.decodeIfPresent(Bool.self, forKey: .accessible)
         verified = try container.decode(Bool.self, forKey: .verified)
         photos = try container.decode([String].self, forKey: .photos)

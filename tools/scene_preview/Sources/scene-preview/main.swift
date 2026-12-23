@@ -1,7 +1,9 @@
 // Draws the compiled 3D campus to PNGs on the Mac, with the app's own renderer.
 //
-//   swift run --package-path tools/scene_preview scene-preview <out dir> [--over-map] name=lat,lon,distance,heading,pitch[,reveal[,building]] ...
+//   swift run --package-path tools/scene_preview scene-preview <out dir> [--over-map] [--wide] name=lat,lon,distance,heading,pitch[,reveal[,building]][,CODE:floor] ...
 //
+// CODE:floor shows another floor of a building, and "3+0.5" the change from 3 to the one above.
+// --wide draws a wide view instead of a phone's.
 // --over-map puts Apple Maps, seen by the same camera, behind it, as Street Map does.
 import AppKit
 import CampusGeo
@@ -9,12 +11,12 @@ import CampusScene
 import MapKit
 import Metal
 
-let size = SIMD2(390.0, 844.0), scale = 2.0
 var arguments = Array(CommandLine.arguments.dropFirst())
+let size = arguments.contains("--wide") ? SIMD2(728.0, 415.0) : SIMD2(390.0, 844.0), scale = 2.0
 let overMap = arguments.contains("--over-map")
-arguments.removeAll { $0 == "--over-map" }
+arguments.removeAll { $0 == "--over-map" || $0 == "--wide" }
 guard arguments.count >= 2, let device = MTLCreateSystemDefaultDevice() else {
-    print("usage: scene-preview <out dir> [--over-map] name=lat,lon,distance,heading,pitch[,reveal[,building]] ...")
+    print("usage: scene-preview <out dir> [--over-map] [--wide] name=lat,lon,distance,heading,pitch[,reveal[,building]][,CODE:floor] ...")
     exit(2)
 }
 let output = URL(fileURLWithPath: arguments.removeFirst())
@@ -44,12 +46,20 @@ func mapBehind(_ state: MapCameraState) async -> CGImage? {
 }
 
 for argument in arguments {
-    let pair = argument.split(separator: "=", maxSplits: 1), values = pair[1].split(separator: ",").map(String.init)
+    let pair = argument.split(separator: "=", maxSplits: 1), all = pair[1].split(separator: ",").map(String.init)
+    let values = all.filter { !$0.contains(":") }
+    var cutaway = Cutaway(scene)
+    for choice in all.filter({ $0.contains(":") }) {
+        let parts = choice.split(separator: ":"), level = parts[1].split(separator: "+")
+        guard let building = scene.buildings.firstIndex(where: { $0.code == parts[0] }),
+              let floor = scene.buildings[building].floors.firstIndex(where: { $0.name == level[0] }) else { fatalError("no \(choice)") }
+        cutaway[building] = Double(floor) + (level.count > 1 ? Double(level[1])! : 0)
+    }
     let numbers = values.compactMap(Double.init)
     let state = MapCameraState(center: GeoCoordinate(latitude: numbers[0], longitude: numbers[1]), distance: numbers[2], heading: numbers[3], pitch: numbers[4])
     let projector = PinholeProjector(state: state, plane: plane, model: .measured, viewportSize: size, anchor: .zero)
     let selected = values.count > 6 ? scene.buildings.firstIndex { $0.code == values[6] } : nil
-    let frame = SceneRenderer.Frame(camera: SceneCamera(projector), reveal: numbers.count > 5 ? numbers[5] : 0, selected: selected)
+    let frame = SceneRenderer.Frame(camera: SceneCamera(projector), reveal: numbers.count > 5 ? numbers[5] : 0, selected: selected, cutaway: cutaway)
     let bytes = try renderer.image(of: frame, width: width, height: height)
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue

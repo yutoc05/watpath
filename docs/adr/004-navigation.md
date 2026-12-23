@@ -25,9 +25,15 @@ The spline is shorter than the route, since it cuts corners. Read by length, tha
 
 ### The overlay sits above both maps
 
-The dotted line, goose and progress bar are drawn in their own view, over the Path Map and Street Map alike. An `MKPolyline` would be hidden under the 3D campus ([ADR-005](005-3d-campus.md)), and would vanish with the Street Map as it fades.
+The dotted line, goose and progress bar are drawn in their own view, over the Path Map and Street Map alike. Each dot is at its own height, so the line climbs the stairs and crosses the bridges. An `MKPolyline` would be hidden under the 3D campus ([ADR-005](005-3d-campus.md)), and would vanish with the Street Map as it fades.
 
-Dots are projected from fixed places on the ground, 3.5 m apart. A dash pattern is measured along the line on screen, so it would slide along the route as the camera moves.
+Dots are projected from fixed places along the route, 3.5 m apart. A dash pattern is measured along the line on screen, so it would slide along the route as the camera moves.
+
+### Buildings open at the floor the goose is on
+
+Each building along the way is cut open at a floor the route uses, and changes floors as the goose takes the stairs ([ADR-005](005-3d-campus.md)). A dot on a floor that isn't showing is hidden, or the line would float over a roof. The camera rises and falls with the goose, eased like everything else.
+
+Whatever stands between the camera and the goose dissolves. The floor it's on never does: its walls are already cut low enough to see over.
 
 ### MapKit sleeps while nobody can see it
 
@@ -37,7 +43,7 @@ So during navigation the rig's camera is the camera. While the Path Map fully co
 
 When navigation ends, MapKit hears where the camera got to before it's shown again.
 
-Measured on the iPhone 12 in a Debug build, in Instruments' Animation Hitches, over 20 s of steady scrubbing at 12 m/s:
+Measured on the iPhone 12 in a Debug build, with the flat map this app had then, in Instruments' Animation Hitches, over 20 s of steady scrubbing at 12 m/s:
 
 | Route | MapKit always on (2 runs) | MapKit sleeping (1 run) |
 |---|---|---|
