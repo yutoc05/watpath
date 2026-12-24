@@ -41,8 +41,8 @@ NOTCH = 0.6            # an outer wall steps in and out by more than this, or it
 DOOR_PROUD = 0.07     # how far a door stands out from its wall, so it's never lost in it
 ENTRANCE_LENGTH = 15.0  # a longer way from door to corridor is a straight-line stand-in, not a hall
 CONNECTION_WIDTH = 3.6
+EAVE = 0.01             # how far the cut top of a wall reaches past its face
 DECK = 0.6              # how thick a bridge is
-COLUMN_SPACING = 17.0
 OPENING_DEPTH = 1.6     # how far to each side of an outer wall an opening reaches
 MAX_GAP = 12.0          # how far a mapped bridge may stop short of its building
 SHADOW = 1.0
@@ -57,6 +57,7 @@ SHUT_IN = 16            # square meters of floor a stair may leave shut in behin
 JOG = 0.45              # a wall that steps aside by less than this carries on where it was
 JOG_AT = 0.5            # and takes no longer than this to do it
 SLIT = 0.6              # a gap beside a partition that's narrower than this isn't a way through
+REST = 2.5              # how wide a part of the building beside a floor has to be to be drawn
 THIN_ROOM = 0.4         # a closed room narrower than this between its walls is just a thick wall
 PASSAGE = 1.7           # how wide the way through a partition is, where people walk through it
 OFF_WALL = 0.5          # how far a door may be drawn from the wall it's in
@@ -662,8 +663,11 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
         band = clear.intersection(solid.buffer(far, join_style="mitre").buffer(0)).difference(solid.buffer(near, join_style="mitre").buffer(0))
         mesh.fade(band, solid, SHADOW, z + 0.03, (20, 18, 30), 120)
     mesh.flat(rooms, z + WALL, fill, **plain)
-    mesh.flat(rim, z + WALL, mix(wall, WHITE, 0.72), **plain)
-    mesh.walls(solid, z, z + WALL, wall, shade=(150, 255), **plain)
+    # A hair wider than the walls, which stop just under it. Where two buildings touch, the top edge
+    # of a wall between them would otherwise show through as a line of dots.
+    top = unary_union([rim, rim.buffer(EAVE, join_style="mitre").difference(solid)])
+    mesh.flat(top, z + WALL, mix(wall, WHITE, 0.72), **plain)
+    mesh.walls(solid, z, z + WALL - EAVE / 2, wall, shade=(150, 255), **plain)
 
     add_doors(mesh, storey, walk, rim, looks, plain)
     if not hole.is_empty:
@@ -720,6 +724,20 @@ def add_body(mesh: Mesh, index: int, shape, above, bottom: float, top: float, ex
     mesh.flat(shape.difference(above.buffer(-0.05, join_style="mitre")), top - 0.02, rgb(exterior.get("roof", looks["roof"])), building=index, kind=FACADE)
 
 
+def add_rest(mesh: Mesh, storey: Storey, blocks: list, elsewhere, exterior: dict, looks: dict) -> None:
+    """What stands beside a floor that only covers part of its building, like a basement: closed
+    and gray, so the building is as big here as it is from outside. What's `elsewhere` is drawn
+    already, or belongs to another building. An upper storey that juts out has nothing under it."""
+    ground = max(storey.z, 0)
+    top = ground + WALL if ground < 0.3 else ground
+    standing = unary_union([b.shape for b in blocks if b.bottom < 0.5 and b.peak > ground + 1])
+    rest = standing.difference(unary_union([storey.outline, elsewhere]).buffer(0.05, join_style="mitre"))
+    rest = unary_union([p for p in polygons(rest.buffer(-REST / 2, join_style="mitre").buffer(REST / 2, join_style="mitre").intersection(rest)) if p.area > REST ** 2])
+    wall = rgb(exterior.get("wall", looks["looks"][exterior["look"]]["wall"]))
+    mesh.walls(rest, 0, top, mix(wall, BLACK, 0.25), shade=(150, 255), building=storey.index, kind=FACADE)
+    mesh.flat(rest, top - 0.02, rgb(exterior.get("roof", looks["roof"])), building=storey.index, kind=FACADE)
+
+
 def add_cover(mesh: Mesh, storey: Storey, seen) -> None:
     """The ground beside a stair that goes down into it. It's invisible, and only hides the
     steps, which would otherwise show through the ground around the floor. What's `seen` below
@@ -733,9 +751,15 @@ def add_cover(mesh: Mesh, storey: Storey, seen) -> None:
     mesh.flat(unary_union(deep).difference(unary_union([seen, *own]).buffer(0.02)), level, (0, 0, 0), alpha=0, building=storey.index, kind=COVER)
 
 
-def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, look_index: dict[str, int]) -> None:
-    """A bridge or tunnel cut open like the buildings it joins, at the height it crosses."""
+def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, look_index: dict[str, int], design: dict) -> None:
+    """A bridge or tunnel cut open like the buildings it joins, at the height it crosses. Its floor
+    says which it is, and a bridge's sides are the color they are outside."""
     look = looks["connections"][kind]
+    side, trim = rgb(look["wall"]), rgb(look["trim"])
+    if "bands" in design:
+        tallest = max(design["bands"], key=lambda band: band["up"])
+        side = rgb(tallest.get("wall") or looks["looks"][tallest["look"]]["glass"])
+        trim = rgb(design["bands"][0].get("wall", design["roof"].get("edge", look["trim"])))
     deck = line.buffer(CONNECTION_WIDTH / 2, cap_style="flat", join_style="mitre").difference(built.buffer(-0.6))
     if deck.is_empty:
         return
@@ -747,14 +771,7 @@ def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, lo
             shell = shell.difference(Point(end).buffer(CONNECTION_WIDTH / 2 - 0.1))
     # It goes on just under the floor of the building, which may stop short of the mapped wall.
     mesh.flat(deck, z - 0.03, rgb(look["floor"]), look=look_index[f"floor:{kind}"])
-    mesh.walls(shell, z, z + WALL, rgb(look["wall"]), shade=(170, 255))
-    mesh.flat(shell, z + WALL, mix(rgb(look["wall"]), WHITE, 0.5))
+    mesh.walls(shell, z, z + WALL, side, shade=(170, 255))
+    mesh.flat(shell, z + WALL, mix(side, WHITE, 0.6))
     if kind == "bridge" and z > DECK + 0.5:
-        whole = unary_union([deck, shell]).buffer(0.01)
-        trim = rgb(look["trim"])
-        mesh.walls(whole, z - DECK, z, trim)
-        span = line.difference(built)
-        for piece in getattr(span, "geoms", [span]):
-            count = int(piece.length // COLUMN_SPACING)
-            for i in range(1, count + 1):
-                mesh.walls(piece.interpolate(i * piece.length / (count + 1)).buffer(0.55, quad_segs=3), 0, z - DECK, mix(trim, WHITE, 0.2), shade=(150, 255))
+        mesh.walls(unary_union([deck, shell]).buffer(0.01), z - DECK, z, mix(trim, BLACK, 0.2))

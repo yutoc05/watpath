@@ -21,7 +21,8 @@ A floor has its `sheet`; `scale`, `angle` and `on` (the floor to lay it over) wh
 hint; `crop` where the sheet has more than the floor on it; `stretch`, across and down the page,
 where the building is mapped a little out of shape; `gaps` or `doorway` if it draws doors as gaps
 (spaces.split); `cuts`, lines that close a gap; `ways`, lines through doors that the tracing alone
-doesn't join, or into the next building; and the fields of halls.Choice. Points are in the pixels of
+doesn't join, or into the next building; `whole`, `rooms` and `roof`, how much of the building it
+covers where its walls don't say (storeys.storey); and the fields of halls.Choice. Points are in the pixels of
 the --spaces picture, which every floor of a building shares.
 """
 
@@ -206,7 +207,7 @@ def trace_building(job: tuple[str, dict[str, Spaces], dict, object, list]) -> Tr
         return Traced(
             code,
             traced,
-            {n: storey(spaces[n], outline, settings[n].get("whole", False), settings[n].get("roof", ())) for n in names},
+            {n: storey(spaces[n], outline, settings[n].get("whole", False), settings[n].get("roof", ()), settings[n].get("rooms", ())) for n in names},
             stairs,
             {n: [halls_module.on_map(spaces[n], way) for way in settings[n].get("ways", ())] for n in names},
             {n: Picture(Floor(code, n), spaces[n]) for n in names},

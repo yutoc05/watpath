@@ -1,5 +1,5 @@
 {
-  "comment": "What each building looks like from outside, set by hand by eye. Every building has a frame of its own: `at` is its corner [longitude, latitude], u runs along `bearing` (degrees clockwise from north) and v to the left of u, both in meters. `look`, `wall` and `roof` dress every block that has none of its own; a wall color goes with any look from looks.json. blocks are in order, and one that starts on the ground replaces whatever came before it there. A block covers `area` [u0, v0, u1, v1], turned about its middle by `turn` degrees (its own, or the building's), a `ring` of points, a `box` [u, v, length, width, degrees], a `circle` [u, v, radius] or an OSM `part`, or else the whole outline, less `inset` meters. `shape` is its roof: flat, or rising by `rise` as a slope, vault (a quarter round), gable, teeth (`count` gables), hip or dome (down to `to` of its size), `toward` the side it rises to. Everything keeps to the outline unless `free`. panel is a facade hung along a line on the walls within `reach` meters of it (1.6 if it doesn't say), ribs are buttresses along a line, and pipe, skylights and solar are what they say.",
+  "comment": "What each building looks like from outside, set by hand by eye. Every building has a frame of its own: `at` is its corner [longitude, latitude], u runs along `bearing` (degrees clockwise from north) and v to the left of u, both in meters. `look`, `wall` and `roof` dress every block that has none of its own; a wall color goes with any look from looks.json. blocks are in order, and one that starts on the ground replaces whatever came before it there. A block covers `area` [u0, v0, u1, v1], turned about its middle by `turn` degrees (its own, or the building's), a `ring` of points, a `box` [u, v, length, width, degrees], a `circle` [u, v, radius] or an OSM `part`, or else the whole outline, less `inset` meters. One with a `bottom` leaves what was below it, unless it's `open` underneath. `shape` is its roof: flat, or rising by `rise` as a slope, vault (a quarter round), gable, teeth (`count` gables), hip or dome (down to `to` of its size), `toward` the side it rises to. Everything keeps to the outline unless `free`. panel is a facade hung along a line on the walls within `reach` meters of it (1.6 if it doesn't say), ribs are buttresses along a line, and pipe, skylights and solar are what they say.",
   "buildings": {
     "AL": {"at": [-80.5419399, 43.4686232], "bearing": 63.76, "look": "concreteFins", "wall": "#997864", "roof": "#B7AFA5", "blocks": [
       {"top": 6},
@@ -64,7 +64,7 @@
       {"panel": [-0.2, 44, -0.2, 70], "bottom": 0.4, "top": 4, "look": "darkGlass"},
       {"panel": [22, 41.5, 28, 41.5], "bottom": 6, "top": 13, "look": "plain", "wall": "#2E3A4C"},
       {"area": [82, 36, 113, 43], "top": 9.6, "look": "plain", "wall": "#E0A93B"},
-      {"panel": [112.2, 37, 112.2, 45], "bottom": 0.4, "top": 9, "look": "tealGlass"},
+      {"panel": [112.2, 37, 112.2, 43], "bottom": 0.4, "top": 9, "look": "tealGlass"},
       {"ring": [[117, 83], [126, 111], [181, 111], [197, 95], [197, 84], [190, 70], [131, 70]], "top": 7, "rise": 7.4, "shape": "hip", "to": 0.46, "look": "seams", "wall": "#A9694A", "roof": "#A9694A"},
       {"area": [160, -1, 208, 34], "top": 11, "look": "stairBrick", "wall": "#CDAE84", "roof": "#B2AEA7"},
       {"area": [207, 9, 247, 50], "top": 11.6, "look": "stairBrick", "wall": "#CDAE84", "roof": "#B2AEA7", "units": 2},
@@ -120,7 +120,7 @@
       {"area": [148, 90, 180, 124], "top": 9.4},
       {"area": [148, 90, 180, 101], "top": 12.6},
       {"area": [148, 100, 180, 103], "top": 16.4},
-      {"area": [149, 103, 179, 110], "top": 8, "rise": 8.4, "shape": "vault", "toward": "-v", "look": "tealGlass", "hoops": [1.2, 28.8], "hoop": "#C7E0DE"}
+      {"area": [148, 103, 180, 112], "top": 8, "rise": 8.4, "shape": "vault", "toward": "-v", "look": "tealGlass", "hoops": [1.2, 28.8], "hoop": "#C7E0DE"}
     ]},
     "DP": {"at": [-80.5426752, 43.4698281], "bearing": 153.69, "look": "sugarCube", "roof": "#B8B0A7", "blocks": [
       {"inset": 3, "top": 8.4, "look": "recess", "wall": "#8C857A"},
@@ -194,7 +194,16 @@
       {"part": "way/1028424100", "top": 13, "roof": "#ACA8A2"},
       {"part": "way/1028424102", "top": 17},
       {"part": "way/1028424103", "top": 13},
-      {"part": "way/1028424105", "top": 14.4},
+      {"part": "way/1028424105", "bottom": 6.3, "top": 14.4, "open": true},
+      {"area": [19.5, 3, 28.2, 19.2], "top": 6.3, "parapet": false},
+      {"area": [9.1, 14.6, 19.5, 19.2], "top": 6.3, "parapet": false},
+      {"area": [6.8, 0.6, 8, 1.8], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
+      {"area": [6.8, 7.2, 8, 8.4], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
+      {"area": [6.8, 13.6, 8, 14.8], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
+      {"area": [13, 0.6, 14.2, 1.8], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
+      {"area": [13, 7.2, 14.2, 8.4], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
+      {"area": [19.6, 0.6, 20.8, 1.8], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
+      {"area": [26.7, 0.6, 27.9, 1.8], "top": 6.3, "look": "plain", "wall": "#E3D3B4", "parapet": false},
       {"area": [20, 60, 32, 71.2], "top": 24.6, "look": "plain", "wall": "#E2E3DF", "roof": "#C9C8C2"},
       {"area": [58, 12, 71, 24], "top": 24, "look": "plain", "wall": "#E2E3DF", "roof": "#C9C8C2"},
       {"area": [44, 60, 54, 68], "bottom": 21, "top": 23.4, "look": "plain", "wall": "#E2E3DF"},
@@ -214,7 +223,13 @@
     ]},
     "ESC": {"at": [-80.5434154, 43.4715978], "bearing": 153.43, "look": "columns", "wall": "#9D715B", "roof": "#E6E6E1", "blocks": [
       {"top": 12.6},
-      {"part": "way/1027581482", "bottom": 4, "top": 11.8, "look": "tealRibbon", "wall": "#C9CDCB"},
+      {"part": "way/1027581482", "bottom": 3.3, "top": 12.6, "open": true, "look": "precastLink", "wall": "#D9CDB8", "roof": "#BDAF9B"},
+      {"area": [69.4, 1.2, 70.6, 2.4], "top": 3.3, "look": "plain", "wall": "#CFC3AF", "parapet": false},
+      {"area": [69.4, 10.8, 70.6, 12], "top": 3.3, "look": "plain", "wall": "#CFC3AF", "parapet": false},
+      {"area": [76.4, 1.2, 77.6, 2.4], "top": 3.3, "look": "plain", "wall": "#CFC3AF", "parapet": false},
+      {"area": [76.4, 10.8, 77.6, 12], "top": 3.3, "look": "plain", "wall": "#CFC3AF", "parapet": false},
+      {"area": [83.4, 1.2, 84.6, 2.4], "top": 3.3, "look": "plain", "wall": "#CFC3AF", "parapet": false},
+      {"area": [83.4, 10.8, 84.6, 12], "top": 3.3, "look": "plain", "wall": "#CFC3AF", "parapet": false},
       {"area": [36, 38, 90, 42], "bottom": 12.6, "top": 14.4, "look": "plain", "wall": "#EDEFEE", "roof": "#F2F2EF"},
       {"area": [58, 30, 68, 37], "bottom": 12.6, "top": 16, "look": "plain", "wall": "#EDEFEE", "roof": "#F2F2EF"},
       {"pipe": [[14, 43.5, 12.6], [14, 43.5, 17.6]], "radius": 0.8, "wall": "#C9CED2"},
@@ -477,7 +492,7 @@
       {"part": "way/1027588310", "top": 12.4, "look": "slatePanel", "wall": "#4B5563", "roof": "#DADBD7", "units": 2},
       {"part": "way/1027588309", "top": 16.8, "look": "slatePanel", "wall": "#4B5563", "roof": "#E0E1DD", "units": 1},
       {"panel": [95.2, 15.4, 164.6, 52.2], "bottom": 3.6, "top": 13.2, "look": "greenFins"},
-      {"reach": 4, "panel": [94, 15.3, 90.5, 31], "bottom": 3.6, "top": 13.2, "look": "tealGlass"},
+      {"reach": 4, "panel": [94, 15.3, 90.5, 31], "bottom": 3.6, "top": 13, "look": "tealGlass"},
       {"panel": [164.8, 53.4, 176, 61.4], "bottom": 0.4, "top": 13, "look": "tealGlass"},
       {"skylights": [33, 42, 33, 50], "count": 4, "size": [1.3, 1.3], "z": 10, "height": 0.5, "wall": "#EDEFEE"},
       {"skylights": [36, 42, 36, 50], "count": 4, "size": [1.3, 1.3], "z": 10, "height": 0.5, "wall": "#EDEFEE"},

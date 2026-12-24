@@ -15,17 +15,19 @@ SMALLEST = 25.0  # square meters: less is a stray mark, not a storey
 WIDEST_OPENING = 2.6  # meters of outer wall a sheet may leave open, for a door
 
 
-def storey(spaces: Spaces, building, whole: bool = False, roof=()) -> list[Polygon]:
+def storey(spaces: Spaces, building, whole: bool = False, roof=(), rooms=()) -> list[Polygon]:
     """What the drawing's outer walls go around, within the building's mapped outline. Mapped
     outlines are surveyed and drawings are only fitted, so a floor that nearly fills its outline
-    takes all of it. So does a `whole` one, whose drawing leaves its outer walls too open to follow.
-    What stands on the `roof` beside it, like skylights, isn't part of it."""
+    takes all of it. So does a `whole` one, whose drawing leaves its outer walls too open to follow,
+    and only the `rooms` do where the rest can be. What stands on the `roof` beside it, like
+    skylights, isn't part of it."""
     if whole:
         return [p for p in getattr(building, "geoms", [building])]
     walls = (spaces.walls > 0).astype(np.uint8)
     size = int(WIDEST_OPENING * PIXELS_PER_METER) | 1
     pad = size + 2
-    drawn = cv2.copyMakeBorder(walls & spaces.inside | (spaces.labels > 0).astype(np.uint8), pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+    solid = walls | shaded(spaces, rooms)
+    drawn = cv2.copyMakeBorder(solid & spaces.inside | (spaces.labels > 0).astype(np.uint8), pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
     shut = cv2.morphologyEx(drawn, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
     outside = shut.copy()
     cv2.floodFill(outside, None, (0, 0), 2)

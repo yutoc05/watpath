@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import scene
+import scene_buildings
 import scene_inside
 from scene_mesh import COVER, Mesh, mix, rgb
 from shapely.geometry import LineString, Point, Polygon, box
@@ -340,7 +341,7 @@ def test_the_ground_never_hides_a_tunnel():
 def test_a_bridge_lies_just_under_the_floors_it_joins():
     both = box(0, 0, 40, 40).union(box(60, 0, 100, 40))
     mesh, (_, index) = Mesh(), scene.look_table(LOOKS)
-    scene_inside.add_connection(mesh, "bridge", LineString([(38, 20), (62, 20)]), 4.0, both, LOOKS, index)
+    scene_inside.add_connection(mesh, "bridge", LineString([(38, 20), (62, 20)]), 4.0, both, LOOKS, index, {})
     deck = triangles(mesh, lambda position, *_: 3.9 < position[2] < 4)
     half = scene_inside.CONNECTION_WIDTH / 2
     assert deck.bounds == pytest.approx((39.4, 20 - half, 60.6, 20 + half), abs=0.01)
@@ -378,3 +379,26 @@ def test_no_wall_stands_on_the_floor_of_a_bridge_that_comes_in_at_a_slant():
     floor = lambda **more: floor_area(drawn(storey(**parts, **more))[0])
     corner = mouth.difference(scene_inside.carve(storey(**parts))).area
     assert corner > 0.1 and floor(mouths=[mouth]) == pytest.approx(floor() + corner, abs=0.05)
+
+
+def test_a_cut_wall_top_covers_the_wall_under_it():
+    """Where two buildings touch, the edge between top and face would show as a line of dots."""
+    mesh, _ = drawn(storey(True, halls=HALLS))
+    heights = {round(float(position[2]), 4) for position, normal, *_ in mesh.vertices if abs(normal[2]) < 64}
+    tops = triangles(mesh, lambda position, *_: abs(position[2] - scene_inside.WALL) < 1e-6)
+    assert max(heights) < scene_inside.WALL and tops.contains(box(0, 0, 40, 40).difference(unary_union(HALLS)).buffer(scene_inside.EAVE / 2, join_style="mitre"))
+
+
+def test_the_rest_of_a_building_stands_closed_beside_a_floor_that_stops_short():
+    def rest(floor, *blocks):
+        mesh, exterior = Mesh(), {"look": "brownBrick"}
+        one = scene_inside.Storey("AA", 0, floor[1], floor[0], True)
+        scene_inside.add_rest(mesh, one, [scene_buildings.Block(shape, bottom, top, "brownBrick", (0, 0, 0), (0, 0, 0)) for shape, bottom, top in blocks], Polygon(), exterior, LOOKS)
+        return triangles(mesh, lambda position, normal, *_: normal[2] > 64), max((v[0][2] for v in mesh.vertices), default=0)
+    half, other = box(0, 0, 20, 40), box(20, 0, 40, 40)
+    shape, top = rest((half, 0.0), (box(0, 0, 40, 40), 0, 12))
+    assert shape.symmetric_difference(other).area < 3 and top == pytest.approx(scene_inside.WALL)
+    assert rest((half, 4.0), (box(0, 0, 40, 40), 0, 12))[1] == pytest.approx(4)
+    # But nothing under what only starts higher up, or on top of what ends below this floor.
+    assert rest((half, 0.0), (half, 0, 12), (other, 4, 12))[0].is_empty
+    assert rest((half, 4.0), (half, 0, 12), (other, 0, 4))[0].is_empty

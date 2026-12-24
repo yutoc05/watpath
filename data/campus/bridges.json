@@ -1,0 +1,93 @@
+{
+  "comment": "What each bridge looks like from outside, by its id in connections, set by hand by eye. Heights and widths are in meters. `bottom` is its underside and `bands` go up from there: solid ones have a wall color, and those with a `look` from looks.json are glass, set back a little. `windows` hang on its sides from one distance along it to another, counted from its far end if they're negative, `above` its underside. `legs` stand at shares of the way along, as a blade, round, posts, taper or steel. Whatever else belongs to it, `aside` from its line, comes `with` it. `within` is the building whose exterior already has it.",
+  "bridges": {
+    "conn-w983281506": {
+      "name": "SLC–MC: teal panels around a band of dark glass, on white frames",
+      "width": 4.4, "bottom": 2.8,
+      "bands": [{"up": 0.8, "wall": "#6DB5A6"}, {"up": 2.1, "look": "tealBand"}, {"up": 0.8, "wall": "#7CC3B2"}],
+      "roof": {"up": 0.4, "over": 0.3, "wall": "#DDD6C8", "edge": "#EDE8DC"},
+      "legs": {"kind": "blade", "wall": "#EDEAE2", "at": [0.14, 0.37, 0.6, 0.84]}
+    },
+    "conn-w182197539": {
+      "name": "MC–QNC: glass from floor to ceiling, under a white metal roof",
+      "width": 4.2, "bottom": 2.9,
+      "bands": [{"up": 0.45, "wall": "#5B6873"}, {"up": 2.9, "look": "paleBand"}],
+      "roof": {"up": 0.3, "over": 0.25, "wall": "#EEF1F2", "ribbed": true}
+    },
+    "conn-w182197540": {
+      "name": "QNC–B2: a short glass link, under a white metal roof level with QNC's garden",
+      "width": 4.0, "bottom": 2.8,
+      "bands": [{"up": 0.4, "wall": "#77818A"}, {"up": 2.6, "look": "darkBand"}],
+      "roof": {"up": 0.3, "over": 0.2, "wall": "#EEF1F2", "ribbed": true}
+    },
+    "conn-w364274039": {
+      "name": "STC–NH: pale panels, with a strip of windows between them",
+      "width": 4.4, "bottom": 7.0,
+      "bands": [{"up": 1.25, "wall": "#D3DEE2"}, {"up": 1.4, "look": "darkBand", "bay": 2.8}, {"up": 1.2, "wall": "#DDE6E9"}],
+      "roof": {"up": 0.45, "over": 0.12, "wall": "#C4C7C5", "edge": "#F1F3F2"}
+    },
+    "conn-w137183050": {
+      "name": "C2–DC: a low concrete one, flush with DC's roof",
+      "width": 4.2, "bottom": 5.9,
+      "bands": [{"up": 1.0, "wall": "#A79A89"}, {"up": 1.4, "look": "darkBand", "bay": 4.4}, {"up": 0.6, "wall": "#B3A694"}],
+      "roof": {"up": 0.45, "over": 0.35, "wall": "#8D867E", "edge": "#6C675F"},
+      "legs": {"kind": "blade", "wall": "#B3A694", "at": [0.36, 0.72]}
+    },
+    "conn-w182087258": {
+      "name": "C2–ESC: two floors of brick, over a floor of pale glass",
+      "width": 4.4, "bottom": 2.6,
+      "bands": [{"up": 0.6, "wall": "#C9C1B3"}, {"up": 1.9, "look": "paleBand"}, {"up": 0.6, "wall": "#C9C1B3"}, {"up": 1.6, "wall": "#A5664B"}, {"up": 1.5, "look": "darkBand"}, {"up": 1.6, "wall": "#A5664B"}],
+      "roof": {"up": 0.5, "over": 0.1, "wall": "#B0A595", "edge": "#D5CCBD"}
+    },
+    "conn-b1-esc": {"within": "ESC"},
+    "conn-w131828050": {
+      "name": "EIT–DC: a blank cream box, with glass where it leaves EIT and a slot of it at DC, on thin white posts",
+      "width": 4.4, "bottom": 6.6,
+      "bands": [{"up": 4.5, "wall": "#EFEADD"}],
+      "windows": [{"from": 0, "to": 5.5, "above": 0.7, "up": 3.0, "look": "tealGlass", "wall": "#5FA9AC"}, {"from": -7, "to": -0.5, "above": 1.2, "up": 0.9, "look": "darkBand", "wall": "#4C6673"}],
+      "roof": {"up": 0.4, "over": 0.12, "wall": "#A8A29A", "edge": "#F7F3E9"},
+      "legs": {"kind": "posts", "wall": "#F4F2EC", "at": [0.5, 0.9]}
+    },
+    "conn-dc-bridge": {
+      "name": "DC: two floors of glass in a pale grid, with red steel around it at each end",
+      "width": 5.0, "bottom": 6.5,
+      "bands": [{"up": 0.45, "wall": "#8F9A9B"}, {"up": 7.9, "look": "steelGrid", "storey": 1.98}],
+      "roof": {"up": 0.45, "over": 0.15, "wall": "#8E8A84", "edge": "#C9CECC"},
+      "legs": {"kind": "steel", "wall": "#CF4436", "at": [0.16, 0.84]}
+    },
+    "conn-esc-eit-bridge": {
+      "name": "ESC–EIT: white stucco, with a corner of glass at EIT",
+      "width": 5.0, "bottom": 6.4,
+      "bands": [{"up": 5.2, "wall": "#ECE8DE"}],
+      "windows": [{"from": -2.4, "to": 0, "above": 2.6, "up": 2.0, "look": "darkGlass", "wall": "#56697A"}],
+      "roof": {"up": 0.4, "over": 0.1, "wall": "#B7B0A5", "edge": "#F5F2EA"}
+    },
+    "conn-w175807556": {
+      "name": "E3–E5: curved glass with close mullions, over the tracks on white legs that widen as they rise",
+      "width": 4.4, "bottom": 10.1,
+      "bands": [{"up": 0.5, "wall": "#8C969C"}, {"up": 3.1, "look": "darkBand", "bay": 2.6}, {"up": 0.3, "wall": "#C7CBCA"}],
+      "roof": {"up": 0.5, "over": 0.35, "wall": "#C2BFB7", "edge": "#E9E7E0"},
+      "legs": {"kind": "taper", "wall": "#F2F1EC", "at": [0.1, 0.38, 0.66, 0.8]}
+    },
+    "conn-w626283189": {
+      "name": "PSE–E6: clear green glass on one white column",
+      "width": 4.4, "bottom": 10.1,
+      "bands": [{"up": 0.5, "wall": "#5D6870"}, {"up": 3.3, "look": "greenBand"}],
+      "roof": {"up": 0.45, "over": 0.15, "wall": "#A9ACAB", "edge": "#D6DBDB"},
+      "legs": {"kind": "round", "wall": "#EDEDE8", "at": [0.53]}
+    },
+    "conn-w182197541": {
+      "name": "E2–DWE: dark glass behind upright blades, level with the roofs",
+      "width": 4.2, "bottom": 6.9,
+      "bands": [{"up": 0.4, "wall": "#57636C"}, {"up": 3.9, "look": "steelFins"}],
+      "roof": {"up": 0.4, "over": 0.1, "wall": "#D2CEC5", "edge": "#F1EFE8"}
+    },
+    "conn-w182198718": {
+      "name": "PHY–E2: a wall of glass in white frames, over a brick archway",
+      "width": 4.4, "bottom": 4.0,
+      "bands": [{"up": 7.2, "look": "steelGrid", "storey": 1.8}],
+      "roof": {"up": 0.4, "over": 0.1, "wall": "#D8D5CD", "edge": "#F4F2EC"},
+      "with": [{"width": 9, "bottom": 2.8, "bands": [{"up": 0.9, "wall": "#B3694D"}, {"up": 0.35, "wall": "#DDD3C4"}], "roof": {"up": 0.05, "wall": "#A39B91"}}]
+    }
+  }
+}

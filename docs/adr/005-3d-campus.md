@@ -37,6 +37,7 @@ wrong way.
 | | Source |
 |---|---|
 | Exteriors | `data/campus/exteriors.json`: every building as blocks, roofs and details in its own frame, by eye from photos and aerial views. Always within OpenStreetMap's outline, unless a block says otherwise |
+| Bridges | `data/campus/bridges.json`: each one's bands of wall and glass, roof and legs, the same way. Where they run comes from `connections.json` |
 | Lawns, paths, water, trees | OpenStreetMap |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
@@ -77,6 +78,9 @@ as they're no use without the plans.
   few steps within one.
 - **Openings over the floor below** are marked by hand too. They show that floor, with a rail
   around them.
+- **How far a floor reaches is read from outside in**, so a sheet that draws an outer wall as a thin
+  line of windows, or leaves a wide gap in it, loses the rooms behind it. Those floors are marked by
+  hand as filling the building (`whole`), or have the lost `rooms` drawn in.
 - **Lines go around what stands in a hall** (`detours.py`). A wall across the way with another way
   around it has no door. With none, it has one the plan doesn't show. Two lines that pass close by in
   open floor are joined, or a route would go all the way around. Nobody squeezes through a gap under
@@ -100,7 +104,17 @@ as they're no use without the plans.
   ([ADR-004](004-navigation.md)).
 - **No two outside surfaces are in the same place**, because they flicker as the camera moves. Blocks
   that overlap are cut along each other, scraps too thin to be anything go to the block beside
-  them, roofs at one height are one roof, and panels follow the wall behind them.
+  them, roofs at one height are one roof, and panels follow the wall behind them. What a cut leaves
+  of a panel is cleaned of edges with no width, which would be walls in the plane of the new one, and
+  a panel's hidden back isn't drawn, as it would lie on the wall next door.
+- **Nor do two buildings' floors take the same ground.** A floor that's walled in around stairs
+  standing past its outline takes that much from the floor next door (`settle` in `scene.py`).
+- **A bridge ends at the walls it meets** (`scene_bridges.py`), whatever angle they're at, or where a
+  curved roof is as high as it is. The compiler rejects one that runs through a building, or has no
+  design. In the Path Map its floor is blue, and its sides take the color they have outside.
+- **A building is as big in one map as in the other.** Where a floor truly stops short, like TC's
+  basement, the rest of the building stands beside it, closed and gray. A block that's `open`
+  underneath, like ESC's link to B1, stands on its piers in both.
 - **The inside is fitted together after it's traced**, since no two sources agree to the last
   handful of centimeters. Walls come to the stairs beside them, small steps in a wall are taken out,
   and slits nobody could walk through are closed. A door is cut right through to the hall behind it,

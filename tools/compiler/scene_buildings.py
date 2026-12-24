@@ -23,14 +23,9 @@ ROOF_TINT = 0.2
 MIN_AREA = 1.0
 SLIVER = 0.9
 CURVE_STRIPS = 14
-BRIDGE_WIDTH = 4.2
-BRIDGE_STOREY = 3.4
-# How far bridges run on into the buildings they join, whose lower storeys may be set back.
-BRIDGE_OVERLAP = 3.6
-BRIDGE_REACH = 17
-COLUMN_SPACING = 17.0
 # How far a panel stands out from its wall, and how far from it one may be written down.
 PANEL_DEPTH = 0.25
+BUTTRESS_ROOM = 1.2
 PANEL_REACH = 1.6
 WHITE = (255, 255, 255)
 SOLAR = (52, 72, 104)
@@ -58,9 +53,25 @@ class Block:
     spec: dict = field(default_factory=dict)
     base: float = 0.0  # where its storeys are counted from
 
+    across: object = None  # the way a sloped or curved roof rises
+
     @property
     def peak(self) -> float:
         return self.top + self.spec.get("rise", 0.0)
+
+    def solid(self, z: float):
+        """What of it is as high as this, on its way up a roof that slopes or curves."""
+        if not self.bottom <= z <= self.peak:
+            return Polygon()
+        if z <= self.top or self.across is None or self.spec.get("count", 1) > 1 or self.shape.is_empty:
+            return self.shape if z <= self.top else Polygon()
+        offsets = [float(np.dot(p[:2], self.across)) for part in polygons(self.shape) for p in part.exterior.coords]
+        low, width = min(offsets), max(offsets) - min(offsets)
+        rises = SHAPES[self.spec["shape"]]
+        start = next((s for s in np.linspace(0, 1, 101) if self.top + self.spec["rise"] * rises(float(s)) >= z), 1.0)
+        along, foot = np.array([-self.across[1], self.across[0]]), self.across * (low + width * start)
+        far = self.across * 500
+        return self.shape.intersection(Polygon([tuple(foot + along * 500), tuple(foot - along * 500), tuple(foot - along * 500 + far), tuple(foot + along * 500 + far)]))
 
 
 class Site:
@@ -131,7 +142,7 @@ def layout(exterior: dict, site: Site, looks: dict) -> list[Block]:
         roof = spec.get("roof") or exterior.get("roof")
         color = rgb(roof) if roof else mix(rgb(looks["roof"]), rgb(wall), ROOF_TINT)
         bottom = spec.get("bottom", 0.0)
-        block = Block(site.area(spec), bottom, spec["top"], name, rgb(wall), color, spec, bottom)
+        block = Block(site.area(spec), bottom, spec["top"], name, rgb(wall), color, spec, bottom, site.direction(spec["toward"]) if "toward" in spec else None)
         if block.bottom > 0:
             # Something on a roof that runs into a taller part stops at its wall.
             taller = unary_union([b.shape for b in blocks if "shape" not in b.spec and b.bottom < block.peak < b.peak and block.bottom < b.top])
@@ -140,9 +151,7 @@ def layout(exterior: dict, site: Site, looks: dict) -> list[Block]:
         blocks = [piece for earlier in blocks for piece in make_room(earlier, block)] + [block]
     share_slivers(blocks)
     for block in blocks:
-        # Opened by a centimeter or two, which only spikes with no width don't survive.
-        whole = block.shape.buffer(-0.02, join_style="mitre").buffer(0.02, join_style="mitre")
-        block.shape = unary_union([p for p in polygons(whole) if p.area > MIN_AREA])
+        block.shape = unary_union([p for p in polygons(opened(block.shape)) if p.area > MIN_AREA])
     return [b for b in blocks if not b.shape.is_empty]
 
 
@@ -155,7 +164,9 @@ def make_room(earlier: Block, block: Block) -> list[Block]:
     pieces = [replace(earlier, shape=earlier.shape.difference(block.shape))]
     if block.bottom > earlier.bottom:
         shared = earlier.shape.intersection(block.shape)
-        pieces.append(replace(earlier, shape=shared, top=block.bottom))
+        # One that's open underneath stands on nothing but its piers.
+        if not block.spec.get("open"):
+            pieces.append(replace(earlier, shape=shared, top=block.bottom))
         if earlier.top > block.peak:
             pieces.append(replace(earlier, shape=shared, bottom=block.peak))
     return pieces
@@ -382,11 +393,20 @@ def panels(exterior: dict, site: Site, blocks: list[Block], looks: dict) -> list
             raise ValueError(f"no wall near panel {spec['panel']}")
         panel = Block(shape, spec["bottom"], spec["top"], name, wall, mix(wall, WHITE, 0.1), spec, spec["bottom"])
         placed = [piece for earlier in placed for piece in make_room(earlier, panel)] + [panel]
+    for panel in placed:
+        panel.shape = opened(panel.shape)
     return [p for p in placed if not p.shape.is_empty]
 
 
-def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior: dict, looks: dict, look_index: dict[str, int], index: int) -> None:
-    """Whatever isn't a block or a panel: buttresses, pipes, skylights and solar panels."""
+def opened(shape):
+    """The shape without the spikes that cutting one shape out of another can leave. They have no
+    width, but they'd be drawn as walls, and fight for the same place with whatever was cut out."""
+    return shape.buffer(-0.02, join_style="mitre").buffer(0.02, join_style="mitre")
+
+
+def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior: dict, looks: dict, look_index: dict[str, int], index: int, ways=Polygon()) -> None:
+    """Whatever isn't a block or a panel: buttresses, pipes, skylights and solar panels.
+    Buttresses leave room for the `ways` across bridges."""
     plain = {"look": 0, "building": index}
     name = spec.get("look", exterior["look"])
     look = looks["looks"][name]
@@ -402,7 +422,9 @@ def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior
             out = -out
         count = round(length / spec["every"])
         for i in range(count + 1):
-            mesh.buttress(a + along * length * i / count, along, out, spec["bottom"], spec["top"], wall, **plain)
+            foot = a + along * length * i / count
+            if ways.is_empty or ways.distance(Point(foot)) > BUTTRESS_ROOM:
+                mesh.buttress(foot, along, out, spec["bottom"], spec["top"], wall, **plain)
     elif "pipe" in spec:
         mesh.tube([(*site.point(u, v), z) for u, v, z in spec["pipe"]], spec["radius"], wall, **plain)
     elif "skylights" in spec:
@@ -424,7 +446,7 @@ def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior
                 mesh.flat(shape, spec["z"] + 0.8, SOLAR, **plain)
 
 
-def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: dict, looks: dict, look_index: dict[str, int], frame: MapFrame) -> tuple[float, list[Block]]:
+def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: dict, looks: dict, look_index: dict[str, int], frame: MapFrame, ways=Polygon()) -> tuple[float, list[Block]]:
     """Adds one building's outside and returns how tall it is, and its blocks."""
     site = Site(exterior, outline, parts, frame)
     plain = {"look": 0, "building": index}
@@ -446,11 +468,13 @@ def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: d
                 add_roof_units(mesh, block.shape.difference(above), top, roof, block.spec["units"], site.angle + math.radians(site.turn), plain)
     for panel in panels(exterior, site, blocks, looks):
         look = looks["looks"][panel.look]
-        mesh.walls(panel.shape, panel.bottom, panel.top, panel.wall, bay=look["bay"], storey=look["storey"], base=panel.base, look=look_index[panel.look], building=index)
+        # Its back is just inside the wall, where it could only show through the building next door.
+        behind = unary_union([b.shape for b in blocks if b.bottom <= panel.bottom + 0.5 and b.top + PARAPET_HEIGHT >= panel.top])
+        mesh.walls(panel.shape, panel.bottom, panel.top, panel.wall, bay=look["bay"], storey=look["storey"], base=panel.base, hidden=behind, look=look_index[panel.look], building=index)
         mesh.flat(panel.shape, panel.top, panel.roof, **plain)
     for spec in exterior["blocks"]:
         if "panel" not in spec and any(kind in spec for kind in KINDS):
-            add_detail(mesh, spec, site, blocks, exterior, looks, look_index, index)
+            add_detail(mesh, spec, site, blocks, exterior, looks, look_index, index, ways)
     return tallest, blocks
 
 
@@ -470,38 +494,3 @@ def validate(exteriors: dict, looks: dict, parts: list[dict], codes: set[str]) -
             if spec.get("shape", "hip") not in (*SHAPES, "hip", "dome"):
                 problems.append(f"{code} has unknown shape {spec['shape']!r}")
     return problems
-
-
-def way_in(point: np.ndarray, along: np.ndarray, bottom: float, top: float, blocks: list[Block]) -> float:
-    """How far a bridge has to run past the edge of a building to end inside a wall as tall as
-    it is, and not above a low roof or under an overhang."""
-    near = [b for b in blocks if b.shape.distance(Point(point)) < BRIDGE_REACH and b.top > bottom and b.bottom < top]
-    side = np.array([-along[1], along[0]]) * (BRIDGE_WIDTH / 2)
-    heights = np.linspace(bottom + 0.1, top - 0.1, 7)
-    for step in np.arange(0.2, BRIDGE_REACH, 0.2):
-        corners = [Point(point + along * step + side * s) for s in (-1, 0, 1)]
-        if all(any(b.bottom < z < b.top and b.shape.contains(p) for b in near) for p in corners for z in heights):
-            return float(step) + 0.3
-    return BRIDGE_OVERLAP
-
-
-def add_bridge(mesh: Mesh, line: LineString, z: float, lowest: bool, look: dict, look_id: int, blocks: list[Block]) -> None:
-    """One storey of a glass tube, level with the floor it leaves from. The lowest stands on
-    concrete columns."""
-    top = z + BRIDGE_STOREY
-    first, last = np.array(line.coords[0]), np.array(line.coords[-1])
-    before, after = first - np.array(line.coords[1]), last - np.array(line.coords[-2])
-    before, after = before / np.linalg.norm(before), after / np.linalg.norm(after)
-    ends = first + before * way_in(first, before, z, top, blocks), last + after * way_in(last, after, z, top, blocks)
-    shape = LineString([ends[0], *line.coords[1:-1], ends[1]]).buffer(BRIDGE_WIDTH / 2, cap_style="flat", join_style="mitre")
-    glass, frame_color = rgb(look["wall"]), rgb(look["trim"])
-    mesh.walls(shape, z - 0.7, z, frame_color)
-    mesh.walls(shape, z, top, glass, bay=look["bay"], storey=BRIDGE_STOREY, base=z, look=look_id)
-    mesh.walls(shape, top, top + 0.45, frame_color)
-    mesh.flat(shape, top + 0.45, mix(frame_color, WHITE, 0.5))
-    if not lowest:
-        return
-    columns = int(line.length // COLUMN_SPACING)
-    for i in range(1, columns + 1):
-        p = line.interpolate(i * line.length / (columns + 1))
-        mesh.walls(p.buffer(0.55, quad_segs=3), 0, z - 0.7, mix(frame_color, WHITE, 0.35), shade=(170, 255))

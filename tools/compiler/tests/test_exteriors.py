@@ -122,11 +122,41 @@ def test_a_panel_follows_its_wall_and_stops_at_its_corners():
         panel([5, -9, 15, -9])
 
 
-def test_a_bridge_ends_inside_a_wall_as_tall_as_it_is():
-    blocks = layout({"top": 4}, {"area": [0, 0, 30, 20], "top": 12})
-    runs = lambda bottom, top: scene_buildings.way_in(np.array([X + 40, Y + 10]), np.array([-1.0, 0.0]), bottom, top, blocks)
-    assert runs(0.5, 3.5) < 1  # straight in
-    assert runs(7, 10.5) == pytest.approx(10.4, abs=0.4)  # over the low part, to the tall one
+def test_a_panel_cut_back_by_a_later_one_leaves_no_wall_behind():
+    """What's left of it must not run along the new one, or both would be drawn in one plane."""
+    spec = exterior({"top": 12}, {"panel": [0, 0, 40, 0], "bottom": 0, "top": 12, "look": "slatePanel"}, {"panel": [10, 0, 30, 0], "bottom": 0, "top": 12, "look": "tealGlass"})
+    site = scene_buildings.Site(spec, OUTLINE, [], FRAME)
+    slate, glass = (unary_union([p.shape for p in scene_buildings.panels(spec, site, scene_buildings.layout(spec, site, LOOKS), LOOKS) if p.look == look]) for look in ("slatePanel", "tealGlass"))
+    assert slate.area > 0 and glass.length > 38
+    assert slate.boundary.intersection(glass.buffer(0.02)).length < 1
+
+
+def test_the_back_of_a_panel_isnt_drawn():
+    """It's just inside the wall, where it would share a plane with the building next door."""
+    spec, mesh = exterior({"top": 12}, {"panel": [10, 0, 30, 0], "bottom": 2, "top": 8, "look": "tealGlass"}), Mesh()
+    glass = 1 + list(LOOKS["looks"]).index("tealGlass")
+    scene_buildings.add_building(mesh, 0, OUTLINE, [], spec, LOOKS, {name: i + 1 for i, name in enumerate(LOOKS["looks"])}, FRAME)
+    facing = {tuple(normal[:2]) for _, normal, _, _, params in mesh.vertices if params[0] == glass}
+    assert (0, -127) in facing and (0, 127) not in facing
+
+
+def test_a_block_open_underneath_stands_only_on_its_piers():
+    blocks = layout({"top": 12}, {"area": [10, 0, 20, 20], "bottom": 5, "top": 12, "open": True}, {"area": [14, 2, 15.2, 3.2], "top": 5})
+    under = lambda x, y: [(b.bottom, b.top) for b in blocks if b.shape.contains(Point(X + x, Y + y))]
+    assert under(12, 10) == [(5, 12)] and under(14.6, 2.6) == [(5, 12), (0, 5)] and under(5, 10) == [(0, 12)]
+
+
+def test_a_buttress_makes_way_for_a_bridge():
+    ribs = {"ribs": [0, 0, 40, 0], "every": 10, "bottom": 0, "top": 10}
+    spec, names = exterior({"top": 12}, ribs), {name: i + 1 for i, name in enumerate(LOOKS["looks"])}
+
+    def count(*ways):
+        mesh = Mesh()
+        scene_buildings.add_building(mesh, 0, OUTLINE, [], spec, LOOKS, names, FRAME, *ways)
+        return len(mesh.vertices) - len(built({"top": 12})[0])
+
+    across = LineString([(X + 20, Y - 9), (X + 20, Y)]).buffer(2)
+    assert count() > 0 and count(across) * 5 == count() * 4
 
 
 def test_mistakes_are_named():

@@ -21,6 +21,7 @@ import floors as floors_module
 import heights as heights_module
 import lines as lines_module
 import plans as plans_module
+import scene_bridges
 from arms import LocalFrame, remove_bridge_arms
 from dividers import dividers
 from doors import apply_overrides, assign_names, attach_photos, base_doors, outline_center
@@ -279,6 +280,7 @@ def main() -> int:
     scene_sources = {
         "looks": load_json(REPO / "data/campus/looks.json"),
         "exteriors": load_json(REPO / "data/campus/exteriors.json")["buildings"],
+        "bridges": load_json(REPO / "data/campus/bridges.json")["bridges"],
         **{name: load_json(REPO / f"data/osm/{name}.geojson")["features"] for name in ("parts", "surroundings", "landscape", "rooms")},
     }
 
@@ -294,6 +296,7 @@ def main() -> int:
         connections_module.base_connections(connection_features), connection_overrides, codes, issues
     )
     corridors = lines_module.attach_lines(connections, lines, issues)
+    issues += [Issue("error", f"bridges.json: {problem}") for problem in scene_bridges.validate(scene_sources["bridges"], scene_sources["looks"], connections)]
     assign_floors(buildings, connections, issues)
     drop_unknown_levels(doors, buildings)
     traced = plans_module.read(plans, buildings, doors, issues)

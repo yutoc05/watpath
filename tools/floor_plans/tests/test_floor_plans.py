@@ -14,7 +14,7 @@ import numpy as np
 import pymupdf
 import shapely
 import halls
-from halls import MOST_TURNING, Choice, read, runs, shape, turning
+from halls import MOST_TURNING, Choice, drawn, read, runs, shape, turning
 from library import Floor, Library
 from settle import FEWEST, Ground, settle, together
 from shapely.affinity import rotate, translate
@@ -199,6 +199,16 @@ def test_a_storey_covers_what_its_outer_walls_go_around(spaces):
     drawn = unary_union(storey(wide, bigger))
     assert drawn.symmetric_difference(building).area < 0.1 * building.area
     assert unary_union(storey(wide, bigger, whole=True)).equals(bigger)
+
+
+def test_a_room_whose_outer_wall_is_drawn_open_can_be_filled_in(spaces):
+    building = on_map(Polygon(SHELL))
+    corner = [picture_point(spaces, x, y) for x, y in ((21, -1), (41, -1), (41, 8.5), (21, 8.5))]
+    left = 1 - drawn(spaces, [corner])
+    leaky = replace(spaces, walls=spaces.walls * left, labels=spaces.labels * left)
+    room = on_map(box(22, 1, 39, 8))
+    assert unary_union(storey(leaky, building)).intersection(room).area < 0.1 * room.area
+    assert unary_union(storey(leaky, building, rooms=[corner])).symmetric_difference(building).area < 0.03 * building.area
 
 
 def test_a_floor_is_laid_over_the_one_below_it(plan):

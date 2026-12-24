@@ -3,7 +3,9 @@ import struct
 from pathlib import Path
 
 import numpy as np
+import pytest
 import scene
+import scene_inside
 from plans import Floor, Plans
 from plans import Stair as TracedStair
 from scene_mesh import MapFrame
@@ -41,6 +43,9 @@ def polygon(ring, **properties):
     return {"type": "Feature", "properties": properties, "geometry": {"type": "Polygon", "coordinates": [lonlat(ring)]}}
 
 
+BRIDGE = {"width": 4, "bottom": 3, "bands": [{"up": 3, "wall": "#CC4444"}], "roof": {"up": 0.4, "wall": "#FFFFFF"}, "legs": {"kind": "round", "wall": "#FFFFFF", "at": [0.5]}}
+
+
 def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=()):
     """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
@@ -48,7 +53,7 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=()):
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "rooms": list(rooms), "parts": [], "landscape": [], "surroundings": list(surroundings)}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": [], "surroundings": list(surroundings)}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     return scene.build_scene({"origin": ORIGIN}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
@@ -115,3 +120,12 @@ def test_every_traced_floor_has_its_own_part_of_the_mesh():
         assert part["start"] == at
         at += part["count"]
     assert at == header["meshes"]["inside"]["indexCount"]
+
+
+def test_a_floor_widened_around_its_stairs_takes_that_ground_from_the_one_next_door():
+    storey = lambda code, z, *shape: scene_inside.Storey(code, 0, z, box(*shape), True)
+    outlines = {"AA": box(0, 0, 40, 40), "BB": box(40, 0, 80, 40)}
+    floors = {"AA": {"1": storey("AA", 0, 0, 0, 42, 40)}, "BB": {"1": storey("BB", 0, 40, 0, 80, 40), "2": storey("BB", 4, 40, 0, 80, 40)}}
+    assert scene.settle(outlines, floors) == {("BB", "1")}
+    assert floors["AA"]["1"].outline.area == pytest.approx(42 * 40) and floors["BB"]["1"].outline.bounds[0] == pytest.approx(42, abs=0.02)
+    assert floors["BB"]["2"].outline.area == pytest.approx(40 * 40)
