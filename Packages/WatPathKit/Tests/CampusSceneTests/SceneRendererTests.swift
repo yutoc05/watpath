@@ -26,6 +26,14 @@ struct SceneRendererTests {
         #expect(alphas.allSatisfy { $0 == 255 })
     }
 
+    @Test func everyKindOfTreeHasItsOwnShape() throws {
+        let shape = TreeShape.build()
+        #expect(shape.runs.allSatisfy { !$0.isEmpty && $0.count % 3 == 0 })
+        #expect(zip(shape.runs, shape.runs.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+        #expect(shape.indices.count == 4 * (shape.runs.last?.upperBound ?? 0))
+        if let scene = try compiledScene() { #expect(scene.trees.kinds.count == shape.runs.count) }
+    }
+
     /// From straight above, walls are thinner than a pixel, and easy to draw at the wrong depth.
     @Test func wallsUnderARoofStayHidden() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }

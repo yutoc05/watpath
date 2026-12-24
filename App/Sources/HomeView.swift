@@ -21,13 +21,8 @@ struct RootView: View {
 }
 
 struct HomeView: View {
-    /// Right below the search field.
-    private static let modePickerTop = 74.0
-    /// On the search field's line, which is free throughout directions.
-    private static let modePickerTopInDirections = 13.0
-    /// Below the mode picker.
-    private static let floorPickerTop = 130.0
-    private static let floorPickerTopInDirections = 69.0
+    /// Above and below the bar at the top.
+    private static let barMargin = 8.0
 
     @Bindable var model: AppModel
     @State private var cardDetent = PresentationDetent.height(AppModel.cardPeekHeight)
@@ -41,29 +36,7 @@ struct HomeView: View {
                 LocationPickerOverlay(model: model)
             }
         }
-        .overlay(alignment: .top) {
-            if model.activity == .browsing {
-                SearchField { model.beginSearch() }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if model.activity == .browsing || model.activity == .directions {
-                MapModePicker(mode: $model.mapMode)
-                    .padding(.leading, 16)
-                    .padding(.top, model.activity == .directions ? Self.modePickerTopInDirections : Self.modePickerTop)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if let building = floorPickerBuilding {
-                FloorPicker(building: building, floor: model.floor(of: building)) { model.showFloor($0, in: building.code) }
-                    .padding(.leading, 16)
-                    .padding(.top, model.activity == .directions ? Self.floorPickerTopInDirections : Self.floorPickerTop)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)))
-            }
-        }
+        .overlay(alignment: .top) { topControls }
         .overlay(alignment: .bottom) {
             if model.activity == .navigating {
                 NavigationCard(model: model)
@@ -72,7 +45,7 @@ struct HomeView: View {
         }
         .overlay {
             if model.activity == .searching {
-                SearchPanel(model: model)
+                SearchPanel(model: model, stop: model.directions.stopBeingChosen)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -85,7 +58,8 @@ struct HomeView: View {
                 }
             }
             .presentationDetents(detents, selection: detent)
-            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            // Naming a size the sheet doesn't have would shut off everything behind it.
+            .presentationBackgroundInteraction(detents.contains(.medium) ? .enabled(upThrough: .medium) : .enabled)
             .presentationDragIndicator(.visible)
             .presentationContentInteraction(model.routePreview == nil ? .automatic : .scrolls)
             .interactiveDismissDisabled()
@@ -102,11 +76,42 @@ struct HomeView: View {
         } action: { screenHeight = $0 }
         .onChange(of: detent.wrappedValue, initial: true) { updateCardHeight() }
         .onChange(of: screenHeight) { updateCardHeight() }
+        .onChange(of: model.directions.isActive) {
+            // Directions start with the card small, for the map between it and the two stops, and
+            // so does the place card after them.
+            cardDetent = .height(AppModel.cardPeekHeight)
+        }
         .onChange(of: model.selection == nil) { _, isEmpty in
             // A new selection always opens the card at its smallest size.
             if isEmpty { cardDetent = .height(AppModel.cardPeekHeight) }
         }
         .task { model.requestLocationPermission() }
+    }
+
+    /// The bar for what's going on, with the map's own switches below it.
+    private var topControls: some View {
+        VStack(alignment: .leading, spacing: 2 * Self.barMargin) {
+            Group {
+                switch model.activity {
+                case .browsing: SearchField { model.beginSearch() }
+                case .pickingLocation: LocationPickerBar(model: model, stop: model.directions.stopBeingChosen)
+                case .directions: DirectionsPanel(model: model)
+                case .searching, .navigating: EmptyView()
+                }
+            }
+            .onGeometryChange(for: Double.self) { $0.size.height } action: { model.topClearance = $0 + 2 * Self.barMargin }
+            .transition(.opacity)
+            if [.browsing, .pickingLocation, .directions].contains(model.activity) {
+                MapModePicker(mode: $model.mapMode)
+            }
+            if let building = floorPickerBuilding {
+                FloorPicker(building: building, floor: model.floor(of: building)) { model.showFloor($0, in: building.code) }
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)))
+            }
+        }
+        .padding(.horizontal, 2 * Self.barMargin)
+        .padding(.top, Self.barMargin)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The building whose floors can be picked, if there's one in view with more than one.
@@ -121,29 +126,32 @@ struct HomeView: View {
         model.cardHeight = switch detent.wrappedValue {
         case .medium: screenHeight / 2
         case .large: screenHeight
-        case DirectionsSheet.routesPeek: DirectionsSheet.routesPeekHeight
-        case DirectionsSheet.promptDetent: DirectionsSheet.promptHeight
+        case .height(DirectionsSheet.height): DirectionsSheet.height
+        case .height(DirectionsSheet.noRoutesHeight): DirectionsSheet.noRoutesHeight
         default: AppModel.cardPeekHeight
         }
     }
 
     private var detents: Set<PresentationDetent> {
         switch model.directions.step {
-        case .idle: [.height(AppModel.cardPeekHeight), .medium, .large]
-        case .routes: [DirectionsSheet.routesPeek, .medium, .large]
-        default: [DirectionsSheet.promptDetent]
+        case .idle, .routes: [smallestDetent, .medium, .large]
+        default: [smallestDetent]
+        }
+    }
+
+    private var smallestDetent: PresentationDetent {
+        switch model.directions.step {
+        case .idle: .height(AppModel.cardPeekHeight)
+        case .noRoutes: .height(DirectionsSheet.noRoutesHeight)
+        default: .height(DirectionsSheet.height)
         }
     }
 
     /// The sheet's size. It stays what the user last made it for as long as that's an
-    /// option, and otherwise opens at a size that suits what's in it.
+    /// option, and otherwise is the smallest there is.
     private var detent: Binding<PresentationDetent> {
         Binding(
-            get: {
-                if detents.contains(cardDetent) { return cardDetent }
-                if case .routes = model.directions.step { return .medium }
-                return model.directions.isActive ? DirectionsSheet.promptDetent : .height(AppModel.cardPeekHeight)
-            },
+            get: { detents.contains(cardDetent) ? cardDetent : smallestDetent },
             set: { cardDetent = $0 }
         )
     }
@@ -154,7 +162,13 @@ struct HomeView: View {
     /// over, which needs no answer here.
     private var isShowingSheet: Binding<Bool> {
         Binding(
-            get: { model.activity == .directions || (model.selection != nil && model.activity == .browsing) },
+            get: {
+                switch model.activity {
+                case .browsing: model.selection != nil
+                case .directions: model.directions.step != .choosingStops
+                default: false
+                }
+            },
             set: { _ in }
         )
     }

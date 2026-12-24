@@ -1,6 +1,7 @@
 import CampusGeo
 import CampusModel
 import MapKit
+import Routing
 
 /// Anything the user can select, search for, or keep in Recents. Plain data, so it
 /// isn't tied to the main actor (Recents encodes it off the UI).
@@ -8,8 +9,8 @@ nonisolated enum Place: Hashable, Codable, Sendable {
     case campus(PlaceReference)
     /// A result from Apple's search, for places our campus data doesn't cover.
     case mapItem(MapItemPlace)
-    case droppedPin(GeoCoordinate)
-    /// Where the phone is. Only ever a route's origin, so it's never kept in Recents.
+    case droppedPin(DroppedPin)
+    /// Where the phone is. Only ever an end of a route, so it's never kept in Recents.
     case currentLocation(GeoCoordinate)
 }
 
@@ -45,11 +46,19 @@ extension Place {
             return PlaceSummary(title: door.name, subtitle: "\(building.code) · \(building.name)", systemImage: "door.left.hand.open", coordinate: door.coordinate)
         case .mapItem(let item):
             return PlaceSummary(title: item.name, subtitle: item.address ?? "", systemImage: "mappin", coordinate: item.coordinate)
-        case .droppedPin(let coordinate):
-            return PlaceSummary(title: "Dropped Pin", subtitle: coordinate.formatted, systemImage: "mappin.and.ellipse", coordinate: coordinate)
+        case .droppedPin(let pin):
+            return PlaceSummary(title: "Dropped Pin", subtitle: pin.floorTitle(in: campus) ?? pin.coordinate.formatted, systemImage: "mappin.and.ellipse", coordinate: pin.coordinate)
         case .currentLocation(let coordinate):
-            return PlaceSummary(title: "Current Location", subtitle: "", systemImage: "location.fill", coordinate: coordinate)
+            return PlaceSummary(title: "Your location", subtitle: "", systemImage: "location.fill", coordinate: coordinate)
         }
+    }
+}
+
+extension DroppedPin {
+    /// The floor it stands on, like "MC · Floor 3", if it's on one.
+    func floorTitle(in campus: CampusBundle) -> String? {
+        guard let level, let floor = campus.building(code: level.building)?.floors.first(where: { $0.name == level.floor }) else { return nil }
+        return "\(level.building) · \(floor.title)"
     }
 }
 

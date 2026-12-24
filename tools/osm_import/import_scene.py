@@ -4,7 +4,7 @@
 Writes, all generated and one feature per line:
 - data/osm/parts.geojson      every building's 3D parts: height in levels, colors, materials
 - data/osm/surroundings.geojson  other buildings near campus, which surroundings.json describes
-- data/osm/landscape.geojson  lawns, woods, water, roads, paths, parking, pitches, trees
+- data/osm/landscape.geojson  lawns, woods, water, streams, roads, paths, parking, pitches, trees
 - data/osm/rooms.geojson      mapped rooms, halls and stairs inside in-scope buildings
 
 Map data © OpenStreetMap contributors, ODbL.
@@ -51,6 +51,7 @@ ROADS = {
     "footway": "path", "path": "path", "cycleway": "path", "pedestrian": "path", "steps": "steps",
 }
 RAILS = {"rail", "light_rail"}
+STREAMS = {"stream", "river"}
 ROOMS = {"room", "corridor", "area"}
 
 
@@ -64,7 +65,7 @@ def scene_queries(box: tuple[float, float, float, float]) -> list[str]:
         both("landuse") + both("leisure"),
         both("natural") + f'way["amenity"~"^(parking|fountain)$"]{area};',
         way("highway"),
-        way("railway") + f'node["natural"="tree"]{area};',
+        way("railway") + way("waterway") + f'node["natural"="tree"]{area};',
     )
     return [f"[out:json][timeout:90];({part});out geom;" for part in parts]
 
@@ -142,8 +143,21 @@ def build_surroundings(elements: list[dict], outlines: list[dict], edge: Edge) -
     return sorted(found, key=lambda f: f["properties"]["osmId"])
 
 
+def crosses(one: list, other: list) -> bool:
+    """Whether two lines cross each other anywhere."""
+    def side(a, b, p) -> float:
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    return any(
+        side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+        for a, b in zip(one, one[1:]) for c, d in zip(other, other[1:])
+    )
+
+
 def build_landscape(elements: list[dict], edge: Edge) -> list[dict]:
+    """The ground. Of the bridges, only those outdoors over a stream are part of it: the ones
+    between buildings are connections."""
     found = []
+    streams = [geometry_points(el["geometry"]) for el in elements if el["type"] == "way" and el.get("tags", {}).get("waterway") in STREAMS and not el["tags"].get("tunnel")]
     for el in elements:
         tags, osm_id = el.get("tags", {}), f'{el["type"]}/{el["id"]}'
         if el["type"] == "node":
@@ -157,8 +171,16 @@ def build_landscape(elements: list[dict], edge: Edge) -> list[dict]:
             continue
         highway = tags.get("highway")
         if highway in ROADS and el["type"] == "way" and tags.get("area") != "yes":
-            if not tags.get("tunnel") and not tags.get("bridge"):
-                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway}, "LineString", rounded(geometry_points(el["geometry"]))))
+            points = geometry_points(el["geometry"])
+            if tags.get("bridge"):
+                if not tags.get("covered") and any(crosses(points, stream) for stream in streams):
+                    found.append(feature({"kind": "bridge", "osmId": osm_id, "class": highway}, "LineString", rounded(points)))
+            elif not tags.get("tunnel"):
+                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway}, "LineString", rounded(points)))
+            continue
+        if tags.get("waterway"):
+            if tags["waterway"] in STREAMS and not tags.get("tunnel"):
+                found.append(feature({"kind": "stream", "osmId": osm_id, "name": tags.get("name")}, "LineString", rounded(geometry_points(el["geometry"]))))
             continue
         if tags.get("railway") in RAILS and el["type"] == "way":
             found.append(feature({"kind": "rail", "osmId": osm_id}, "LineString", rounded(geometry_points(el["geometry"]))))

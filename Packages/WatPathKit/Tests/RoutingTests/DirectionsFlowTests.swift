@@ -17,141 +17,151 @@ struct DirectionsFlowTests {
         return flow
     }
 
+    /// Two routes from MC to DC, with the first one selected.
+    private func withRoutes(_ events: Flow.Event...) -> Flow {
+        var flow = flow(.chooseDestination("DC", from: "MC"), .found([route(0), route(1)], from: "MC", to: "DC"))
+        for event in events { flow.send(event) }
+        return flow
+    }
+
     @Test func startsIdle() {
         #expect(Flow().step == .idle)
         #expect(!Flow().isActive)
     }
 
-    @Test func choosingADestinationAsksWhereYouAre() {
-        let flow = flow(.chooseDestination("DC"))
-        #expect(flow.step == .originPrompt)
-        #expect(flow.destination == "DC")
+    @Test func aKnownStartGoesStraightToTheRoutes() {
+        let flow = flow(.chooseDestination("DC", from: "here"))
+        #expect(flow.step == .findingRoutes)
+        #expect(flow.origin == "here" && flow.destination == "DC")
+        #expect(flow[.origin] == "here" && flow[.destination] == "DC")
+    }
+
+    @Test func anUnknownStartIsLeftToChoose() {
+        let flow = flow(.chooseDestination("DC", from: nil))
+        #expect(flow.step == .choosingStops)
+        #expect(flow.origin == nil && flow.destination == "DC")
         #expect(flow.isActive)
     }
 
-    @Test func inThePathGoesThroughThePin() {
-        let flow = flow(.chooseDestination("DC"), .chooseInPath)
-        #expect(flow.step == .pickingOriginInPath)
-    }
-
-    @Test func outsideGoesThroughTheSearch() {
-        #expect(flow(.chooseDestination("DC"), .chooseOutside).step == .searchingOrigin)
-        #expect(flow(.chooseDestination("DC"), .chooseOutside, .chooseOriginOnMap).step == .pickingOriginOnMap)
-    }
-
-    @Test func settingTheOriginFindsRoutesFromAnyWayOfChoosingIt() {
-        for path in [[Flow.Event.chooseInPath], [.chooseOutside], [.chooseOutside, .chooseOriginOnMap]] {
-            var flow = flow(.chooseDestination("DC"))
-            path.forEach { flow.send($0) }
-            flow.send(.setOrigin("MC"))
-            #expect(flow.step == .findingRoutes)
-            #expect(flow.origin == "MC")
+    @Test func eitherStopCanBeSearchedForOrPickedOnTheMap() {
+        for (stop, expected) in [(Flow.Stop.origin, ["SLC", "DC"]), (.destination, ["MC", "SLC"])] {
+            for path in [[Flow.Event.search(stop)], [.search(stop), .pickOnMap]] {
+                var flow = withRoutes()
+                path.forEach { flow.send($0) }
+                #expect(flow.step == (path.count == 1 ? .searching(stop) : .pickingOnMap(stop)))
+                #expect(flow.stopBeingChosen == stop)
+                flow.send(.set("SLC"))
+                #expect(flow.step == .findingRoutes)
+                #expect([flow.origin, flow.destination] == expected)
+                #expect(flow.stopBeingChosen == nil)
+            }
         }
     }
 
+    @Test func changingTheDestinationWithNoStartStillNeedsOne() {
+        let flow = flow(.chooseDestination("DC", from: nil), .search(.destination), .set("SLC"))
+        #expect(flow.step == .choosingStops)
+        #expect(flow.destination == "SLC")
+    }
+
+    @Test func swappingFindsTheWayBack() {
+        let flow = withRoutes(.swap)
+        #expect(flow.step == .findingRoutes)
+        #expect(flow.origin == "DC" && flow.destination == "MC")
+    }
+
+    @Test func swappingWithNoStartLeavesTheDestinationToChoose() {
+        let flow = flow(.chooseDestination("DC", from: nil), .swap)
+        #expect(flow.step == .choosingStops)
+        #expect(flow.origin == "DC" && flow.destination == nil)
+    }
+
     @Test func routesShowWithTheFirstOneSelected() {
-        let routes = [route(0), route(1)]
-        let flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found(routes, from: "MC"))
-        #expect(flow.step == .routes(routes, selected: 0))
-        #expect(flow.selectedRoute == routes[0])
+        #expect(withRoutes().step == .routes([route(0), route(1)], selected: 0))
     }
 
     @Test func selectingARouteShowsIt() {
-        let routes = [route(0), route(1)]
-        var flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found(routes, from: "MC"))
-        flow.send(.selectRoute(1))
-        #expect(flow.selectedRoute == routes[1])
-        flow.send(.selectRoute(7))
-        #expect(flow.selectedRoute == routes[1])
+        #expect(withRoutes(.selectRoute(1)).step == .routes([route(0), route(1)], selected: 1))
+        #expect(withRoutes(.selectRoute(1), .selectRoute(7)).step == .routes([route(0), route(1)], selected: 1))
     }
 
     @Test func noRoutesIsItsOwnStep() {
-        #expect(flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found([], from: "MC")).step == .noRoutes)
+        #expect(flow(.chooseDestination("DC", from: "MC"), .found([], from: "MC", to: "DC")).step == .noRoutes)
     }
 
-    @Test func routesForAnOldOriginAreIgnored() {
-        var flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .back, .chooseOutside, .setOrigin("SLC"))
-        flow.send(.found([route(0)], from: "MC"))
+    @Test func routesBetweenOldStopsAreIgnored() {
+        var flow = flow(.chooseDestination("DC", from: "MC"), .search(.origin), .set("SLC"))
+        flow.send(.found([route(0)], from: "MC", to: "DC"))
         #expect(flow.step == .findingRoutes)
-        flow.send(.found([route(0)], from: "SLC"))
-        #expect(flow.selectedRoute != nil)
+        flow.send(.swap)
+        flow.send(.found([route(0)], from: "SLC", to: "DC"))
+        #expect(flow.step == .findingRoutes)
+        flow.send(.found([route(0)], from: "DC", to: "SLC"))
+        #expect(flow.step == .routes([route(0)], selected: 0))
     }
 
     @Test func routesArrivingAfterLeavingAreIgnored() {
-        var flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .cancel)
-        flow.send(.found([route(0)], from: "MC"))
-        #expect(flow.step == .idle)
+        #expect(flow(.chooseDestination("DC", from: "MC"), .cancel, .found([route(0)], from: "MC", to: "DC")).step == .idle)
+    }
+
+    @Test func routesArrivingDuringASearchAreThereAfterIt() {
+        var flow = flow(.chooseDestination("DC", from: "MC"), .search(.origin), .found([route(0)], from: "MC", to: "DC"))
+        #expect(flow.step == .searching(.origin))
+        flow.send(.back)
+        #expect(flow.step == .routes([route(0)], selected: 0))
     }
 
     @Test func backGoesOneStepAtATime() {
-        #expect(flow(.chooseDestination("DC"), .chooseOutside, .chooseOriginOnMap, .back).step == .searchingOrigin)
-        #expect(flow(.chooseDestination("DC"), .chooseOutside, .back).step == .originPrompt)
-        #expect(flow(.chooseDestination("DC"), .chooseInPath, .back).step == .originPrompt)
-        #expect(flow(.chooseDestination("DC"), .back).step == .idle)
+        #expect(withRoutes(.search(.origin), .pickOnMap, .back).step == .searching(.origin))
+        #expect(withRoutes(.back) == Flow())
+        #expect(flow(.chooseDestination("DC", from: nil), .back) == Flow())
     }
 
-    @Test func backFromRoutesForgetsTheOriginButNotTheDestination() {
-        let flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found([route(0)], from: "MC"), .back)
-        #expect(flow.step == .originPrompt)
-        #expect(flow.origin == nil)
-        #expect(flow.destination == "DC")
+    @Test func backFromASearchLosesNothing() {
+        let flow = withRoutes(.selectRoute(1), .search(.destination), .pickOnMap, .back, .back)
+        #expect(flow == withRoutes(.selectRoute(1)))
     }
 
     @Test func cancelLeavesFromAnywhere() {
-        let flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found([route(0)], from: "MC"), .cancel)
-        #expect(flow == Flow())
-    }
-
-    private func navigating() -> Flow {
-        flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found([route(0), route(1)], from: "MC"), .startRoute(1))
+        #expect(withRoutes(.cancel) == Flow())
+        #expect(withRoutes(.search(.origin), .pickOnMap, .cancel) == Flow())
+        #expect(withRoutes(.startRoute(1), .cancel) == Flow())
+        #expect(withRoutes(.startRoute(1), .reachedEnd, .cancel) == Flow())
     }
 
     @Test func startingARouteNavigatesThatRoute() {
-        let flow = navigating()
+        let flow = withRoutes(.startRoute(1))
         #expect(flow.step == .navigating(route(1)))
         #expect(flow.activeRoute == route(1))
         #expect(flow.destination == "DC")
     }
 
     @Test func aRouteThatIsntOnTheListDoesntStart() {
-        var flow = flow(.chooseDestination("DC"), .chooseOutside, .setOrigin("MC"), .found([route(0)], from: "MC"))
-        flow.send(.startRoute(9))
-        #expect(flow.activeRoute == nil)
+        #expect(withRoutes(.startRoute(9)).activeRoute == nil)
     }
 
     @Test func reachingTheEndArrivesAndScrubbingBackUndoesIt() {
-        var flow = navigating()
-        flow.send(.reachedEnd)
+        var flow = withRoutes(.startRoute(1), .reachedEnd)
         #expect(flow.step == .arrived(route(1)))
         #expect(flow.activeRoute == route(1))
         flow.send(.leftEnd)
         #expect(flow.step == .navigating(route(1)))
     }
 
-    @Test func endingLeavesFromNavigatingOrArrived() {
-        var flow = navigating()
-        flow.send(.cancel)
-        #expect(flow == Flow())
-        flow = navigating()
-        flow.send(.reachedEnd)
-        flow.send(.cancel)
-        #expect(flow == Flow())
-    }
-
-    @Test func thereIsNoGoingBackFromNavigationExceptByEnding() {
-        var flow = navigating()
-        flow.send(.back)
-        #expect(flow.activeRoute != nil)
+    @Test func navigationIsOnlyLeftByEndingIt() {
+        for event in [Flow.Event.back, .search(.origin), .swap] {
+            #expect(withRoutes(.startRoute(1), event).step == .navigating(route(1)))
+        }
     }
 
     @Test func eventsThatMakeNoSenseAreIgnored() {
-        #expect(flow(.chooseInPath).step == .idle)
-        #expect(flow(.setOrigin("MC")).step == .idle)
-        #expect(flow(.back).step == .idle)
-        #expect(flow(.chooseDestination("DC"), .setOrigin("MC")).step == .originPrompt)
-        #expect(flow(.chooseDestination("DC"), .chooseDestination("MC")).destination == "DC")
-        #expect(flow(.chooseDestination("DC"), .chooseInPath, .chooseOriginOnMap).step == .pickingOriginInPath)
-        #expect(flow(.chooseDestination("DC"), .startRoute(0)).step == .originPrompt)
-        #expect(flow(.reachedEnd).step == .idle)
+        for event in [Flow.Event.search(.origin), .pickOnMap, .set("MC"), .swap, .back, .reachedEnd] {
+            #expect(flow(event) == Flow())
+        }
+        #expect(withRoutes(.set("SLC")) == withRoutes())
+        #expect(withRoutes(.pickOnMap) == withRoutes())
+        #expect(withRoutes(.chooseDestination("SLC", from: nil)) == withRoutes())
+        #expect(withRoutes(.search(.origin), .search(.destination)).step == .searching(.origin))
+        #expect(flow(.chooseDestination("DC", from: nil), .startRoute(0)).step == .choosingStops)
     }
 }

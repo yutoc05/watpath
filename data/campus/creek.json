@@ -1,0 +1,51 @@
+{
+  "comment": "Laurel Creek and the bridges over it, set by eye. streams: how wide the water is, in meters, by the id of its line in OSM; two widths are where it starts and where it ends, on its way down. A stream that isn't here isn't drawn. culverts: the streams that come from one, and that run into one. beds: the same as streams, for one that's a bed of stones, dry but for the rain. bridges: by the id in OSM of the way that crosses, in meters. deck is what you walk on, with joints across it every so often. edge is the curb along each side, up from the deck and down below it. rail stands on that: posts every so often that may lean out, with bars or pickets, and maybe a top of something else.",
+  "streams": {
+    "way/1315701847": 6,
+    "way/1315701848": 6.5,
+    "way/49302829": 6,
+    "way/39968453": [5, 6.5],
+    "way/39968452": [7, 4],
+    "way/147359880": 2
+  },
+  "culverts": {"from": ["way/1315701847"], "into": ["way/39968452"]},
+  "beds": {"way/1532049471": 1.6},
+  "bridges": {
+    "way/35511350": {
+      "name": "Rev Road: a broad concrete one, with steel guard rails on low walls",
+      "width": 9.5, "deck": "#C6C3BC", "joints": {"every": 6.5, "wide": 0.16, "color": "#A19D95"},
+      "edge": {"wide": 0.5, "up": 0.35, "down": 0.75, "wall": "#CFC8B9"},
+      "rail": {"kind": "bars", "posts": "#949C9E", "every": 2.6, "height": 0.8, "lean": 0.12, "post": 0.09, "bars": 3, "bar": 0.065}
+    },
+    "way/28062283": {
+      "name": "Health Services: paving stones, between slanted steel rails with timber on top",
+      "width": 4.0, "deck": "#DCCFBE", "joints": {"every": 0.9, "wide": 0.07, "color": "#C3B5A2"},
+      "edge": {"wide": 0.24, "up": 0.12, "down": 0.55, "wall": "#C2BBAE"},
+      "rail": {"kind": "bars", "posts": "#9DA7AD", "every": 2.1, "height": 1.0, "lean": 0.3, "post": 0.055, "bars": 5, "bar": 0.032, "top": {"wide": 0.15, "thick": 0.16, "wall": "#C9A97C"}}
+    },
+    "way/49302648": {
+      "name": "Science Teaching Complex: the same rails, on a deck that's a little broader",
+      "width": 4.4, "deck": "#D8CDBF", "joints": {"every": 0.9, "wide": 0.07, "color": "#BFB3A3"},
+      "edge": {"wide": 0.24, "up": 0.12, "down": 0.55, "wall": "#CFCAC0"},
+      "rail": {"kind": "bars", "posts": "#9DA7AD", "every": 2.2, "height": 1.0, "lean": 0.3, "post": 0.055, "bars": 5, "bar": 0.032, "top": {"wide": 0.15, "thick": 0.16, "wall": "#D2B78E"}}
+    },
+    "way/145079432": {
+      "name": "EV3 to United College: paving stones, with weathered timber on the rails",
+      "width": 3.8, "deck": "#D3C8BA", "joints": {"every": 0.9, "wide": 0.07, "color": "#B9AD9E"},
+      "edge": {"wide": 0.24, "up": 0.12, "down": 0.55, "wall": "#BDB6A9"},
+      "rail": {"kind": "bars", "posts": "#929CA3", "every": 1.7, "height": 1.0, "lean": 0.3, "post": 0.055, "bars": 5, "bar": 0.032, "top": {"wide": 0.15, "thick": 0.16, "wall": "#B7A78F"}}
+    },
+    "way/137060905": {
+      "name": "Below Silver Lake: a narrow concrete one in the woods, with plain pale rails",
+      "width": 2.6, "deck": "#CDC9C0",
+      "edge": {"wide": 0.2, "up": 0.1, "down": 0.6, "wall": "#B9B5AB"},
+      "rail": {"kind": "bars", "posts": "#D5D8D6", "every": 1.9, "height": 1.05, "post": 0.05, "bars": 2, "bar": 0.045}
+    },
+    "way/574196261": {
+      "name": "EV3: a short one with black pickets, over a dry bed of stones",
+      "width": 2.6, "deck": "#CDC3B4", "joints": {"every": 0.9, "wide": 0.07, "color": "#B9AD9E"},
+      "edge": {"wide": 0.2, "up": 0.08, "down": 0.3, "wall": "#A9674C"},
+      "rail": {"kind": "pickets", "posts": "#3A3D42", "every": 2.0, "height": 1.0, "post": 0.05, "top": {"wide": 0.09, "thick": 0.05, "wall": "#3A3D42"}}
+    }
+  }
+}

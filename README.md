@@ -60,7 +60,7 @@ Search covers every building and entrance on campus. It ranks by prefix, word an
   <img src="docs/media/readme/directions.gif" width="860" alt="Directions to E5 from the Student Life Centre: four routes, each previewed on the map">
 </p>
 
-Every place card has **Directions**. Start from a search, from where you are, or from a pin dropped inside any building, which slides to the nearest spot you can walk. You get up to four routes, each named for what it trades: Fastest, Balanced, Less outside and Most indoor. Each shows its time, its distance, how much of it is indoors, the buildings it passes through and the floors it climbs. Tap one to see it on the map.
+Every place card has **Directions**. It starts from where you are, and you can change either end: search for it, pick a recent place, or drop a pin on the map. In the Path Map, a pin slides to the nearest spot you can walk. You get up to four routes, each named for what it trades: Fastest, Balanced, Less outside and Most indoor. Each shows its time, its distance, how much of it is indoors, the buildings it passes through and the floors it climbs. Tap one to see it on the map.
 
 <p align="center">
   <img src="docs/media/readme/route-choices.png" width="860" alt="The four routes from SLC to E5: Fastest, 6 minutes and 12% inside; Balanced, 8 minutes and 75%; Less outside, 9 minutes and 92%; Most indoor, 10 minutes and 100%">

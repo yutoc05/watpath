@@ -118,7 +118,8 @@ public final class SceneRenderer {
     private let pixelFormat: MTLPixelFormat
     private let ground, outside, surroundings, inside, treeShape, trainShape: GPUMesh
     private let trees: any MTLBuffer
-    private let treeCount: Int
+    /// The trees of each kind, one kind after another.
+    private let treeRuns: [(shape: Range<Int>, trees: Range<Int>)]
     /// How many of the train's indices, the first ones, are the shade under it.
     private let trainShadeCount: Int
     private let trainLine: TrainLine
@@ -170,9 +171,13 @@ public final class SceneRenderer {
         self.layers = layers
         (buildingBoxes, bridgeBoxes) = Self.boxes(scene)
         let tree = TreeShape.build()
-        treeShape = GPUMesh(vertices: try buffer(tree.vertices), indices: try buffer(tree.indices), count: tree.count)
+        treeShape = GPUMesh(vertices: try buffer(tree.vertices), indices: try buffer(tree.indices), count: tree.runs.last?.upperBound ?? 0)
         trees = try buffer(scene.treeBytes)
-        treeCount = scene.trees.count
+        var planted = 0
+        treeRuns = zip(tree.runs, scene.trees.kinds).map { run, count in
+            defer { planted += count }
+            return (run, planted..<planted + count)
+        }
         let train = TrainShape.build()
         trainShape = GPUMesh(vertices: try buffer(train.vertices), indices: try buffer(train.indices), count: train.count)
         trainShadeCount = train.shadeCount
@@ -256,11 +261,8 @@ public final class SceneRenderer {
             encoder.setRenderPipelineState(campusCaster)
             Self.draw(outside, with: encoder)
             Self.draw(surroundings, with: encoder)
-            if treeCount > 0 {
-                encoder.setRenderPipelineState(treeCaster)
-                encoder.setVertexBuffer(trees, offset: 0, index: 4)
-                Self.draw(treeShape, instances: treeCount, with: encoder)
-            }
+            encoder.setRenderPipelineState(treeCaster)
+            drawTrees(rise: 1, with: encoder)
             encoder.endEncoding()
         }
         commands.commit()
@@ -410,8 +412,7 @@ public final class SceneRenderer {
             encoder.setRenderPipelineState(reveal > 0 || frame.walker != nil ? outsidePipeline.holed : outsidePipeline.solid)
             Self.draw(outside, with: encoder)
             encoder.setRenderPipelineState(frame.walker != nil ? treePipeline.holed : treePipeline.solid)
-            encoder.setVertexBuffer(trees, offset: 0, index: 4)
-            if treeCount > 0 { Self.draw(treeShape, rise: 1 - reveal, instances: treeCount, with: encoder) }
+            drawTrees(rise: 1 - reveal, with: encoder)
         }
         encoder.setRenderPipelineState(surroundingsPipeline)
         Self.draw(surroundings, rise: max(1 - reveal, 0.06), with: encoder)
@@ -455,11 +456,24 @@ public final class SceneRenderer {
         return bytes
     }
 
-    private static func draw(_ mesh: GPUMesh, rise: Float = 1, instances: Int = 1, with encoder: any MTLRenderCommandEncoder) {
+    private static func draw(_ mesh: GPUMesh, rise: Float = 1, with encoder: any MTLRenderCommandEncoder) {
         var slice = Slice(rise: rise)
         encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
         encoder.setVertexBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
-        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0, instanceCount: instances)
+        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0)
+    }
+
+    private func drawTrees(rise: Float, with encoder: any MTLRenderCommandEncoder) {
+        var slice = Slice(rise: rise)
+        encoder.setVertexBuffer(treeShape.vertices, offset: 0, index: 0)
+        encoder.setVertexBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
+        for run in treeRuns where !run.trees.isEmpty {
+            encoder.setVertexBuffer(trees, offset: run.trees.lowerBound * SceneFile.Trees.stride, index: 4)
+            encoder.drawIndexedPrimitives(
+                type: .triangle, indexCount: run.shape.count, indexType: .uint32, indexBuffer: treeShape.indices,
+                indexBufferOffset: 4 * run.shape.lowerBound, instanceCount: run.trees.count
+            )
+        }
     }
 
     private func targets(for texture: any MTLTexture) -> (color: any MTLTexture, depth: any MTLTexture)? {
@@ -557,12 +571,12 @@ public final class SceneRenderer {
     }
 }
 
-/// One mesh with both kinds of tree in it: a lumpy round one and a conifer. The vertex
-/// shader keeps whichever each tree is.
+/// Every kind of tree, one after another in one mesh: a lumpy round one, a conifer, and a bush.
 enum TreeShape {
-    static func build() -> (vertices: Data, indices: Data, count: Int) {
+    /// `runs` are the indices of each kind.
+    static func build() -> (vertices: Data, indices: Data, runs: [Range<Int>]) {
         var vertices = Data(), indices: [UInt32] = [], count: UInt32 = 0
-        func triangle(_ corners: [SIMD3<Float>], center: SIMD3<Float>?, color: SIMD3<UInt8>, conifer: Bool, leaf: Bool) {
+        func triangle(_ corners: [SIMD3<Float>], center: SIMD3<Float>?, color: SIMD3<UInt8>, leaf: Bool) {
             let face = simd_normalize(simd_cross(corners[1] - corners[0], corners[2] - corners[0]))
             for corner in corners {
                 // Halfway between faceted and round.
@@ -571,33 +585,42 @@ enum TreeShape {
                 vertices.append(contentsOf: [normal.x, normal.y, normal.z].map { UInt8(bitPattern: Int8($0 * 127)) } + [0])
                 vertices.append(contentsOf: [color.x, color.y, color.z, 255])
                 withUnsafeBytes(of: (Float(0), Float(0))) { vertices.append(contentsOf: $0) }
-                vertices.append(contentsOf: [conifer ? 1 : 0, 255, leaf ? 255 : 0, 0])
+                vertices.append(contentsOf: [0, 255, leaf ? 255 : 0, 0])
                 indices.append(count)
                 count += 1
             }
         }
-        func cone(radius: Float, bottom: Float, top: Float, topRadius: Float = 0, sides: Int, color: SIMD3<UInt8>, conifer: Bool, leaf: Bool) {
+        func cone(radius: Float, bottom: Float, top: Float, topRadius: Float = 0, sides: Int, color: SIMD3<UInt8>, leaf: Bool) {
             for i in 0..<sides {
                 let a = Float(i) / Float(sides) * 2 * .pi, b = Float(i + 1) / Float(sides) * 2 * .pi
                 let p = SIMD3(cos(a) * radius, sin(a) * radius, bottom), q = SIMD3(cos(b) * radius, sin(b) * radius, bottom)
                 let r = SIMD3(cos(a) * topRadius, sin(a) * topRadius, top), s = SIMD3(cos(b) * topRadius, sin(b) * topRadius, top)
-                triangle([p, q, r], center: nil, color: color, conifer: conifer, leaf: leaf)
-                if topRadius > 0 { triangle([q, s, r], center: nil, color: color, conifer: conifer, leaf: leaf) }
+                triangle([p, q, r], center: nil, color: color, leaf: leaf)
+                if topRadius > 0 { triangle([q, s, r], center: nil, color: color, leaf: leaf) }
             }
         }
         let bark = SIMD3<UInt8>(134, 104, 82), leaves = SIMD3<UInt8>(124, 178, 88), needles = SIMD3<UInt8>(84, 140, 96)
-        cone(radius: 0.38, bottom: 0, top: 2.6, topRadius: 0.24, sides: 5, color: bark, conifer: false, leaf: false)
+        cone(radius: 0.38, bottom: 0, top: 2.6, topRadius: 0.24, sides: 5, color: bark, leaf: false)
         for (center, radius) in [(SIMD3<Float>(0, 0, 5.0), Float(2.9)), (SIMD3(1.5, 0.5, 3.9), 1.9), (SIMD3(-1.3, -1.0, 4.2), 2.0)] {
             for face in icosphere() {
                 let corners = face.map { p in center + p * radius * SIMD3(1, 1, 0.92) * (0.94 + 0.10 * sin(p.x * 5 + p.y * 3 + center.x)) }
-                triangle(corners, center: center, color: leaves, conifer: false, leaf: true)
+                triangle(corners, center: center, color: leaves, leaf: true)
             }
         }
-        cone(radius: 0.32, bottom: 0, top: 1.6, topRadius: 0.28, sides: 5, color: bark, conifer: true, leaf: false)
+        let round = indices.count
+        cone(radius: 0.32, bottom: 0, top: 1.6, topRadius: 0.28, sides: 5, color: bark, leaf: false)
         for (radius, bottom, top) in [(Float(2.4), Float(1.2), Float(5.0)), (1.9, 3.2, 6.8), (1.3, 5.2, 8.8)] {
-            cone(radius: radius, bottom: bottom, top: top, sides: 8, color: needles, conifer: true, leaf: true)
+            cone(radius: radius, bottom: bottom, top: top, sides: 8, color: needles, leaf: true)
         }
-        return (vertices, indices.withUnsafeBytes { Data($0) }, indices.count)
+        let pointed = indices.count
+        // Low and close to the ground, so only the tops of its lumps show.
+        for (center, radius) in [(SIMD3<Float>(0, 0, 0.5), Float(1.25)), (SIMD3(1.15, 0.35, 0.3), 0.9), (SIMD3(-0.7, -0.85, 0.3), 0.95)] {
+            for face in icosphere() where face.contains(where: { $0.z > -0.2 }) {
+                let corners = face.map { p in center + p * radius * SIMD3(1, 1, 0.85) * (0.92 + 0.12 * sin(p.x * 6 + p.y * 4 + center.x * 3)) }
+                triangle(corners, center: center, color: leaves, leaf: true)
+            }
+        }
+        return (vertices, indices.withUnsafeBytes { Data($0) }, [0..<round, round..<pointed, pointed..<indices.count])
     }
 
     /// An icosahedron with every face split in four.

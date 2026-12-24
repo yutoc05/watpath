@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// "Choose location on map": a pin fixed where the map keeps its center, with the
-/// live coordinate underneath. The map moves; the pin doesn't.
+/// "Choose on map": a pin fixed where the map keeps its center. The map moves; the pin doesn't.
+/// In the Street Map it can go anywhere. In the Path Map it finds somewhere to walk.
 struct LocationPickerOverlay: View {
     let model: AppModel
     private let pinHeight = 44.0
@@ -16,38 +16,17 @@ struct LocationPickerOverlay: View {
                     .allowsHitTesting(false)
             }
             VStack {
-                VStack(spacing: 4) {
-                    Text(title)
-                        .font(.headline)
-                    Text(model.pickerCoordinate?.formatted ?? " ")
-                        .accessibilityIdentifier("pickerCoordinate")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
-                }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 20)
-                .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                .padding(.top, 8)
-
                 Spacer()
-
-                HStack(spacing: 12) {
-                    Button("Cancel") { model.cancelPickingLocation() }
-                        .buttonStyle(.glass)
-                    Button("Set Location") { model.finishPickingLocation() }
-                        .buttonStyle(.glassProminent)
-                        .disabled(model.pickerCoordinate == nil)
+                Button { model.finishPickingLocation() } label: {
+                    Text("Set Location").frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .padding(.bottom, 12)
+                .disabled(model.pickerCoordinate == nil)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 32)  // above Apple's logo and legal link
             }
         }
-    }
-
-    private var title: String {
-        if model.directions.isActive { return "Where are you?" }
-        return model.mapMode == .path ? "Choose location inside the path" : "Choose location on map"
     }
 
     private var pin: some View {
@@ -59,5 +38,37 @@ struct LocationPickerOverlay: View {
             .background(alignment: .bottom) {
                 Ellipse().fill(.black.opacity(0.25)).frame(width: 12, height: 5).offset(y: 2)
             }
+    }
+}
+
+/// The bar at the top while picking a location: what it's for, and the live coordinate.
+struct LocationPickerBar: View {
+    let model: AppModel
+    /// The stop the pin is for, or nil for a place to look at.
+    let stop: AppModel.Stop?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button("Back", systemImage: "chevron.left") { model.cancelPickingLocation() }
+                .labelStyle(.iconOnly)
+                .fontWeight(.semibold)
+                .foregroundStyle(.primary)
+                .frame(width: 40, height: 44)
+                .contentShape(.rect)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stop?.prompt ?? "Choose on map")
+                    .font(.headline)
+                    .accessibilityIdentifier("pickerTitle")
+                Text(model.pickerCoordinate?.formatted ?? " ")
+                    .accessibilityIdentifier("pickerCoordinate")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+            }
+            Spacer()
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
     }
 }

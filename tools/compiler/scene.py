@@ -16,6 +16,7 @@ import struct
 import numpy as np
 import scene_bridges
 import scene_buildings
+import scene_creek
 import scene_ground
 import scene_inside
 import scene_train
@@ -27,7 +28,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 MAGIC = b"WPSC"
-VERSION = 3
+VERSION = 4
 STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "zigzag", "patchwork", "strips")
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
 # Floor patterns follow the wall styles in the shader's numbering.
@@ -184,7 +185,7 @@ def run_through(landscape: list[dict], blocks: list[scene_buildings.Block], fram
     solid = unary_union([b.shape for b in low]).buffer(-GRAZE)
     found = []
     for feature in landscape:
-        if feature["geometry"]["type"] != "LineString":
+        if feature["geometry"]["type"] != "LineString" or feature["properties"]["kind"] in ("stream", "bridge"):
             continue
         way = frame.line(feature["geometry"]["coordinates"])
         inside = way.intersection(solid)
@@ -310,7 +311,13 @@ def build_scene(
     standing = unary_union([b.shape for b in blocks if b.bottom < 0.5])
     raised = unary_union([b.shape for b in blocks if b.bottom >= 0.5]).difference(standing)
     beside = [b.shape for b in others if b.bottom < 0.5]
-    ground_shapes = scene_ground.add_ground(ground, patch, sources["landscape"], paving, [scene_buildings.opened(built.difference(raised)), *beside], frame, looks["ground"])
+    creek = scene_creek.read(sources["creek"], sources["landscape"], frame)
+    if waded := scene_creek.crossed(creek, sources["landscape"], frame):
+        raise ValueError(f"creek.json: no bridge for {', '.join(waded)}")
+    ground_shapes = scene_ground.add_ground(ground, patch, sources["landscape"], paving, creek, [scene_buildings.opened(built.difference(raised)), *beside], frame, looks["ground"])
+
+    scene_creek.add_bridges(ground, around, creek, ground_shapes["gap"])
+    scene_creek.add_culverts(around, creek, rgb(looks["ground"]["culvert"]))
 
     numbers = {b["code"]: i for i, b in enumerate(directory)}
     bridges = []
@@ -335,7 +342,7 @@ def build_scene(
             if name in known:
                 ends.append({"building": numbers[code], "floor": known.index(name)})
         bridges.append({"id": crossing["id"], "z": crossing["z"], "ends": ends, **next(run)})
-    trees = scene_ground.plant_trees(sources["landscape"], planted, ground_shapes, patch, unary_union([built, *(b.shape for b in others)]), frame)
+    trees = scene_ground.plant_trees(sources["landscape"], planted, ground_shapes, patch, unary_union([built, *(b.shape for b in others)]), creek, frame)
 
     meshes = {"ground": ground, "outside": outside, "surroundings": around, "inside": inside}
     blobs: list[bytes] = []
@@ -354,7 +361,7 @@ def build_scene(
     for name, mesh in meshes.items():
         vertices, indices = mesh.arrays()
         header["meshes"][name] = {"vertices": add(vertices.tobytes()), "indices": add(indices.tobytes()), "vertexCount": len(vertices), "indexCount": len(indices)}
-    header["trees"] = {**add(np.array(trees, dtype="<f4").tobytes()), "count": len(trees)}
+    header["trees"] = {**add(np.array(trees, dtype="<f4").tobytes()), "kinds": [sum(int(kind) == each for *_, kind in trees) for each in range(3)]}
     text = json.dumps(header, separators=(",", ":")).encode()
     text += b" " * (-(16 + len(text)) % 16)
     data = MAGIC + struct.pack("<III", VERSION, len(text), 0) + text + b"".join(blobs)

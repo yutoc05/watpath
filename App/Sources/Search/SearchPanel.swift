@@ -22,17 +22,21 @@ struct SearchField: View {
     }
 }
 
-/// Full-screen search: Recents and Popular when empty, then campus results
+/// Full-screen search: Recent and Popular when empty, then campus results
 /// (our own index) followed by Apple's results for everything else. It finds a place to
-/// look at, or, partway through directions, the place you're starting from.
+/// look at or, for directions, one of the two stops.
 struct SearchPanel: View {
     let model: AppModel
+    /// The stop to find, or nil for a place to look at. It's handed over rather than read from
+    /// the model, so the panel stays as it was while it slides away.
+    let stop: AppModel.Stop?
     @State private var query = ""
     @State private var completer: LocalSearchCompleter
     @FocusState private var isFieldFocused: Bool
 
-    init(model: AppModel) {
+    init(model: AppModel, stop: AppModel.Stop?) {
         self.model = model
+        self.stop = stop
         _completer = State(initialValue: LocalSearchCompleter(around: model.campus.origin))
     }
 
@@ -40,8 +44,17 @@ struct SearchPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField(isChoosingOrigin ? "Where are you?" : "Search campus", text: $query)
+                    if stop == nil {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    } else {
+                        Button("Back", systemImage: "chevron.left") { model.endSearch() }
+                            .labelStyle(.iconOnly)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.primary)
+                            .frame(width: 28, height: 44)
+                            .contentShape(.rect)
+                    }
+                    TextField(stop?.prompt ?? "Search campus", text: $query)
                         .accessibilityIdentifier("searchText")
                         .focused($isFieldFocused)
                         .submitLabel(.search)
@@ -57,7 +70,9 @@ struct SearchPanel: View {
                 .frame(height: 44)
                 .glassEffect(.regular, in: .capsule)
 
-                Button("Cancel") { model.endSearch() }
+                if stop == nil {
+                    Button("Cancel") { model.endSearch() }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -78,50 +93,38 @@ struct SearchPanel: View {
         .onChange(of: query) { completer.update(query: query) }
     }
 
-    private var isChoosingOrigin: Bool {
-        model.directions.step == .searchingOrigin
+    /// Recent places, other than the two the directions are already between.
+    private var recents: [Place] {
+        model.recents.items.filter { stop == nil || ($0 != model.directions.origin && $0 != model.directions.destination) }
     }
 
     @ViewBuilder
     private var emptyQuerySections: some View {
         Section {
-            if isChoosingOrigin {
+            if stop == .origin {
                 Button {
-                    if let here = model.currentLocation { model.setOrigin(.currentLocation(here)) }
+                    if let here = model.currentLocation { model.setStop(.currentLocation(here)) }
                 } label: {
                     PlaceRow(
-                        title: "Current Location",
+                        title: "Your location",
                         subtitle: model.currentLocation == nil ? "Not available" : "",
                         systemImage: "location.fill"
                     )
                 }
                 .disabled(model.currentLocation == nil)
             }
-            Button {
-                if isChoosingOrigin {
-                    model.chooseOriginOnMap()
-                } else {
-                    model.beginPickingLocation()
-                }
-            } label: {
-                PlaceRow(title: "Choose location on map", subtitle: "Move the map to place a pin", systemImage: "mappin.and.ellipse")
-            }
-            if !isChoosingOrigin {
-                Button {
-                    model.beginPickingLocation(insidePath: true)
-                } label: {
-                    PlaceRow(title: "Choose location inside the path", subtitle: "Place a pin inside a building", systemImage: "building.2.crop.circle")
-                }
+            Button { model.beginPickingLocation() } label: {
+                PlaceRow(title: "Choose on map", subtitle: "", systemImage: "mappin.and.ellipse")
             }
         }
-        if !model.recents.items.isEmpty {
+        if !recents.isEmpty {
             Section {
-                ForEach(model.recents.items, id: \.self) { place in
+                ForEach(recents, id: \.self) { place in
                     placeButton(place)
                 }
             } header: {
                 HStack {
-                    Text("Recents")
+                    Text("Recent")
                     Spacer()
                     Button("Clear") { model.clearRecents() }
                         .font(.subheadline)
@@ -129,9 +132,11 @@ struct SearchPanel: View {
                 }
             }
         }
-        Section("Popular Locations") {
-            ForEach(model.campus.popular, id: \.self) { reference in
-                placeButton(.campus(reference))
+        if stop == nil {
+            Section("Popular Locations") {
+                ForEach(model.campus.popular, id: \.self) { reference in
+                    placeButton(.campus(reference))
+                }
             }
         }
     }
@@ -170,10 +175,10 @@ struct SearchPanel: View {
     }
 
     private func choose(_ place: Place) {
-        if isChoosingOrigin {
-            model.setOrigin(place, remember: true)
-        } else {
+        if stop == nil {
             model.select(place, focus: true, remember: true)
+        } else {
+            model.setStop(place, remember: true)
         }
     }
 

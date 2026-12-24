@@ -59,6 +59,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] Full-screen Apple map with the 3D campus over it: every building with its own shape and materials, with lawns, paths, water and trees ([ADR-005](adr/005-3d-campus.md)). It ends in a clean line, mostly along the roads around campus, and every road and parking lot is all ours or all Apple's. Pan, pinch-zoom, rotate and two-finger tilt, all native.
 - [x] The map opens tilted by 45°, so buildings stand up from it.
 - [x] ION trains run through campus and stop at the station, one each way every three minutes. They're for fun, and keep to no real timetable. One stands still at the station with Reduce Motion or Low Power Mode on.
+- [x] Laurel Creek runs through campus between its banks, with every bridge over it drawn the way it really looks.
 - [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading).
 - [x] A door marker for every mapped entrance of an in-scope building, styled like a native Apple POI, shown only when zoomed in so the map stays uncluttered.
 - [x] Tapping a door opens a place card with its name, building, level, accessibility notes and photos (or a placeholder).
@@ -88,19 +89,19 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 ### 3.4 Search (both modes)
 - [x] A top search bar. Results come from our own index (buildings with aliases like "Dana Porter" → DP, "E7" → PSE and "Davis Centre" → DC, and doors), merged with Apple's `MKLocalSearchCompleter` results for anything else.
 - [x] Ranking tolerates typos (prefix, token and edit-distance scoring).
-- [x] **Popular Locations** (curated) and **Recent Locations** (saved on the phone, newest first, de-duplicated).
+- [x] **Popular Locations** (curated) and **Recent** places (saved on the phone, newest first, de-duplicated).
 - [x] The keyboard drops the moment you leave the search, by any route, rather than after the panel slides away.
-- [x] **Choose location on map**: a pin fixed at screen center, a live lat/long readout, and a confirm button.
-- [x] **Choose location inside the path**: the same, in Path Map. On release, the pin snaps to the nearest point inside a building.
+- [x] **Choose on map**: a pin fixed at screen center, a live lat/long readout, and a confirm button, with the Street/Path toggle and the floor picker still there. In Street Map the pin goes anywhere. In Path Map it's indoors, on the floor that's showing: let go of it out in the black and it slides to the nearest walkable point.
 
 ### 3.5 Directions
-- [x] Every place card has a **Directions** button, which leads to a prompt: **"I'm in the PATH"** or **"I'm Outside"**.
-- [x] *I'm in the PATH*: Path Map opens in pin-picking mode. The pin starts at your current location if you're inside an in-scope building, otherwise at the screen center. Dropping it in the black animates it to the nearest walkable point.
-- [x] *I'm Outside*: an origin search with Current Location, search, recents, popular and choose-on-map.
+- [x] Every place card has a **Directions** button. It turns the search bar into two fields, the start and the destination, the way Google Maps does.
+- [x] The start is **your location** if you're on or near campus, and the routes come up right away. Anywhere else, it's left to choose.
+- [x] Tapping a field searches for that stop. Before you type, the start offers **Your location**, **Choose on map** and **Recent**, and the destination offers **Choose on map** and **Recent**. A pin starts on the place it's replacing.
+- [x] A button swaps the two. Going back from a search or a pin leaves the routes as they were.
 - [x] A route list of up to 4 genuinely different routes. Each shows: total minutes, total distance, % inside (as a small bar), inside length, outside length, the buildings it passes through, floors to change, and a label (Fastest / Balanced / Less outside / Most indoor, or Best route when there's only one).
 - [x] Selecting a route previews it on both maps, with the camera framing the whole route and buildings open at the floors it uses. Door markers step aside while a route is on show.
 - [x] The routes scroll inside the card under a fixed header, so the map stays in view.
-- [x] The search bar is gone throughout directions, so the Street/Path toggle moves up into its place, and returns when directions end.
+- [x] The Street/Path toggle, the floor picker and the map's buttons stay below the two fields, and move back up when directions end.
 - [x] A **Start** button on each route.
 
 ### 3.6 Navigation (scrub mode)
@@ -162,9 +163,11 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 **`DirectionsFlow`** is an explicit, unit-tested state machine. It's generic over the place type, so it runs without a screen:
 
 ```
-idle → originPrompt → pickingOriginInPath ─────────┐
-                    → searchingOrigin ─────────────┤→ findingRoutes → routes | noRoutes
-                        → pickingOriginOnMap ──────┘
+idle → choosingStops → findingRoutes → routes | noRoutes
+
+from any of those, to change either stop:
+    → searching(stop) ⇄ pickingOnMap(stop) → findingRoutes
+
 routes → navigating ⇄ arrived
 ```
 
@@ -204,6 +207,7 @@ data/
   campus/bridges.json       # the outside of every bridge
   campus/surroundings.json  # the other buildings around them, lots and trees OSM lacks, and paths that building work has moved
   campus/outlines.geojson   # outlines OSM has wrong, corrected
+  campus/creek.json         # how wide Laurel Creek is, and the bridges over it
   campus/train.json         # which rails the trains run on, and where they stop
   campus/looks.json         # the 3D campus's materials and colors
   osm/buildings.geojson     # GENERATED by tools/osm_import: building outlines and level counts

@@ -314,7 +314,9 @@ final class CampusOverlayView: UIView {
         switch selection {
         case .mapItem(let item):
             placePin(at: projector.project(stand(item.coordinate)))
-        case .droppedPin(let coordinate), .currentLocation(let coordinate):
+        case .droppedPin(let pin):
+            placePin(at: projector.project(stand(pin.coordinate)))
+        case .currentLocation(let coordinate):
             placePin(at: projector.project(stand(coordinate)))
         default:
             pin.isHidden = true

@@ -54,7 +54,7 @@ final class StreetMapFlowTests: XCTestCase {
         _ = cardTitle()
         app.buttons["Close"].tap()
         app.buttons["Search"].tap()
-        XCTAssertTrue(app.staticTexts["Recents"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Recent"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "William G. Davis")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Popular Locations"].exists)
         saveScreenshot("search-empty")
@@ -64,7 +64,7 @@ final class StreetMapFlowTests: XCTestCase {
     func testChoosingALocationOnTheMapDropsAPin() {
         launch()
         app.buttons["Search"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose location on map")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose on map")).firstMatch.tap()
         let coordinate = app.staticTexts["pickerCoordinate"]
         XCTAssertTrue(coordinate.waitForExistence(timeout: 2))
         let before = coordinate.label
@@ -155,13 +155,14 @@ final class StreetMapFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testChoosingALocationInsideThePathDropsAPin() {
+    func testChoosingOnThePathMapDropsAPinOnAFloor() {
         launch()
         app.buttons["Search"].tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose location inside the path")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Choose location inside the path"].waitForExistence(timeout: 2))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose on map")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 2))
+        app.segmentedControls["mapModePicker"].buttons["Path"].tap()
         sleep(2)  // let the pin snap into a building
-        saveScreenshot("choose-inside-path")
+        saveScreenshot("choose-on-path-map")
         app.buttons["Set Location"].tap()
         XCTAssertEqual(cardTitle(), "Dropped Pin")
     }
@@ -252,7 +253,7 @@ final class StreetMapFlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["placeTitle"].waitForExistence(timeout: 1))
 
         app.buttons["Search"].tap()
-        let chooseOnMap = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose location on map")).firstMatch
+        let chooseOnMap = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose on map")).firstMatch
         XCTAssertTrue(chooseOnMap.waitForExistence(timeout: 3))
         chooseOnMap.tap()
         XCTAssertTrue(app.buttons["Set Location"].waitForExistence(timeout: 3))

@@ -23,9 +23,9 @@ final class AppModel {
     enum Activity: Equatable {
         case browsing
         case searching
-        /// "Choose location on map": a pin stays centered while the map moves.
+        /// "Choose on map": a pin stays centered while the map moves.
         case pickingLocation
-        /// The directions sheet is up: where are you, or which route.
+        /// The two stops are up, and the routes between them.
         case directions
         /// Scrubbing along a route.
         case navigating
@@ -43,6 +43,8 @@ final class AppModel {
         var routes: [Route]
         var selected: Route.ID
     }
+
+    typealias Stop = DirectionsFlow<Place>.Stop
 
     let campus: CampusBundle
     let bundleURL: URL
@@ -68,14 +70,14 @@ final class AppModel {
     static let cardPeekHeight = 300.0
     /// How much of the screen the place card covers, so the map frames places above it.
     var cardHeight = AppModel.cardPeekHeight
+    /// How far down from the safe area the bar at the top reaches, with a little room below it.
+    var topClearance = 66.0
     private(set) var recents: RecentList<Place>
 
     @ObservationIgnored private let locationManager = CLLocationManager()
     @ObservationIgnored private let recentsURL: URL?
     /// Built off the main thread at launch, since nothing needs it until directions start.
     @ObservationIgnored private let router: Task<Router?, Never>
-    /// Whether the user said "I'm in the PATH", which decides how a pin joins the graph.
-    @ObservationIgnored private var originIsInside = false
     /// What `floors` was before directions changed it.
     @ObservationIgnored private var floorsBeforeRoute: [String: String]?
     private static let logger = Logger(subsystem: "ca.yutochau.watpath", category: "app")
@@ -83,17 +85,24 @@ final class AppModel {
     struct CameraRequest: Equatable {
         let id = UUID()
         let place: Place
+        /// Puts the place under the pin that picks a location, rather than clear of the card.
+        var isUnderPin = false
     }
 
     /// What the user is doing right now, whether or not they're getting directions.
     var activity: Activity {
         switch directions.step {
         case .idle: browsingActivity
-        case .pickingOriginInPath, .pickingOriginOnMap: .pickingLocation
-        case .searchingOrigin: .searching
-        case .originPrompt, .findingRoutes, .routes, .noRoutes: .directions
+        case .pickingOnMap: .pickingLocation
+        case .searching: .searching
+        case .choosingStops, .findingRoutes, .routes, .noRoutes: .directions
         case .navigating, .arrived: .navigating
         }
+    }
+
+    /// The place the map marks: the one selected, or where the directions lead.
+    var markedPlace: Place? {
+        directions.destination ?? selection
     }
 
     var isAtEndOfRoute: Bool {
@@ -179,124 +188,143 @@ final class AppModel {
 
     func endSearch() {
         if directions.isActive {
-            directions.send(.back)
+            advanceDirections(.back)
         } else if browsingActivity == .searching {
             browsingActivity = .browsing
         }
     }
 
-    // MARK: Choose location on map
+    // MARK: Choose on map
 
-    /// `insidePath` picks in the Path Map, where the pin snaps into buildings.
-    func beginPickingLocation(insidePath: Bool = false) {
-        selection = nil
-        if insidePath { mapMode = .path }
-        browsingActivity = .pickingLocation
+    /// The pin starts on the stop it's for, if there is one yet, and otherwise wherever the map is.
+    func beginPickingLocation() {
+        if let stop = directions.stopBeingChosen {
+            advanceDirections(.pickOnMap)
+            if let place = directions[stop] { cameraRequest = CameraRequest(place: place, isUnderPin: true) }
+        } else {
+            selection = nil
+            browsingActivity = .pickingLocation
+        }
     }
 
     func finishPickingLocation() {
         guard let coordinate = pickerCoordinate else { return cancelPickingLocation() }
+        let place = Place.droppedPin(pin(at: coordinate))
         if directions.isActive {
-            setOrigin(.droppedPin(coordinate))
+            setStop(place)
         } else {
-            select(.droppedPin(coordinate), remember: true)
+            select(place, remember: true)
         }
     }
 
     func cancelPickingLocation() {
         if directions.isActive {
-            directions.send(.back)
+            advanceDirections(.back)
         } else {
             browsingActivity = .browsing
         }
     }
 
-    // MARK: Directions
-
-    /// Directions to the selected place.
-    func beginDirections() {
-        guard let selection else { return }
-        directions.send(.chooseDestination(selection))
+    /// In the Path Map a pin is somewhere indoors, on the floor its building is cut open at.
+    private func pin(at coordinate: GeoCoordinate) -> DroppedPin {
+        guard mapMode == .path else { return DroppedPin(coordinate) }
+        let plane = MapPlane(origin: campus.origin), point = plane.planar(coordinate)
+        let building = campus.buildings.first { building in
+            building.parts.contains { PolygonGeometry.contains(([$0.outline] + $0.holes).map { $0.map(plane.planar) }, point) }
+        }
+        let level = building.map { WalkGraph.Level(building: $0.code, floor: floor(of: $0)) }
+        let hasHalls = campus.corridors.contains { $0.building == level?.building && $0.floor == level?.floor }
+        return DroppedPin(coordinate, isIndoors: true, level: hasHalls ? level : nil)
     }
 
-    /// "I'm in the PATH": a pin in the Path Map, starting where the phone is if that's
-    /// inside a building, and otherwise wherever the map already is.
-    func chooseInThePath() {
-        originIsInside = true
-        mapMode = .path
-        directions.send(.chooseInPath)
-        if let here = currentLocation, isInsideABuilding(here) {
-            cameraRequest = CameraRequest(place: .currentLocation(here))
+    // MARK: Directions
+
+    /// Directions to the selected place, from where the phone is if that's on campus.
+    func beginDirections() {
+        guard let selection else { return }
+        let start = currentLocation.flatMap { isNearCampus($0) ? Place.currentLocation($0) : nil }
+        advanceDirections(.chooseDestination(selection, from: start))
+    }
+
+    /// Searches for another place to start from, or to go to.
+    func change(_ stop: Stop) {
+        advanceDirections(.search(stop))
+    }
+
+    /// Sets the stop being searched for, or picked on the map.
+    func setStop(_ place: Place, remember: Bool = false) {
+        if remember { addToRecents(place) }
+        advanceDirections(.set(place))
+    }
+
+    func swapStops() {
+        advanceDirections(.swap)
+    }
+
+    /// Every change to the directions goes through here, so that the routes and the floors the
+    /// buildings are open at keep up with it.
+    private func advanceDirections(_ event: DirectionsFlow<Place>.Event) {
+        let before = directions
+        directions.send(event)
+        guard directions != before else { return }
+        switch directions.step {
+        case .findingRoutes:
+            restoreFloors()
+            findRoutes()
+        case .routes: showFloorsOfRoute()
+        case .navigating, .arrived: break
+        case .idle, .choosingStops, .searching, .pickingOnMap, .noRoutes: restoreFloors()
         }
     }
 
-    /// "I'm Outside": search for where you are.
-    func chooseOutside() {
-        originIsInside = false
-        directions.send(.chooseOutside)
-    }
-
-    func chooseOriginOnMap() {
-        directions.send(.chooseOriginOnMap)
-    }
-
-    func setOrigin(_ place: Place, remember: Bool = false) {
-        guard let destination = directions.destination else { return }
-        if remember { addToRecents(place) }
-        directions.send(.setOrigin(place))
-        let inside = originIsInside
-        let floors = floors
+    private func findRoutes() {
+        guard let origin = directions.origin, let destination = directions.destination else { return }
         Task {
             let router = await router.value
             let routes = await Task.detached(priority: .userInitiated) {
-                guard let router, place != destination,
-                      let start = router.endpoint(for: place, floors: floors, surface: inside ? .indoors : .outdoors),
-                      let end = router.endpoint(for: destination, floors: floors, surface: .outdoors)
+                guard let router, origin != destination, let start = router.endpoint(for: origin), let end = router.endpoint(for: destination)
                 else { return [Route]() }
                 return router.routes(from: start, to: end)
             }.value
-            directions.send(.found(routes, from: place))
-            showFloorsOfRoute()
+            advanceDirections(.found(routes, from: origin, to: destination))
         }
     }
 
     func selectRoute(_ id: Route.ID) {
-        directions.send(.selectRoute(id))
-        showFloorsOfRoute()
+        advanceDirections(.selectRoute(id))
     }
 
     /// Navigation happens on the Path Map, which steps aside by itself outdoors.
     func startRoute(_ id: Route.ID) {
         mapMode = .path
-        directions.send(.startRoute(id))
+        advanceDirections(.startRoute(id))
     }
 
     /// The map reports this as the walker moves, when anything on the card would change.
     func updateNavigation(_ status: NavigationStatus, isAtEnd: Bool) {
         navigationStatus = status
         if isAtEnd != isAtEndOfRoute {
-            directions.send(isAtEnd ? .reachedEnd : .leftEnd)
+            advanceDirections(isAtEnd ? .reachedEnd : .leftEnd)
         }
     }
 
-    /// One step back: from the route list, that's asking where you are again.
-    func backInDirections() {
-        directions.send(.back)
-        if routePreview == nil { restoreFloors() }
-    }
-
+    /// Back to the place's card: the one directions began from or, after a walk, the one it led to.
     func endDirections() {
         restoreFloors(arrivedOn: isAtEndOfRoute ? directions.activeRoute?.lastLevel : nil)
-        directions.send(.cancel)
+        if directions.activeRoute != nil, let destination = directions.destination {
+            if case .currentLocation = destination {} else { selection = destination }
+        }
+        advanceDirections(.cancel)
         navigationStatus = nil
     }
 
-    private func isInsideABuilding(_ coordinate: GeoCoordinate) -> Bool {
-        let plane = MapPlane(origin: campus.origin)
-        let point = plane.planar(coordinate)
-        return campus.buildings.contains { building in
-            building.parts.contains { PolygonGeometry.contains(([$0.outline] + $0.holes).map { $0.map(plane.planar) }, point) }
-        }
+    /// Whether anywhere on campus is near enough to walk from here.
+    private func isNearCampus(_ coordinate: GeoCoordinate) -> Bool {
+        let plane = MapPlane(origin: campus.origin), point = plane.planar(coordinate)
+        let outlines = campus.buildings.flatMap { $0.parts.map { $0.outline.map(plane.planar) } }
+        guard let nearest = PolygonGeometry.nearestPoint(onLines: outlines, to: point) else { return false }
+        let offset = nearest - point
+        return (offset * offset).sum().squareRoot() < TimeModel.standard.maximumSnapMeters
     }
 
     // MARK: Location
@@ -346,14 +374,13 @@ final class AppModel {
 }
 
 nonisolated extension Router {
-    /// `surface` says where a point outside every building should join the graph.
-    /// `floors` says which floor a point in a building is on, where it isn't the usual one.
-    func endpoint(for place: Place, floors: [String: String], surface: Surface) -> Endpoint? {
+    func endpoint(for place: Place) -> Endpoint? {
         switch place {
         case .campus(.building(let code)): endpoint(building: code)
         case .campus(.door(let id)): endpoint(door: id)
-        case .mapItem(let item): endpoint(at: item.coordinate, floors: floors, surface: .outdoors)
-        case .droppedPin(let coordinate), .currentLocation(let coordinate): endpoint(at: coordinate, floors: floors, surface: surface)
+        case .mapItem(let item): endpoint(at: item.coordinate, surface: .outdoors)
+        case .droppedPin(let pin): endpoint(pin: pin)
+        case .currentLocation(let coordinate): endpoint(at: coordinate, surface: .outdoors)
         }
     }
 }

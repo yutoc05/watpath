@@ -50,16 +50,39 @@ final class DirectionsFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
     }
 
-    /// Starting from `from`, picked in the search.
+    /// Searches for one of the stops and picks what's found.
     @MainActor
-    private func startOutside(from query: String, named name: String) {
-        tap("outsideButton")
-        let field = app.textFields["searchText"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText(query)
-        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
-        result.tap()
+    private func set(_ field: String, to query: String, named name: String) {
+        tap(field)
+        let text = app.textFields["searchText"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.typeText(query)
+        row(name).tap()
+    }
+
+    /// The search row that starts with `label`.
+    @MainActor
+    private func row(_ label: String) -> XCUIElement {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "\(label) never appeared")
+        return row
+    }
+
+    /// What a field at the top says.
+    @MainActor
+    private func value(of field: String) -> String {
+        let button = app.buttons[field]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "\(field) never appeared")
+        return button.value as? String ?? ""
+    }
+
+    /// Opens "Choose on map" for one of the stops.
+    @MainActor
+    private func pickOnMap(_ field: String) {
+        tap(field)
+        row("Choose on map").tap()
+        XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 5))
+        sleep(2)
     }
 
     @MainActor
@@ -83,18 +106,19 @@ final class DirectionsFlowTests: XCTestCase {
         openBuilding("dana", named: "Dana Porter Library")
         save("place-card-directions")
         tap("directionsButton")
-        XCTAssertTrue(app.buttons["inThePathButton"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["outsideButton"].exists)
-        XCTAssertEqual(app.staticTexts["directionsTitle"].label, "To Dana Porter Library")
-        save("origin-prompt")
+        // Off campus there's nowhere to start from yet.
+        XCTAssertEqual(value(of: "originField"), "Choose starting point")
+        XCTAssertEqual(value(of: "destinationField"), "Dana Porter Library")
+        XCTAssertFalse(app.staticTexts["routesTitle"].exists)
+        saveAfterTheMapSettles("stops-no-start")
     }
 
     @MainActor
-    func testOutsideRouteListShowsChoicesWithTheirNumbers() {
+    func testRouteListShowsChoicesWithTheirNumbers() {
         launch()
         openBuilding("slc", named: "Student Life Centre")
         tap("directionsButton")
-        startOutside(from: "qnc", named: "Mike & Ophelia Lazaridis Quantum-Nano Centre")
+        set("originField", to: "qnc", named: "Mike & Ophelia Lazaridis Quantum-Nano Centre")
 
         let fastest = app.buttons["route-0"]
         XCTAssertTrue(fastest.waitForExistence(timeout: 5))
@@ -103,7 +127,7 @@ final class DirectionsFlowTests: XCTestCase {
         XCTAssertTrue(indoor.exists)
         XCTAssertTrue(indoor.label.hasPrefix("Most indoor,"), indoor.label)
         XCTAssertTrue(indoor.label.hasSuffix("100% inside"), indoor.label)
-        XCTAssertEqual(app.staticTexts["directionsSubtitle"].label, "From Mike & Ophelia Lazaridis Quantum-Nano Centre")
+        XCTAssertEqual(value(of: "originField"), "Mike & Ophelia Lazaridis Quantum-Nano Centre")
         saveAfterTheMapSettles("routes-street")
 
         indoor.tap()
@@ -115,78 +139,125 @@ final class DirectionsFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testInThePathGoesThroughThePin() {
-        launch()
-        openBuilding("slc", named: "Student Life Centre")
-        tap("directionsButton")
-        tap("inThePathButton")
-        XCTAssertTrue(app.staticTexts["Where are you?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 5))
-        saveAfterTheMapSettles("origin-pin")
-        app.buttons["Set Location"].tap()
-        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
-        saveAfterTheMapSettles("routes-from-pin")
-    }
-
-    @MainActor
-    func testThePinSlidesOutOfTheBlackToSomewhereWalkable() {
-        launch()
-        openBuilding("slc", named: "Student Life Centre")
-        tap("directionsButton")
-        tap("inThePathButton")
-        XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 5))
-        sleep(2)
-        // The ground between SLC and Health Services is empty, so drag the map up until the pin is
-        // over it, about 43.4709. SLC's lines end north of 43.4712, and Health Services south of 43.4708.
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-        from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
-        sleep(2)
-        let latitude = pinned().latitude
-        XCTAssertFalse((43.4708...43.4712).contains(latitude), "the pin stayed in the black, at \(latitude)")
-        saveAfterTheMapSettles("origin-pin-snapped")
-        app.buttons["Set Location"].tap()
-        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
-    }
-
-    @MainActor
-    func testTheStartCanBeChosenOnTheMap() {
-        launch()
-        openBuilding("slc", named: "Student Life Centre")
-        tap("directionsButton")
-        tap("outsideButton")
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Choose location on map")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        XCTAssertTrue(app.staticTexts["Where are you?"].waitForExistence(timeout: 5))
-        sleep(1)
-        app.buttons["Set Location"].tap()
-        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["directionsSubtitle"].label, "From Dropped Pin")
-    }
-
-    @MainActor
-    func testCurrentLocationIsAStart() {
+    func testDirectionsStartFromYourLocationOnCampus() {
         launch(at: CLLocation(latitude: 43.4695, longitude: -80.5445))  // outside, south of QNC
         openBuilding("davis", named: "William G. Davis Computer Research Centre")
         tap("directionsButton")
-        tap("outsideButton")
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Current Location")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(row.isEnabled)
-        row.tap()
         XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["directionsSubtitle"].label, "From Current Location")
-        saveAfterTheMapSettles("routes-from-current-location")
+        XCTAssertEqual(value(of: "originField"), "Your location")
+        saveAfterTheMapSettles("routes-from-your-location")
     }
 
     @MainActor
-    func testInThePathStartsWhereYouAreIfThatsInABuilding() {
+    func testEachFieldOffersItsOwnChoices() {
+        launch(at: CLLocation(latitude: 43.4695, longitude: -80.5445))
+        openBuilding("slc", named: "Student Life Centre")
+        app.buttons["Close"].tap()
+        openBuilding("davis", named: "William G. Davis Computer Research Centre")
+        tap("directionsButton")
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+
+        tap("originField")
+        XCTAssertTrue(row("Your location").isEnabled)
+        XCTAssertTrue(row("Choose on map").exists)
+        XCTAssertTrue(app.staticTexts["Recent"].exists)
+        XCTAssertTrue(row("Student Life Centre").exists)
+        XCTAssertEqual(app.textFields["searchText"].placeholderValue, "Choose starting point")
+        // Not where you're already going, and nothing but what was asked for.
+        XCTAssertFalse(app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'William G. Davis'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Popular Locations"].exists)
+        save("start-choices")
+        app.buttons["Back"].tap()
+
+        // Going back changes nothing.
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        tap("destinationField")
+        XCTAssertTrue(row("Choose on map").exists)
+        XCTAssertTrue(app.staticTexts["Recent"].exists)
+        XCTAssertEqual(app.textFields["searchText"].placeholderValue, "Choose destination")
+        XCTAssertFalse(app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Your location'")).firstMatch.exists)
+        XCTAssertFalse(app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'William G. Davis'")).firstMatch.exists)
+        save("destination-choices")
+        row("Student Life Centre").tap()
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        XCTAssertEqual(value(of: "destinationField"), "Student Life Centre")
+        XCTAssertEqual(value(of: "originField"), "Your location")
+    }
+
+    @MainActor
+    func testSwappingTheStopsFindsTheWayBack() {
+        launch()
+        openBuilding("slc", named: "Student Life Centre")
+        tap("directionsButton")
+        set("originField", to: "mc", named: "Mathematics & Computer")
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        app.buttons["Swap start and destination"].tap()
+        XCTAssertEqual(value(of: "originField"), "Student Life Centre")
+        XCTAssertEqual(value(of: "destinationField"), "Mathematics & Computer")
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        saveAfterTheMapSettles("routes-swapped")
+    }
+
+    @MainActor
+    func testEitherStopCanBeChosenOnTheMap() {
+        launch()
+        openBuilding("slc", named: "Student Life Centre")
+        tap("directionsButton")
+        pickOnMap("originField")
+        XCTAssertEqual(app.staticTexts["pickerTitle"].label, "Choose starting point")
+        save("start-pin-street")
+        app.buttons["Set Location"].tap()
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        XCTAssertEqual(value(of: "originField"), "Dropped Pin")
+
+        // The pin starts on the place it's about to replace, and the map can be switched under it.
+        pickOnMap("destinationField")
+        XCTAssertEqual(app.staticTexts["pickerTitle"].label, "Choose destination")
+        app.segmentedControls["mapModePicker"].buttons["Path"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["floorPicker"].waitForExistence(timeout: 5))
+        saveAfterTheMapSettles("destination-pin-path")
+        app.buttons["Set Location"].tap()
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        XCTAssertEqual(value(of: "destinationField"), "Dropped Pin")
+        saveAfterTheMapSettles("routes-between-pins")
+    }
+
+    @MainActor
+    func testInThePathMapThePinSlidesToSomewhereWalkable() {
+        launch()
+        openBuilding("slc", named: "Student Life Centre")
+        tap("directionsButton")
+        pickOnMap("originField")
+        // The ground between SLC and Health Services is empty, so drag the map up until the pin is
+        // over it, about 43.4709. SLC's lines end north of 43.4712, and Health Services south of 43.4708.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        let gap = 43.4708...43.4712
+        let street = pinned().latitude
+        // In the Street Map it stays where it's put, and the Path Map finds the nearest hall.
+        app.segmentedControls["mapModePicker"].buttons["Path"].tap()
+        sleep(2)
+        let latitude = pinned().latitude
+        XCTAssertTrue(gap.contains(street), "the drag should end between the buildings, not at \(street)")
+        XCTAssertFalse(gap.contains(latitude), "the pin stayed in the black, at \(latitude)")
+        // The floors on offer are those of the building under the pin, not of the destination.
+        // Health Services has no halls drawn, so there are none.
+        XCTAssertLessThan(latitude, gap.lowerBound, "the nearest building should be Health Services")
+        XCTAssertFalse(app.descendants(matching: .any)["floorPicker"].exists)
+        saveAfterTheMapSettles("start-pin-snapped")
+        app.buttons["Set Location"].tap()
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testThePinStartsWhereYouAre() {
         launch(at: CLLocation(latitude: 43.47216, longitude: -80.54396))  // inside MC
         openBuilding("slc", named: "Student Life Centre")
         tap("directionsButton")
-        tap("inThePathButton")
-        XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 5))
-        sleep(3)
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
+        pickOnMap("originField")
+        sleep(1)
         let pin = pinned()
         XCTAssertEqual(pin.latitude, 43.47216, accuracy: 0.0002)
         XCTAssertEqual(pin.longitude, -80.54396, accuracy: 0.0002)
@@ -197,45 +268,39 @@ final class DirectionsFlowTests: XCTestCase {
         launch()
         openBuilding("slc", named: "Student Life Centre")
         tap("directionsButton")
-        tap("outsideButton")
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Current Location")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
+        tap("originField")
+        row("Your location").tap()
         XCTAssertTrue(app.staticTexts["noRoutesMessage"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["noRoutesMessage"].label.hasPrefix("That's too far"))
-        app.buttons["Choose Another Start"].tap()
-        XCTAssertTrue(app.buttons["outsideButton"].waitForExistence(timeout: 5))
+        saveAfterTheMapSettles("no-routes")
+        // The stops are still there to change.
+        set("originField", to: "mc", named: "Mathematics & Computer")
+        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testTheToggleTakesTheSearchBarsPlaceThroughoutDirections() {
+    func testTheToggleSitsBelowWhateverIsAtTheTop() {
         launch()
         let toggle = app.segmentedControls["mapModePicker"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let usual = toggle.frame
-        let searchBar = app.buttons["Search"].frame
-        XCTAssertGreaterThan(usual.minY, searchBar.maxY)
+        XCTAssertGreaterThan(usual.minY, app.buttons["Search"].frame.maxY)
 
         openBuilding("davis", named: "William G. Davis Computer Research Centre")
         tap("directionsButton")
-        XCTAssertTrue(app.buttons["outsideButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["destinationField"].waitForExistence(timeout: 5))
         sleep(1)
-        XCTAssertEqual(toggle.frame.midY, searchBar.midY, accuracy: 1)
+        XCTAssertGreaterThan(toggle.frame.minY, app.buttons["destinationField"].frame.maxY)
 
-        startOutside(from: "mc", named: "Mathematics & Computer")
-        XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
-        sleep(1)
-        XCTAssertEqual(toggle.frame.midY, searchBar.midY, accuracy: 1)
-        saveAfterTheMapSettles("toggle-over-routes")
+        pickOnMap("originField")
+        XCTAssertGreaterThan(toggle.frame.minY, app.staticTexts["pickerCoordinate"].frame.maxY)
+        XCTAssertTrue(toggle.isHittable)
 
-        // Changing the start is still directions, so it stays up there.
-        app.buttons["Change Start"].tap()
-        XCTAssertTrue(app.buttons["outsideButton"].waitForExistence(timeout: 5))
-        sleep(1)
-        XCTAssertEqual(toggle.frame.midY, searchBar.midY, accuracy: 1)
-
-        // Closing directions brings the search bar back, with the toggle below it.
-        app.buttons["Close Directions"].tap()
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.textFields["searchText"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        // Closing directions brings the search bar back, with the toggle where it was.
+        tap("Close Directions")
         XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
         sleep(1)
         XCTAssertEqual(toggle.frame.minY, usual.minY, accuracy: 1)
@@ -246,28 +311,32 @@ final class DirectionsFlowTests: XCTestCase {
         launch()
         openBuilding("hh", named: "J.G. Hagey Hall of the Humanities")
         tap("directionsButton")
-        startOutside(from: "davis", named: "William G. Davis Computer Research Centre")
+        set("originField", to: "davis", named: "William G. Davis Computer Research Centre")
         let last = app.buttons["route-3"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
         sleep(1)
-        let title = app.staticTexts["directionsTitle"]
+        let title = app.staticTexts["routesTitle"]
+        XCTAssertEqual(title.label, "4 routes")
         let cardTop = title.frame.minY
         let before = last.frame.minY
-        app.buttons["route-1"].swipeUp()
+        app.buttons["route-0"].swipeUp()
         sleep(1)
         XCTAssertEqual(title.frame.minY, cardTop, accuracy: 1, "the card moved instead of its routes")
         XCTAssertLessThan(last.frame.minY, before, "the routes didn't scroll")
         save("routes-scrolled")
 
         // The header still resizes the card, but dragging it down never closes it.
-        for _ in 0..<2 {
-            let header = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-            header.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)), withVelocity: .fast, thenHoldForDuration: 0)
+        func dragHeader(to height: CGFloat) {
+            title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: height)), withVelocity: .fast, thenHoldForDuration: 0)
             sleep(1)
         }
+        dragHeader(to: 0.5)
+        XCTAssertLessThan(title.frame.minY, cardTop - 40, "the card didn't grow")
+        save("routes-larger")
+        for _ in 0..<2 { dragHeader(to: 1) }
         XCTAssertTrue(title.exists, "dragging closed the card")
-        XCTAssertGreaterThan(title.frame.minY, cardTop, "the card didn't shrink")
-        save("routes-smallest")
+        XCTAssertEqual(title.frame.minY, cardTop, accuracy: 1, "the card didn't shrink back")
     }
 
     @MainActor
@@ -275,13 +344,15 @@ final class DirectionsFlowTests: XCTestCase {
         launch()
         openBuilding("slc", named: "Student Life Centre")
         tap("directionsButton")
-        tap("outsideButton")
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["outsideButton"].waitForExistence(timeout: 5))
+        pickOnMap("originField")
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.textFields["searchText"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        XCTAssertEqual(value(of: "destinationField"), "Student Life Centre")
         app.buttons["Close Directions"].tap()
         // Back at the place card, with the place still selected.
         XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["placeTitle"].label, "Student Life Centre")
     }
 
     @MainActor
@@ -289,7 +360,7 @@ final class DirectionsFlowTests: XCTestCase {
         launch()
         openBuilding("mc", named: "Mathematics & Computer")
         tap("directionsButton")
-        startOutside(from: "mc", named: "Mathematics & Computer")
+        set("originField", to: "mc", named: "Mathematics & Computer")
         XCTAssertTrue(app.staticTexts["noRoutesMessage"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["noRoutesMessage"].label, "You're already there.")
     }
@@ -299,12 +370,12 @@ final class DirectionsFlowTests: XCTestCase {
         launch()
         openBuilding("davis", named: "William G. Davis Computer Research Centre")
         tap("directionsButton")
-        startOutside(from: "mc", named: "Mathematics & Computer")
+        set("originField", to: "mc", named: "Mathematics & Computer")
         XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
         sleep(1)
         XCTAssertTrue(app.buttons["route-0"].exists)
-        XCTAssertEqual(app.staticTexts["directionsTitle"].label, "To William G. Davis Computer Research Centre")
+        XCTAssertEqual(value(of: "destinationField"), "William G. Davis Computer Research Centre")
     }
 
     @MainActor

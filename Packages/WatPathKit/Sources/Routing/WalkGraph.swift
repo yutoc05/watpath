@@ -12,7 +12,7 @@ public struct WalkGraph: Sendable, Decodable {
     }
 
     /// One floor of one building.
-    public struct Level: Sendable, Hashable, Decodable {
+    public struct Level: Sendable, Hashable, Codable {
         public var building: String
         /// Its short name, like "2" or "B".
         public var floor: String

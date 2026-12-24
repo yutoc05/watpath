@@ -59,7 +59,9 @@ struct PlaceCard: View {
             }
         case .mapItem(let item):
             MapItemDetails(item: item)
-        case .droppedPin(let coordinate), .currentLocation(let coordinate):
+        case .droppedPin(let pin):
+            DroppedPinDetails(coordinate: pin.coordinate, floor: pin.floorTitle(in: model.campus))
+        case .currentLocation(let coordinate):
             DroppedPinDetails(coordinate: coordinate)
         }
     }
@@ -138,9 +140,11 @@ private struct MapItemDetails: View {
 
 private struct DroppedPinDetails: View {
     let coordinate: GeoCoordinate
+    var floor: String?
 
     var body: some View {
         FactList {
+            if let floor { Fact(label: "Floor", value: floor) }
             Fact(label: "Coordinates", value: coordinate.formatted)
         }
         Button("Copy Coordinates", systemImage: "doc.on.doc") {

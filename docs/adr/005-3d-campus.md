@@ -43,6 +43,7 @@ wrong way.
 | Bridges | `data/campus/bridges.json`: each one's bands of wall and glass, roof and legs, the same way. Where they run comes from `connections.json` |
 | The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Whatever isn't on the map brings its own |
 | Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away. Where it has few trees or no lots, they're added by eye (`grounds`, also in `surroundings.json`) |
+| Laurel Creek and its bridges | `data/campus/creek.json`: which of OpenStreetMap's streams are drawn and how wide, and what each bridge over them looks like, by eye. Where they run comes from OpenStreetMap |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
@@ -107,6 +108,11 @@ as they're no use without the plans.
   map does, so the scene sits inside the map view, just under them. Once the buildings are
   fully open it covers everything, and moves above the map so navigation can hide MapKit
   ([ADR-004](004-navigation.md)).
+- **Water lies a meter below the lawns.** The ground is painted flat, in layers that hide nothing, so
+  a creek under it would show through. Instead, the lawn has a gap where the water and its banks
+  are, and both are painted first. A bridge's deck comes last. The sides of a bridge or a culvert
+  are drawn only where they face the water, since the ground wouldn't hide the backs of them. The
+  compiler stops if a path runs into the creek with no bridge.
 - **Buildings leave room for the paths under them.** An overhang is described as one (`open`), with
   whatever stands under it after it. The compiler rejects a block on the ground with a mapped path
   or road through it. It also rejects one that hangs in the air without saying so, and one that never

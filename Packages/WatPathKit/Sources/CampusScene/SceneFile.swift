@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 3
+    public static let supportedVersion: UInt32 = 4
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
     /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
@@ -110,9 +110,14 @@ public struct SceneFile: Sendable {
     }
 
     public struct Trees: Sendable, Decodable {
+        /// A place, a size, and which kind it is.
+        static let stride = 16
+
         public var offset: Int
         public var length: Int
-        public var count: Int
+        /// How many there are of each kind, in the order TreeShape has them. They're stored that way too.
+        public var kinds: [Int]
+        public var count: Int { kinds.reduce(0, +) }
     }
 
     public struct Meshes: Sendable, Decodable {
@@ -172,6 +177,7 @@ public struct SceneFile: Sendable {
         guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }),
               tracks.allSatisfy({ $0.points.count > 1 && $0.points.allSatisfy { $0.count == 2 } }) else { throw LoadError.truncated }
         let runs = buildings.flatMap { b in b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run) } + bridges.map(\.run)
+        guard trees.kinds.allSatisfy({ $0 >= 0 }), trees.count * Trees.stride == trees.length else { throw LoadError.truncated }
         guard runs.allSatisfy({ $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= meshes.inside.indexCount }) else { throw LoadError.truncated }
     }
 

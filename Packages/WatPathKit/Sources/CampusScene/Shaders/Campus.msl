@@ -314,21 +314,20 @@ fragment float4 insideFragment(Varying in [[stage_in]], constant Uniforms &u [[b
 
 // Trees
 
+// `kind` is which one it is, and a random share that turns and tints it.
 struct Tree { packed_float2 place; float size; float kind; };
 
 vertex Varying treeVertex(uint id [[vertex_id]], uint instance [[instance_id]], const device Vertex *vertices [[buffer(0)]],
                           constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]], const device Tree *trees [[buffer(4)]]) {
     Vertex v = vertices[id];
     Tree tree = trees[instance];
-    bool wantsConifer = tree.kind >= 1, isConifer = v.params[0] == 1;
     float chance = fract(tree.kind), turn = chance * 6.28318;
     float2x2 spin = float2x2(float2(cos(turn), sin(turn)), float2(-sin(turn), cos(turn)));
     float3 p = float3(v.position) * tree.size * slice.rise;
     p.xy = spin * p.xy;
     Varying out;
     out.world = float3(float2(tree.place) + p.xy, p.z);
-    // The mesh holds both kinds of tree; the one this isn't collapses to nothing.
-    out.position = wantsConifer == isConifer ? u.view * float4(out.world, 1) : float4(0, 0, -1, 1);
+    out.position = u.view * float4(out.world, 1);
     float3 n = float3(char3(v.normal[0], v.normal[1], v.normal[2])) / 127.0;
     out.normal = normalize(float3(spin * n.xy, n.z));
     float3 c = linear(float3(v.color[0], v.color[1], v.color[2]) / 255.0);

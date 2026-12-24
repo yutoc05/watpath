@@ -2,15 +2,14 @@ import CampusModel
 import Routing
 import SwiftUI
 
-/// The sheet through the directions flow: where are you, then which route.
+/// The sheet below the two stops: the routes between them.
 struct DirectionsSheet: View {
-    static let promptHeight = 270.0
-    static let promptDetent = PresentationDetent.height(promptHeight)
-    static let routesPeekHeight = 210.0
-    static let routesPeek = PresentationDetent.height(routesPeekHeight)
+    /// Room for the first route and the top of the next.
+    static let height = 290.0
+    static let noRoutesHeight = 100.0
 
     let model: AppModel
-    /// The list last shown, which stays while the sheet slides away for navigation.
+    /// The list last shown, which stays while the sheet slides away for navigation or a search.
     @State private var shownRoutes: (routes: [Route], selected: Route.ID)?
 
     var body: some View {
@@ -18,103 +17,25 @@ struct DirectionsSheet: View {
         case .routes(let routes, let selected):
             RouteList(model: model, routes: routes, selected: selected)
                 .onAppear { shownRoutes = (routes, selected) }
+                .onChange(of: routes) { shownRoutes = (routes, selected) }
                 .onChange(of: selected) { shownRoutes = (routes, selected) }
-        case .navigating, .arrived:
-            if let shownRoutes {
-                RouteList(model: model, routes: shownRoutes.routes, selected: shownRoutes.selected)
-            }
         case .noRoutes:
-            NoRoutes(model: model)
+            Text(noRoutesMessage)
+                .accessibilityIdentifier("noRoutesMessage")
+                .padding(20)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .findingRoutes:
             ProgressView("Finding routes")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         default:
-            OriginPrompt(model: model)
-        }
-    }
-}
-
-/// The header each step shares: where you're going, and the way out.
-private struct DirectionsHeader: View {
-    let model: AppModel
-    var subtitle: String?
-
-    var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(destinationTitle)
-                    .font(.title3.bold())
-                    .lineLimit(2)
-                    .accessibilityIdentifier("directionsTitle")
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("directionsSubtitle")
-                }
-            }
-            Spacer()
-            Button("Close Directions", systemImage: "xmark") { model.endDirections() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        }
-    }
-
-    private var destinationTitle: String {
-        let name = model.directions.destination?.summary(in: model.campus)?.title
-        return name.map { "To \($0)" } ?? "Directions"
-    }
-}
-
-/// "I'm in the PATH" or "I'm Outside".
-private struct OriginPrompt: View {
-    let model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DirectionsHeader(model: model, subtitle: "Where are you starting from?")
-            choice("I'm in the PATH", detail: "Drop a pin on where you are", systemImage: "building.2.fill", id: "inThePathButton") {
-                model.chooseInThePath()
-            }
-            choice("I'm Outside", detail: "Use your location, or search for a place", systemImage: "figure.walk", id: "outsideButton") {
-                model.chooseOutside()
+            if let shownRoutes {
+                RouteList(model: model, routes: shownRoutes.routes, selected: shownRoutes.selected)
             }
         }
-        .padding(20)
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private func choice(_ title: String, detail: String, systemImage: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            PlaceRow(title: title, subtitle: detail, systemImage: systemImage)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.fill.tertiary, in: .rect(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
-}
-
-private struct NoRoutes: View {
-    let model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            DirectionsHeader(model: model)
-            Text(message)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("noRoutesMessage")
-            Button("Choose Another Start") { model.backInDirections() }
-                .buttonStyle(.glass)
-        }
-        .padding(20)
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    private var message: String {
+    private var noRoutesMessage: String {
         if model.directions.origin == model.directions.destination {
             return "You're already there."
         }
@@ -131,15 +52,11 @@ private struct RouteList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                DirectionsHeader(model: model, subtitle: originTitle)
-                Button("Change Start", systemImage: "chevron.left") { model.backInDirections() }
-                    .font(.subheadline)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tint)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
+            Text(routes.count == 1 ? "1 route" : "\(routes.count) routes")
+                .font(.title3.bold())
+                .accessibilityIdentifier("routesTitle")
+                .padding(.horizontal, 20)
+                .padding(.top, 22)
             ScrollView {
                 VStack(spacing: 12) {
                     ForEach(routes) { route in
@@ -156,10 +73,6 @@ private struct RouteList: View {
             .scrollIndicators(.visible)
             .scrollIndicatorsFlash(onAppear: true)
         }
-    }
-
-    private var originTitle: String? {
-        model.directions.origin?.summary(in: model.campus).map { "From \($0.title)" }
     }
 }
 

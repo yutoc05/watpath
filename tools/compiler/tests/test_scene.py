@@ -54,7 +54,7 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scene
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": []}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE)}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
@@ -74,7 +74,7 @@ def test_the_file_holds_every_buffer_it_lists():
         span = mesh["indices"]
         indices = np.frombuffer(payload, dtype="<u4", count=mesh["indexCount"], offset=span["offset"])
         assert mesh["indexCount"] % 3 == 0 and (indices.size == 0 or indices.max() < mesh["vertexCount"])
-    assert header["trees"]["length"] == header["trees"]["count"] * 16
+    assert header["trees"]["length"] == sum(header["trees"]["kinds"]) * 16
     assert [b["code"] for b in header["buildings"]] == ["AA", "BB"]
 
 

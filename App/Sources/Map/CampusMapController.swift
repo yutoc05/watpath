@@ -16,21 +16,20 @@ import os
 final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerDelegate {
     /// How long buildings take to open up, or close again.
     private static let revealSeconds = 0.65
-    /// Search field plus padding at the top of the map.
-    private static let searchFieldClearance = 66.0
     private static let logger = Logger(subsystem: "ca.yutochau.watpath", category: "map")
-    /// How far inside a building "choose location inside the path" puts the pin.
+    /// How far inside a building with no halls drawn the pin lands.
     private static let snapInset = 3.0
     /// How far the map leans back at first, in degrees, so buildings stand up from it.
     static let tilt = 45.0
     /// Picking a spot indoors means seeing the lines, so the map comes in at least this close.
     private static let pickingDistance = 700.0
-    /// How close to look when the pin starts where the phone is.
-    private static let hereDistance = 400.0
+    /// How close to look at a place that the pin starts on.
+    private static let underPinDistance = 400.0
     /// A finger held still this many seconds before lifting doesn't flick.
     private static let flickPause = 0.1
     /// How far to look down on the destination when navigation ends.
     private static let arrivalDistance = 400.0
+    private static let controlsGap = 6.0
     /// Margin around a route shown whole, in points.
     private static let routeMargin = CGSize(width: 64, height: 36)
     /// How close and how far to come when framing a route, in meters.
@@ -66,16 +65,24 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             if cardHeight != oldValue { frameSelectedRoute() }
         }
     }
+    /// How far down from the safe area the bar at the top reaches. The buttons go below it, and
+    /// so does whatever is framed.
+    var topClearance = 66.0 {
+        didSet {
+            guard topClearance != oldValue else { return }
+            controlsTop?.constant = topClearance + Self.controlsGap
+            frameSelectedRoute()
+        }
+    }
     /// While set, tapping the map selects nothing: it's busy showing something else.
     var isSelectionLocked = false
-    /// The pin's "nearest walkable point" while picking where you are, rather than the
-    /// nearest point in a building.
-    var pickerSnapsToLines = false
     var isPicking = false {
         didSet {
-            guard isPicking, !oldValue else { return }
+            guard isPicking != oldValue else { return }
+            focusedCamera = nil  // the pin decides which building that is now, or no longer does
+            guard isPicking else { return }
             snapPickerIntoPathIfNeeded()
-            if pickerSnapsToLines { comeCloseEnoughToPick() }
+            comeCloseEnoughToPick()
             let center = GeoCoordinate(mapView.centerCoordinate)
             Task { @MainActor [weak self] in self?.onPickerCoordinateChange?(center) }
         }
@@ -84,6 +91,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private let campus: CampusBundle
     private let plane: MapPlane
     private lazy var controls = MapControlsView(mapView: mapView)
+    private var controlsTop: NSLayoutConstraint?
     private let campusScene = CampusSceneView()
     private let overlay: CampusOverlayView
     private var picker: BuildingPicker
@@ -186,8 +194,10 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
 
         controls.translatesAutoresizingMaskIntoConstraints = false
         addSubview(controls)
+        let controlsTop = controls.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: topClearance + Self.controlsGap)
+        self.controlsTop = controlsTop
         NSLayoutConstraint.activate([
-            controls.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 72),
+            controlsTop,
             controls.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -12),
         ])
 
@@ -278,7 +288,10 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         mode = newMode
         enableMapGestures()
         open(mode == .path, animated: animated)
-        if isPicking { snapPickerIntoPathIfNeeded() }
+        if isPicking {
+            snapPickerIntoPathIfNeeded()
+            comeCloseEnoughToPick()
+        }
     }
 
     func apply(floors newFloors: [String: String]) {
@@ -318,13 +331,14 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         guard let cameraRequest, cameraRequest.id != appliedCameraRequest else { return }
         appliedCameraRequest = cameraRequest.id
         guard let summary = cameraRequest.place.summary(in: campus) else { return }
+        if cameraRequest.isUnderPin {
+            let camera = MKMapCamera(lookingAtCenter: summary.coordinate.clCoordinate, fromDistance: Self.underPinDistance, pitch: mapView.camera.pitch, heading: mapView.camera.heading)
+            return mapView.setCamera(camera, animated: true)
+        }
         let camera = switch cameraRequest.place {
         case .campus(.building(let code)): camera(showing: summary.coordinate, distance: campus.building(code: code).map(framingDistance) ?? 400)
         case .campus(.door): camera(showing: summary.coordinate, distance: 280)
-        case .mapItem, .droppedPin: camera(showing: summary.coordinate, distance: 700)
-        case .currentLocation:
-            // The pin sits at the map's center, so this goes there, not above a card.
-            MKMapCamera(lookingAtCenter: summary.coordinate.clCoordinate, fromDistance: Self.hereDistance, pitch: mapView.camera.pitch, heading: mapView.camera.heading)
+        case .mapItem, .droppedPin, .currentLocation: camera(showing: summary.coordinate, distance: 700)
         }
         mapView.setCamera(camera, animated: true)
     }
@@ -443,12 +457,13 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         focusedSelection = appliedSelection
         var code: String?
         if isOpen, rig == nil {
-            code = switch appliedSelection {
+            // The pin says more about where to look than whatever was selected before it.
+            code = switch isPicking ? nil : appliedSelection {
             case .campus(.building(let selected)): selected
             case .campus(.door(let id)): campus.door(id: id)?.building
             default: nil
             }
-            if code == nil, camera.distance < Self.focusDistance {
+            if code == nil, camera.distance <= (isPicking ? Self.pickingDistance : Self.focusDistance) {
                 let middle = isPicking ? SIMD2(Double(bounds.midX) + cameraAnchor.x, Double(bounds.midY) + cameraAnchor.y) : SIMD2(Double(visibleBand.midX), Double(visibleBand.midY))
                 code = picker.building(at: middle, projector: projector(for: camera), height: height(of:))?.code
             }
@@ -512,21 +527,20 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         PinholeProjector(state: state, plane: plane, model: .measured, viewportSize: viewportSize, anchor: cameraAnchor)
     }
 
-    /// "Choose location inside the path": if the pin is out in the black, slide the
-    /// map so the pin lands just inside the nearest building or, when it's marking where
-    /// you are, on the nearest place you could be walking.
+    /// In the Path Map, a pin out in the black is nowhere. The map slides so that it lands on
+    /// the nearest place someone could be walking.
     private func snapPickerIntoPathIfNeeded() {
         guard isPicking, mode == .path else { return }
         let center = plane.planar(GeoCoordinate(mapView.centerCoordinate))
         guard !outlines.contains(where: { PolygonGeometry.contains($0.rings, center) }) else { return }
-        var candidates = (pickerSnapsToLines ? linelessOutlines : outlines.map(\.rings)).map {
+        var candidates = linelessOutlines.map {
             PolygonGeometry.nearestPointInside($0, center, inset: Self.snapInset)
         }
         let lines = walkableLines.filter { line in
             guard let corridor = line.corridor, let code = corridor.building else { return true }
             return corridor.floor == floors[code] ?? usualFloors[code]
         }.map(\.points)
-        if pickerSnapsToLines, let onLine = PolygonGeometry.nearestPoint(onLines: lines, to: center) {
+        if let onLine = PolygonGeometry.nearestPoint(onLines: lines, to: center) {
             candidates.append(onLine)
         }
         guard let target = candidates.min(by: { length($0 - center) < length($1 - center) }) else { return }
@@ -536,7 +550,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     }
 
     private func comeCloseEnoughToPick() {
-        guard mapView.camera.centerCoordinateDistance > Self.pickingDistance, let camera = mapView.camera.copy() as? MKMapCamera else { return }
+        guard mode == .path, mapView.camera.centerCoordinateDistance > Self.pickingDistance, let camera = mapView.camera.copy() as? MKMapCamera else { return }
         camera.centerCoordinateDistance = Self.pickingDistance
         mapView.setCamera(camera, animated: true)
     }
@@ -689,9 +703,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         mapView.setCamera(camera(showing: coordinate, distance: mapView.camera.centerCoordinateDistance), animated: true)
     }
 
-    /// The part of the screen not covered by the search field or the card.
+    /// The part of the screen not covered by the bar at the top or the card.
     private var visibleBand: CGRect {
-        let top = safeAreaInsets.top + Self.searchFieldClearance
+        let top = safeAreaInsets.top + topClearance
         let bottom = max(bounds.height - cardHeight, top + 1)
         return CGRect(x: 0, y: top, width: bounds.width, height: bottom - top)
     }

@@ -4,7 +4,7 @@
   "elevator": "#7C6BD6",
   "door": "#8A5A3C",
   "partition": "#8FC7D6",
-  "ground": {"base": "#B9D98F", "grass": "#A6D07A", "garden": "#93C46C", "wood": "#86B867", "water": "#79C6EA", "waterEdge": "#E9DFC2", "pitch": "#5FB87A", "pitchEdge": "#EAF7EC", "track": "#D98A66", "court": "#DFA48B", "courtEdge": "#F3EBDD", "sand": "#EBD9A8", "sandEdge": "#D8C592", "parking": "#A7ABB8", "plaza": "#EBDDC6", "path": "#F6EDDB", "pathEdge": "#DCCFAF", "steps": "#D8C6A4", "service": "#B4B7C3", "serviceEdge": "#E8E4DA", "road": "#8D92A3", "roadEdge": "#F2EEE4", "rail": "#B3A89C", "railEdge": "#6A6467"},
+  "ground": {"base": "#B9D98F", "grass": "#A6D07A", "garden": "#93C46C", "wood": "#86B867", "water": "#79C6EA", "waterEdge": "#E9DFC2", "bank": "#7FAE58", "bankFoot": "#C9B583", "culvert": "#C4BFB3", "stones": "#D6D0C4", "stonesEdge": "#B4AC9C", "pitch": "#5FB87A", "pitchEdge": "#EAF7EC", "track": "#D98A66", "court": "#DFA48B", "courtEdge": "#F3EBDD", "sand": "#EBD9A8", "sandEdge": "#D8C592", "parking": "#A7ABB8", "plaza": "#EBDDC6", "path": "#F6EDDB", "pathEdge": "#DCCFAF", "steps": "#D8C6A4", "service": "#B4B7C3", "serviceEdge": "#E8E4DA", "road": "#8D92A3", "roadEdge": "#F2EEE4", "rail": "#B3A89C", "railEdge": "#6A6467"},
   "surroundings": {"wall": "#DDD5C6", "roof": "#E4DDD0"},
   "connections": {
     "bridge": {"wall": "#8CC3E8", "trim": "#5E6B7C", "floor": "#5FA8F0", "pattern": "stripes", "floor2": "#7CBBF7"},

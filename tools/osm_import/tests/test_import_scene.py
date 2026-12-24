@@ -43,6 +43,19 @@ def test_the_ground_skips_tunnels_bridges_and_rooms():
     assert found["node/11"]["conifer"] is True and found["way/12"]["kind"] == "path" and found["way/16"]["kind"] == "grass"
 
 
+def test_the_ground_has_streams_and_the_bridges_over_them():
+    elements = [
+        way(1, [(0, 5), (10, 5)], waterway="stream", name="Laurel Creek"), way(2, [(10, 5), (20, 5)], waterway="stream", tunnel="culvert"), way(3, [(0, 9), (9, 9)], waterway="drain"),
+        way(4, [(4, 0), (4, 8)], highway="footway", bridge="yes"), way(5, [(6, 0), (6, 8)], highway="footway", bridge="yes", covered="yes"),
+        way(6, [(15, 0), (15, 8)], highway="footway", bridge="yes"), way(7, [(2, 0), (2, 4)], highway="footway", bridge="yes"),
+    ]
+    found = {f["properties"]["osmId"]: f["properties"] for f in build_landscape(elements, EVERYWHERE)}
+    assert found == {
+        "way/1": {"kind": "stream", "osmId": "way/1", "name": "Laurel Creek"},
+        "way/4": {"kind": "bridge", "osmId": "way/4", "class": "footway"},
+    }
+
+
 def test_what_is_past_the_edge_of_the_map_is_left_out():
     edge = Edge([[0, 0], [10, 0], [10, 10], [0, 10]])
     houses = [way(1, square(4, 4, 2), building="yes"), way(2, square(30, 4, 2), building="yes")]

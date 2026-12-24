@@ -28,8 +28,8 @@ final class NavigationFlowTests: XCTestCase {
         pick(destination)
         XCTAssertTrue(app.buttons["directionsButton"].waitForExistence(timeout: 5))
         app.buttons["directionsButton"].tap()
-        XCTAssertTrue(app.buttons["outsideButton"].waitForExistence(timeout: 5))
-        app.buttons["outsideButton"].tap()
+        XCTAssertTrue(app.buttons["originField"].waitForExistence(timeout: 5))
+        app.buttons["originField"].tap()
         pick(origin)
         XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
     }
@@ -203,7 +203,9 @@ final class NavigationFlowTests: XCTestCase {
         sleep(2)
         // The Path Map's own pan is back, and tapping selects things again.
         app.buttons["Close"].tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        save("nav-ended-partway")
+        // Where the destination is framed, between the bar at the top and its card.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
         XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
     }
 
