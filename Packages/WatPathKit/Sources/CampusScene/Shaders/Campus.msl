@@ -24,7 +24,7 @@ struct Uniforms {
     float4x4 sunOutside, sunInside;
     float4 sun;       // toward the sun
     float4 eye;
-    float4 options;   // reveal (0 outside, 1 inside), cut height, selected building, texel
+    float4 options;   // reveal (0 outside, 1 inside), cut height, selected building
     float4 walker;    // who to keep in view, and how wide to clear the way to them (0 for nobody)
 };
 
@@ -151,6 +151,16 @@ static float3 facade(Look look, float3 wall, float2 uv, float3 normal, uint buil
         float slit = band(uv.x * 2, 0.36, 0.64) * band(uv.y, 0.25, 0.75);
         return mix(mix(wall, glass, slit * 0.8), mix(trim * 0.8, glass, pane), isGlass * above);
     }
+    case 10:    // patchwork: panels in three colors, dealt out window by window
+    case 11: {  // strips: the same, but each runs the whole height of the wall
+        bool isStrip = style == 11;
+        float far = smoothstep(0.35, 0.9, max(fwidth(uv.x), isStrip ? 0.0 : fwidth(uv.y)));
+        float dealt = hash(float2(cell.x, isStrip ? 0.0 : cell.y) + float(building) * 3.0);
+        float3 between = mix(wall, trim, 0.5);
+        float3 panel = mix(dealt < 0.36 ? trim : dealt < 0.52 ? between : wall, mix(wall, trim, 0.44), far);
+        float w = band(uv.x, 0.5 - half_.x, 0.5 + half_.x), h = band(uv.y, 0.54 - half_.y, 0.54 + half_.y);
+        return mix(panel, glass, w * h * above);
+    }
     default:
         return wall;
     }
@@ -203,12 +213,13 @@ vertex Varying campusVertex(uint id [[vertex_id]], const device Vertex *vertices
     return out;
 }
 
-static float shadow(float3 world, float3 normal, float4x4 sun, depth2d<float> map, float texel) {
+static float shadow(float3 world, float3 normal, float4x4 sun, depth2d<float> map) {
     constexpr sampler s(filter::linear, address::clamp_to_edge, compare_func::less_equal);
     float4 p = sun * float4(world + normal * 0.35, 1);
     float2 uv = p.xy * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0) || any(uv > 1)) return 1;
     // Each sample blends four texels, so four of them soften an edge across three.
+    float2 texel = 1 / float2(map.get_width(), map.get_height());
     float lit = 0;
     for (int i = 0; i < 4; i++)
         lit += map.sample_compare(s, uv + (float2(i & 1, i >> 1) - 0.5) * texel * 1.8, p.z - 0.0009);
@@ -250,7 +261,7 @@ fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[
     float night = u.options.x;
     float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, night);
     float grounded = 0.80 + 0.20 * saturate(in.world.z / 5.0);
-    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map, u.options.w), u.sun.xyz) * grounded * in.shade;
+    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map), u.sun.xyz) * grounded * in.shade;
     if (float(in.building) == u.options.z) c = mix(c, HONEY * (0.6 + 0.6 * saturate(dot(n, u.sun.xyz))), 0.42);
     // The slice glows as it comes down through the building.
     float edge = smoothstep(0.9, 0.0, cut - in.world.z) * step(n.z, 0.5) * smoothstep(0.0, 0.05, night) * smoothstep(1.0, 0.85, night);
@@ -262,7 +273,7 @@ fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms 
     float3 n = normalize(in.normal);
     float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, 0);
     float grounded = 0.80 + 0.20 * saturate(in.world.z / 5.0);
-    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map, u.options.w), u.sun.xyz) * grounded * in.shade;
+    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map), u.sun.xyz) * grounded * in.shade;
     return float4(mix(c, NIGHT * 2.2, u.options.x), 1);
 }
 
@@ -271,11 +282,11 @@ fragment float4 groundFragment(Varying in [[stage_in]], constant Uniforms &u [[b
     float3 up = float3(0, 0, 1);
     float night = u.options.x;
     float3 albedo = in.color.rgb * (0.95 + 0.10 * noise(in.world.xy * 0.12));
-    float3 day = lit(albedo, up, shadow(in.world, up, u.sunOutside, outside, u.options.w), u.sun.xyz);
+    float3 day = lit(albedo, up, shadow(in.world, up, u.sunOutside, outside), u.sun.xyz);
     // By night the campus steps back to a faint print, so what's lit is what you can walk through.
     float gray = dot(albedo, float3(0.3, 0.5, 0.2));
     float3 dark = NIGHT + float3(0.030, 0.034, 0.052) * gray + albedo * 0.012;
-    if (night > 0) dark *= mix(0.55, 1.0, shadow(in.world, up, u.sunInside, inside, u.options.w));
+    if (night > 0) dark *= mix(0.55, 1.0, shadow(in.world, up, u.sunInside, inside));
     return float4(mix(day, dark, night) * in.color.a, in.color.a);
 }
 
@@ -285,7 +296,7 @@ fragment float4 insideFragment(Varying in [[stage_in]], constant Uniforms &u [[b
     if (HOLES && blocksWalker(in.world, in.position.xy, in.kind == FACADE ? ANKLE : OVER_CUT_WALLS, u)) discard_fragment();
     float3 n = normalize(in.normal);
     Look look = looks[in.look];
-    float sunlight = shadow(in.world, n, u.sunInside, map, u.options.w);
+    float sunlight = shadow(in.world, n, u.sunInside, map);
     bool isSelected = float(in.building) == u.options.z;
     if (in.kind == FACADE) {
         // The closed storeys below step back, so the floor that's open is what stands out.
@@ -334,6 +345,113 @@ vertex Varying treeVertex(uint id [[vertex_id]], uint instance [[instance_id]], 
 fragment float4 treeFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
     float3 n = normalize(in.normal);
     if (HOLES && blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
-    float3 c = lit(in.color.rgb, n, mix(0.35, 1.0, shadow(in.world, n, u.sunOutside, map, u.options.w)), u.sun.xyz) * in.shade;
+    float3 c = lit(in.color.rgb, n, mix(0.35, 1.0, shadow(in.world, n, u.sunOutside, map)), u.sun.xyz) * in.shade;
     return float4(mix(c, NIGHT * 2, u.options.x), 1);
+}
+
+// The light rail. Its cars are plain shells: windows, doors and stripes are painted here.
+
+/// One car on the track: SceneRenderer.CarInstance.
+struct Car {
+    packed_float2 place, forward;
+    float kind;             // 0 the cab, 1 with doors, 2 the short one in the middle
+    float distance, along;  // meters along the track, and which way that grows
+    float enter, leave;     // where the track comes onto the map and goes off it
+    float unused;
+};
+
+struct TrainVarying {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float3 local;           // meters: forward, to the left and up
+    float distance;
+    float2 edges [[flat]];
+    uint part [[flat]];     // what the vertex belongs to: TrainShape.Part
+    uint kind [[flat]];
+    float lead [[flat]];
+};
+
+constant uint SHELL = 0, UNDER = 1, ROOFTOP = 2, UMBRA = 3;
+constant float COMES_IN = 14.0;  // meters over which it appears at the edge of the map
+constant float3 PAINT = float3(0.74, 0.76, 0.77);
+constant float3 BLUE = float3(0.012, 0.190, 0.560);
+constant float3 TINTED = float3(0.016, 0.022, 0.032);
+
+vertex TrainVarying trainVertex(uint id [[vertex_id]], uint instance [[instance_id]], const device Vertex *vertices [[buffer(0)]],
+                                constant Uniforms &u [[buffer(1)]], constant Car *cars [[buffer(4)]]) {
+    Vertex v = vertices[id];
+    Car car = cars[instance];
+    float2 forward = car.forward, left = float2(-forward.y, forward.x);
+    float3 p = float3(v.position);
+    TrainVarying out;
+    out.part = v.params[3];
+    out.kind = uint(car.kind);
+    out.local = p;
+    out.world = float3(float2(car.place) + forward * p.x + left * p.y, p.z);
+    // By day its shade falls away from the sun.
+    if (out.part == UMBRA) out.world.xy -= u.sun.xy / u.sun.z * 1.5 * (1 - u.options.x);
+    out.position = v.params[0] == out.kind ? u.view * float4(out.world, 1) : float4(0, 0, -1, 1);
+    float3 n = float3(char3(v.normal[0], v.normal[1], v.normal[2])) / 127.0;
+    out.normal = float3(forward * n.x + left * n.y, n.z);
+    out.distance = car.distance + p.x * car.along;
+    out.edges = float2(car.enter, car.leave);
+    out.lead = car.along;
+    return out;
+}
+
+static float onMap(TrainVarying in) {
+    return smoothstep(in.edges.x, in.edges.x + COMES_IN, in.distance) * smoothstep(in.edges.y, in.edges.y - COMES_IN, in.distance);
+}
+
+/// The paint on a car's shell, and in w how much it glows by night.
+static float4 livery(TrainVarying in) {
+    float x = in.local.x, y = abs(in.local.y), z = in.local.z;
+    float3 c = mix(BLUE, PAINT, smoothstep(0.86, 0.90, z));  // a blue skirt under white sides
+    float glow = 0;
+    if (abs(in.normal.z) > 0.75) return float4(PAINT * 0.86, 0);
+    float glass = smoothstep(1.42, 1.46, z) * smoothstep(2.86, 2.82, z);
+    bool isNose = in.kind == 0 && x > 1.9;
+    if (!isNose) {
+        float pillar = band(x / 1.55 + 0.5, 0.04, 0.96);
+        c = mix(c, TINTED, glass);
+        glow = glass * pillar;
+        // Doors, two leaves each, with glass nearly to the floor.
+        float at = in.kind == 1 ? abs(x) - 1.55 : in.kind == 0 ? abs(x + 1.3) : 9;
+        float door = smoothstep(0.80, 0.77, abs(at)) * smoothstep(0.52, 0.55, z) * smoothstep(3.02, 2.99, z);
+        float pane = smoothstep(0.04, 0.07, abs(at)) * smoothstep(0.68, 0.65, abs(at)) * smoothstep(0.98, 1.01, z) * smoothstep(2.80, 2.77, z);
+        c = mix(c, mix(BLUE, TINTED, pane), door);
+        glow = mix(glow, pane, door);
+    } else {
+        // One dark window wraps the nose, and a blue chin under it holds the lights.
+        float mask = smoothstep(1.30, 1.34, z) * smoothstep(3.02, 2.98, z);
+        c = mix(c, TINTED, mask);
+        float lamp = smoothstep(0.24, 0.20, length(float2(y - 0.80, z - 1.08))) * step(2.6, x);
+        c = mix(c, in.lead > 0 ? float3(1.0, 0.95, 0.80) : float3(0.95, 0.05, 0.03), lamp);
+        float sign = smoothstep(0.62, 0.58, y) * smoothstep(2.62, 2.65, z) * smoothstep(2.90, 2.87, z) * step(0, in.lead);
+        c = mix(c, float3(1.0, 0.48, 0.05), sign);
+        glow = max(lamp, sign) * 2;
+    }
+    return float4(c, glow);
+}
+
+fragment float4 trainFragment(TrainVarying in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
+    if (onMap(in) < grain(in.position.xy) || blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
+    float3 n = normalize(in.normal);
+    float night = u.options.x;
+    float4 paint = in.part == SHELL ? livery(in) : float4(in.part == UNDER ? float3(0.030, 0.032, 0.040) : float3(0.42, 0.46, 0.52), 0);
+    float3 c = lit(paint.rgb, n, shadow(in.world, n, u.sunOutside, map), u.sun.xyz) * mix(0.72, 1.0, saturate(in.local.z / 1.4));
+    if (in.part == SHELL) c += 0.10 * SKY * pow(saturate(n.z), 2) * (1 - night);
+    float3 warm = paint.w > 1 ? paint.rgb : float3(1.0, 0.66, 0.26) * 0.85;
+    c = mix(c, c * 0.24, night) + saturate(paint.w) * warm * mix(paint.w > 1 ? 0.35 : 0.0, 1.0, night);
+    return float4(c, 1);
+}
+
+/// Under it, the shade it casts by day and the light it sheds by night.
+fragment float4 trainShadeFragment(TrainVarying in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    // Darkest under the car, and gone a little way out from its sides and nose.
+    float2 out = max(float2(in.kind == 0 ? in.local.x - 2.4 : 0, abs(in.local.y) - 1.1), 0);
+    float strength = smoothstep(1.5, 0.0, length(out)) * onMap(in);
+    float night = u.options.x;
+    return float4(mix(float3(0.010, 0.012, 0.035), HONEY * 0.5, night), 1) * strength * mix(0.42, 0.30, night);
 }

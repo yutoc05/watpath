@@ -1,6 +1,6 @@
 # ADR-005: One 3D campus, whole or cut open
 
-*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings 2026-12-24 · Supersedes [ADR-002](002-flat-path-map.md)*
+*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings, a wider campus and trains 2026-12-24 · Supersedes [ADR-002](002-flat-path-map.md)*
 
 ## Context
 
@@ -16,9 +16,12 @@ wrong way.
   down through the buildings and leaves their halls, stairs and bridges open, with the
   ground dark around them. The camera is MapKit's in both ([ADR-001](001-camera-architecture.md)).
 - **Drawn by our own Metal renderer** (`CampusScene`). MapKit can't restyle its buildings or
-  switch them off on a tilted map, so the scene covers them with an opaque patch of campus
-  that fades out at its edges.
-- **Only the ways through a building are open.** Classrooms, offices and labs stay solid.
+  switch them off on a tilted map, so the scene covers them with an opaque patch of campus.
+  The patch ends at a line drawn by hand (`boundary` in `campus.json`), mostly along the far side of a
+  road, and just stops there. It used to fade out some distance from the buildings, which left lots
+  and roads half in one style and half in the other, with a pale border around everything.
+- **Only the ways through a building are open.** Classrooms, offices and labs stay solid. So do whole
+  residences, colleges and a few services: they have names and routes to their doors, and no halls.
 - **Every floor is at its own height.** Stairs climb from one to the next, and a bridge leaves
   each building level with the floor it joins. A building shows one floor at a time: it's cut
   open just above it, the floors above are gone, and the ones below are closed and dark.
@@ -36,13 +39,14 @@ wrong way.
 
 | | Source |
 |---|---|
-| Exteriors | `data/campus/exteriors.json`: every building as blocks, roofs and details in its own frame, by eye from photos and aerial views. Always within OpenStreetMap's outline, unless a block says otherwise |
+| Exteriors | `data/campus/exteriors.json`: every building as blocks, roofs and details in its own frame, by eye from photos and aerial views. Always within OpenStreetMap's outline, unless a block says otherwise. A place made of many like buildings, such as a village of townhouses, is described once for all of them (`each`) |
 | Bridges | `data/campus/bridges.json`: each one's bands of wall and glass, roof and legs, the same way. Where they run comes from `connections.json` |
-| The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Two are newer than the map, so they bring their own |
-| Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away (also in `surroundings.json`) |
+| The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Whatever isn't on the map brings its own |
+| Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away. Where it has few trees or no lots, they're added by eye (`grounds`, also in `surroundings.json`) |
+| Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
-| Halls, doors and stairs, on 148 floors in all 38 buildings | `data/campus/plans.geojson`, traced from UW's floor plans by `tools/floor_plans` |
+| Halls, doors and stairs, on 165 floors in 45 buildings | `data/campus/plans.geojson`, traced from UW's floor plans by `tools/floor_plans` |
 | A building with no plan, if one is added | OpenStreetMap's indoor rooms, and the corridors in `lines.geojson`, at an assumed width of 3.2 m |
 
 `docs/coverage.md` lists the source for each building. An entrance hall is cut from a door to the
@@ -92,7 +96,7 @@ as they're no use without the plans.
 - **Good to a meter or two**, and 2.3 m at worst. That's how closely the plans' outer walls follow
   the mapped outlines, on average, building by building.
 - **The plans change the routes as well as the picture.** Corridors go from 3.1 km on 38 floors to
-  35.2 km on 148, joined by 421 stairs, and every building has some. PAC joins SLC indoors, and LHI
+  35.2 km on 148, and with East Campus to 36.2 km on 165, joined by 432 stairs. PAC joins SLC indoors, and LHI
   joins BMH and EXP.
 - **Without a plan, a building shows one floor**, with a known set of corridors and no stairs to
   other floors.
@@ -108,7 +112,7 @@ as they're no use without the plans.
   or road through it. It also rejects one that hangs in the air without saying so, and one that never
   shows because it's covered, off the outline or too small.
 - **What isn't ours is drawn just as carefully, and is only scenery** (`surroundings.py`): the
-  smokestack, Graduate House, the shops at the plaza. It has no name, and can't be tapped, searched
+  smokestack, the shops at the plaza, the student towers across the road. It has no name, and can't be tapped, searched
   for or routed to. The Path Map keeps its footprint, except where it crosses over halls or paths.
   The compiler lists any building nobody has described, and draws it as a pale block.
 - **The campus is drawn as it is now, and slightly ahead.** The newest aerial photos are from August
@@ -156,7 +160,16 @@ as they're no use without the plans.
   Only what's between the camera and the walker, or a floor still arriving, takes the slower way.
 - **Buildings out of the picture aren't drawn.** Close up, that's most of them.
 - **Shadows are drawn again only when a floor changes**, and a frame that would look like the last
-  one isn't drawn at all.
+  one isn't drawn at all. The shadow map is turned to lie along the campus, which is long and narrow
+  from the sun, so a texel is about 0.3 m on a map 2.7 km across. It reaches as high as the
+  tallest scenery, 80 m, and the inside has a smaller map of its own.
+- **Trains aren't part of `scene.bin`**, only their tracks are. `TrainLine` works out where each one is
+  from the clock alone, and it has a mesh of three kinds of car that bend with the track, painted in
+  the shader. With a train in view the scene is drawn at most 30 times a second, and less from far
+  away, where one takes longer to move by a pixel. With none in view and nothing else moving, nothing is drawn. Trains have a soft
+  shade of their own rather than a place in the shadow map, which would have to be drawn every frame.
+- **A place with a tower and low halls has a height for each part**, so a tap or a label doesn't take a
+  courtyard house for part of the tower.
 - **Shaders compile at launch** from source in the package, off the main thread, so building
   the app doesn't need Xcode's Metal toolchain.
 - **A tap follows the line of sight** down through the buildings (`BuildingPicker`), because the

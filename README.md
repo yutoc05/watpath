@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The indoor map of the University of Waterloo, for iPhone.</b><br>
-  See the corridors, bridges and tunnels inside 38 campus buildings, choose how much of a route you'd rather spend outside, and walk it before you go.
+  See the corridors, bridges and tunnels inside 45 campus buildings, choose how much of a route you'd rather spend outside, and walk it before you go.
 </p>
 
 <p align="center">

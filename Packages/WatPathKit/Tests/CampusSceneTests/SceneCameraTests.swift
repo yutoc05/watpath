@@ -54,25 +54,37 @@ struct BuildingPickerTests {
         [[SIMD2(x, y), SIMD2(x + size, y), SIMD2(x + size, y + size), SIMD2(x, y + size), SIMD2(x, y)]]
     }
     private let picker = BuildingPicker(footprints: [
-        .init(code: "tower", rings: square(-10, -10, 20)),
+        .init(code: "tower", part: 1, rings: square(-10, -10, 20)),
         .init(code: "behind", rings: square(-10, 20, 20)),
     ])
 
-    private let standing = { (code: String) in code == "tower" ? 40.0 : 5 }
+    private let standing = { (footprint: BuildingPicker.Footprint) in footprint.code == "tower" ? 40.0 : 5 }
 
     @Test func aTapOnARoofPicksTheBuildingItBelongsTo() throws {
         let tilted = projector(pitch: 60), roof = try #require(tilted.project(SIMD3(0, 0, 40)))
-        #expect(picker.building(at: roof, projector: tilted, height: standing) == "tower")
+        let hit = picker.building(at: roof, projector: tilted, height: standing)
+        #expect(hit?.code == "tower" && hit?.part == 1)
     }
 
     @Test func cutOpenATapGoesByTheFloorShowing() throws {
         let tilted = projector(pitch: 60)
         let roof = try #require(tilted.project(SIMD3(0, 0, 40))), floor = try #require(tilted.project(SIMD3(0, 0, 0)))
-        #expect(picker.building(at: roof, projector: tilted) { _ in 0 } != "tower")
-        #expect(picker.building(at: floor, projector: tilted) { _ in 0 } == "tower")
+        #expect(picker.building(at: roof, projector: tilted) { _ in 0 }?.code != "tower")
+        #expect(picker.building(at: floor, projector: tilted) { _ in 0 }?.code == "tower")
         // A basement is below the ground, and can still be tapped.
         let basement = try #require(tilted.project(SIMD3(0, 0, -4)))
-        #expect(picker.building(at: basement, projector: tilted) { $0 == "tower" ? -4 : 5 } == "tower")
+        #expect(picker.building(at: basement, projector: tilted) { $0.code == "tower" ? -4 : 5 }?.code == "tower")
+    }
+
+    @Test func aLowHallBesideATowerIsAsHighAsItIs() throws {
+        let place = BuildingPicker(footprints: [
+            .init(code: "V", part: 0, rings: Self.square(-10, -10, 20)),
+            .init(code: "V", part: 1, rings: Self.square(-10, 20, 20)),
+        ])
+        // Past the low hall's roof, where only a hall as high as the tower would be in the way.
+        let tilted = projector(pitch: 60), over = try #require(tilted.project(SIMD3(0, 0, 40)))
+        #expect(place.building(at: over, projector: tilted) { $0.part == 1 ? 40 : 5 }?.part != 0)
+        #expect(place.building(at: over, projector: tilted) { _ in 40 }?.part == 0)
     }
 
     @Test func aTapOnOpenGroundPicksNothing() throws {

@@ -39,7 +39,7 @@ extension Place {
         switch self {
         case .campus(.building(let code)):
             guard let building = campus.building(code: code) else { return nil }
-            return PlaceSummary(title: building.name, subtitle: building.code, systemImage: "building.2.fill", coordinate: building.center)
+            return PlaceSummary(title: building.name, subtitle: building.code, systemImage: building.group == .transit ? "tram.fill" : "building.2.fill", coordinate: building.center)
         case .campus(.door(let id)):
             guard let door = campus.door(id: id), let building = campus.building(code: door.building) else { return nil }
             return PlaceSummary(title: door.name, subtitle: "\(building.code) · \(building.name)", systemImage: "door.left.hand.open", coordinate: door.coordinate)

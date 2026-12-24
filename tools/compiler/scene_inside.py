@@ -174,6 +174,7 @@ class Storey:
     z: float
     outline: Polygon  # how much of the building it covers
     traced: bool
+    high: float = WALL  # its walls
     halls: list = field(default_factory=list)
     lanes: list[LineString] = field(default_factory=list)  # where people walk
     ways: list[LineString] = field(default_factory=list)  # from its doors to its corridors
@@ -662,12 +663,12 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
     for near, far in ((0, 0.45 * SHADOW), (0.45 * SHADOW, SHADOW)):
         band = clear.intersection(solid.buffer(far, join_style="mitre").buffer(0)).difference(solid.buffer(near, join_style="mitre").buffer(0))
         mesh.fade(band, solid, SHADOW, z + 0.03, (20, 18, 30), 120)
-    mesh.flat(rooms, z + WALL, fill, **plain)
+    mesh.flat(rooms, z + storey.high, fill, **plain)
     # A hair wider than the walls, which stop just under it. Where two buildings touch, the top edge
     # of a wall between them would otherwise show through as a line of dots.
     top = unary_union([rim, rim.buffer(EAVE, join_style="mitre").difference(solid)])
-    mesh.flat(top, z + WALL, mix(wall, WHITE, 0.72), **plain)
-    mesh.walls(solid, z, z + WALL - EAVE / 2, wall, shade=(150, 255), **plain)
+    mesh.flat(top, z + storey.high, mix(wall, WHITE, 0.72), **plain)
+    mesh.walls(solid, z, z + storey.high - EAVE / 2, wall, shade=(150, 255), **plain)
 
     add_doors(mesh, storey, walk, rim, looks, plain)
     if not hole.is_empty:

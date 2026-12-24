@@ -43,6 +43,7 @@ def polygon(ring, **properties):
     return {"type": "Feature", "properties": properties, "geometry": {"type": "Polygon", "coordinates": [lonlat(ring)]}}
 
 
+EDGE = [(-60, -60), (160, -60), (160, 100), (-60, 100)]
 BRIDGE = {"width": 4, "bottom": 3, "bands": [{"up": 3, "wall": "#CC4444"}], "roof": {"up": 0.4, "wall": "#FFFFFF"}, "legs": {"kind": "round", "wall": "#FFFFFF", "at": [0.5]}}
 
 
@@ -53,9 +54,9 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scene
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": []}}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": []}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
-    return scene.build_scene({"origin": ORIGIN}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
+    return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE)}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
 
 def read(data):
@@ -92,6 +93,14 @@ def test_a_path_through_a_wall_is_a_mistake():
         built(landscape=[path((-10, 20), (50, 20))])
     # Up to a door, past a corner, and under the bridge.
     built(landscape=[path((-10, 20), (15, 20)), path((-2, 38), (2, 42)), path((50, -10), (50, 50))])
+
+
+def test_the_map_ends_at_its_boundary():
+    header, payload = read(built(landscape=[path((-200, -30), (300, -30), kind="road")])[0])
+    mesh = header["meshes"]["ground"]
+    spots = np.frombuffer(payload, dtype="<f4", count=mesh["vertexCount"] * 8, offset=mesh["vertices"]["offset"]).reshape(-1, 8)[:, :2]
+    corner, far = (np.array(FRAME.point(c)) for c in lonlat([EDGE[0], EDGE[2]]))
+    assert np.allclose(spots.min(axis=0), corner, atol=0.05) and np.allclose(spots.max(axis=0), far, atol=0.05)
 
 
 def test_looks_are_checked():

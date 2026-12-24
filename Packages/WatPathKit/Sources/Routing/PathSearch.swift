@@ -15,8 +15,37 @@ struct Walk: Sendable {
 /// Dijkstra over the graph's nodes. Every node indoors is on a known floor, and the only way
 /// to another is a stair, so what changing floors costs is on the stairs themselves.
 struct PathSearch {
-    let graph: WalkGraph
-    let model: TimeModel
+    /// One edge leaving a node, with all a search needs to know about it.
+    private struct Step {
+        var edge: Int32
+        var to: Int32
+        var isForward: Bool
+        var isInside: Bool
+        var seconds: Double
+    }
+
+    private let walkingSpeed: Double
+    /// Every node's steps, one node after another, and where each node's start. The search spends
+    /// its time here, so they're laid out flat.
+    private let steps: [Step]
+    private let starts: [Int]
+    private var nodeCount: Int { starts.count - 1 }
+
+    init(graph: WalkGraph, model: TimeModel) {
+        walkingSpeed = model.walkingSpeed
+        var leaving = [[Step]](repeating: [], count: graph.nodes.count)
+        for (index, edge) in graph.edges.enumerated() {
+            let step = Step(edge: Int32(index), to: Int32(edge.b), isForward: true, isInside: edge.kind.isInside, seconds: model.seconds(along: edge))
+            leaving[edge.a].append(step)
+            guard !edge.isOneWay else { continue }
+            var back = step
+            back.to = Int32(edge.a)
+            back.isForward = false
+            leaving[edge.b].append(back)
+        }
+        steps = leaving.flatMap(\.self)
+        starts = leaving.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.count) }
+    }
 
     private struct Back {
         /// The node before this one, or -1 at the start.
@@ -29,12 +58,12 @@ struct PathSearch {
     /// The cheapest walk, where a second outside costs `outsideWeight` seconds inside.
     /// `direct` is the walk between the two endpoints when they're on the same edge.
     func cheapestWalk(from start: Endpoint, to end: Endpoint, direct: Endpoint.Attachment?, outsideWeight: Double) -> Walk? {
-        var best = [Double](repeating: .infinity, count: graph.nodes.count)
-        var back = [Back](repeating: Back(), count: graph.nodes.count)
+        var best = [Double](repeating: .infinity, count: nodeCount)
+        var back = [Back](repeating: Back(), count: nodeCount)
         var heap = MinHeap()
 
         func cost(of attachment: Endpoint.Attachment) -> Double {
-            (attachment.inside + attachment.outside * outsideWeight) / model.walkingSpeed
+            (attachment.inside + attachment.outside * outsideWeight) / walkingSpeed
         }
 
         for (index, attachment) in start.attachments.enumerated() {
@@ -67,13 +96,16 @@ struct PathSearch {
                 }
             }
 
-            for step in graph.steps[node] {
-                let edge = graph.edges[step.edge]
-                let next = total + model.seconds(along: edge) * (edge.kind.isInside ? 1 : outsideWeight)
-                guard next < best[step.to] else { continue }
-                best[step.to] = next
-                back[step.to] = Back(node: Int32(node), via: Int32(step.edge), isForward: step.isForward)
-                heap.push(next, step.to)
+            var index = starts[node]
+            let end = starts[node + 1]
+            while index < end {
+                let step = steps[index], to = Int(step.to)
+                index += 1
+                let next = total + step.seconds * (step.isInside ? 1 : outsideWeight)
+                guard next < best[to] else { continue }
+                best[to] = next
+                back[to] = Back(node: Int32(node), via: step.edge, isForward: step.isForward)
+                heap.push(next, to)
             }
         }
 

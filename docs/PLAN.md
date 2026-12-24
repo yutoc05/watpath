@@ -1,6 +1,6 @@
 # WatPath: Project Plan
 
-*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 148 floors traced from floor plans, joined by stairs. On an iPhone 12 it's close to 60 fps. The demo video and the README's clips still show the flat one. After that, the rest of polish and the door survey · Last updated 2026-12-23*
+*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 165 floors traced from floor plans, joined by stairs. On an iPhone 12 it's close to 60 fps. The demo video and the README's clips still show the flat one. After that, the rest of polish and the door survey · Last updated 2026-12-24*
 
 WatPath is an iPhone app for getting around the University of Waterloo main campus while staying indoors. It's closely modeled on *Toronto PATH Navigation* (Area 43 Labs). It has two map modes that share one camera, so switching between them feels like x-ray vision:
 
@@ -25,27 +25,30 @@ On top of the maps, the app finds several routes that trade speed against time o
 | Data strategy | **Whole-campus skeleton first, then fill in detail** | Gives a working end-to-end app early. |
 | Routing | One compiled graph with every floor in it ([ADR-003](adr/003-routing.md)) | Bridges join buildings at different floors, and it all has to work offline. |
 | Backend | None. All data ships inside the app. | Nothing to host, and it works offline. |
-| Out of scope | Live GPS follow-me navigation, Android, accounts, residences, university colleges, satellite campuses | Agreed scope. |
+| Out of scope | Live GPS follow-me navigation, Android, accounts, north campus, satellite campuses | Agreed scope. |
 
 ## 2. Campus scope
 
-**In scope: 38 buildings.** The Field House counts as part of CIF, and the CIM block as part of DC.
+**In scope: 64 places**, in one piece of map: from Westmount Road in the west to Phillip Street in the east, and from University Avenue up to Columbia Street, with Columbia Lake Village to the west and CIF and OPT to the north. The line it ends at is `boundary` in `data/campus/campus.json`.
+
+The 45 academic and shared buildings have their halls drawn on every floor. The other 19 can be found, tapped and routed to, but stay closed in Path Map: a residence's halls aren't anyone else's way through. The Field House counts as part of CIF, and the CIM block as part of DC.
 
 | Group | Buildings |
 |---|---|
-| Core (38) | EXP (Health Expansion), AL (Arts Lecture Hall), B1, B2 (Biology 1/2), BMH (B.C. Matthews Hall), C2 (Chemistry 2), CIF (Columbia Icefield, with the Feridun Hamdullahpur Field House), CPH (Carl A. Pollock Hall), DC (William G. Davis Computer Research Centre), DWE (Douglas Wright Engineering), E2, E3, E5, E6 (Engineering 2/3/5/6), PSE (Pearl Sullivan Engineering, formerly E7), EIT (Environmental & Information Technology), ERC (Energy Research Centre), ESC (Earth Sciences & Chemistry), EV1, EV2, EV3 (Environment 1/2/3), HH (Hagey Hall), LHI (Lyle S. Hallman Institute), DP (Dana Porter Library), M3 (Mathematics 3), MC (Mathematics & Computer), ML (Modern Languages), NH (Needles Hall), OPT (Optometry & Vision Science), PAC (Physical Activities Complex), PAS (Psychology, Anthropology & Sociology), PHY (Physics), QNC (Quantum Nano Centre), RCH (J.R. Coutts Engineering Lecture Hall), SCH (South Campus Hall), SLC (Student Life Centre), STC (Science Teaching Complex), TC (Tatham Centre) |
+| Core (38), halls drawn | EXP (Health Expansion), AL (Arts Lecture Hall), B1, B2 (Biology 1/2), BMH (B.C. Matthews Hall), C2 (Chemistry 2), CIF (Columbia Icefield, with the Feridun Hamdullahpur Field House), CPH (Carl A. Pollock Hall), DC (William G. Davis Computer Research Centre), DWE (Douglas Wright Engineering), E2, E3, E5, E6 (Engineering 2/3/5/6), PSE (Pearl Sullivan Engineering, formerly E7), EIT (Environmental & Information Technology), ERC (Energy Research Centre), ESC (Earth Sciences & Chemistry), EV1, EV2, EV3 (Environment 1/2/3), HH (Hagey Hall), LHI (Lyle S. Hallman Institute), DP (Dana Porter Library), M3 (Mathematics 3), MC (Mathematics & Computer), ML (Modern Languages), NH (Needles Hall), OPT (Optometry & Vision Science), PAC (Physical Activities Complex), PAS (Psychology, Anthropology & Sociology), PHY (Physics), QNC (Quantum Nano Centre), RCH (J.R. Coutts Engineering Lecture Hall), SCH (South Campus Hall), SLC (Student Life Centre), STC (Science Teaching Complex), TC (Tatham Centre) |
+| East Campus (7), halls drawn | EC1–EC5 (East Campus 1–5), ECH (East Campus Hall), AVR (the AVRIL autonomous vehicle lab) |
+| Residences (10), closed | V1 (Student Village 1), REV (Ron Eydt Village), MKV (William Lyon Mackenzie King Village), TH (Tutors' Houses), MHR (Minota Hagey Residence), UWP (University of Waterloo Place), CMH (Claudette Millar Hall), NEWRES (the new residence by CPH), CLN, CLV (Columbia Lake Village North and South) |
+| University colleges (5), closed | STJ, SJ2 (St. Jerome's), REN (Renison), CGR (Conrad Grebel), UTD (United College) |
+| Services (3), closed | FED (Federation Hall), GH (Graduate House), HS (Health Services) |
+| Transit (1) | ION (University of Waterloo Station) |
 
-**Out of scope:**
-- **Residences:** V1, REV, MKV, UWP, CMH, MHR, CLV, Tutor's Houses.
-- **University colleges:** St. Jerome's, Renison, Conrad Grebel, United College.
-- **Satellite campuses.**
-- **Service and operations buildings:** GSC, CSB, COM, BAU.
-- **North campus / R+T Park:** TJB, RAC1/2, Accelerator Centre.
-- **Small ancillary buildings:** Brubacher House, Bright Starts.
-- **Also excluded:** East Campus (EC1–EC5, ECH), Federation Hall (FED), Graduate House (GH), Health Services (HS), University Club (UC).
+**Drawn, but with no name and nothing to tap:** Icon, Society 145, the WCRI and Rez-One buildings, the shops of University Plaza and the plaza east of Phillip Street, GSC, CSB, COM, the University Club, the bus station, and whatever else stands inside the boundary.
+
+**Out of scope:** the north campus other than CIF and OPT, and the satellite campuses.
 
 **Known campus changes:**
 - The DC–MC and MC–M3 bridges were demolished in December 2024 for M4. M4 opens in 2027 and will restore those links. Until then, M4 is excluded and the links are absent.
+- The new residence at 155 University Avenue West opens in 2027, with a bridge to CPH. It's drawn finished. NEWRES is our own code for it, until the university gives it one.
 - E7 was renamed PSE in November 2025, so search treats "E7" as an alias.
 
 The inventory lives in `data/campus/inventory.json`, so adding a building later is a data change, not a code change.
@@ -53,8 +56,9 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 ## 3. Features
 
 ### 3.1 Street Map
-- [x] Full-screen Apple map with the 3D campus over it: every building with its own shape and materials, with lawns, paths, water and trees ([ADR-005](adr/005-3d-campus.md)). Pan, pinch-zoom, rotate and two-finger tilt, all native.
+- [x] Full-screen Apple map with the 3D campus over it: every building with its own shape and materials, with lawns, paths, water and trees ([ADR-005](adr/005-3d-campus.md)). It ends in a clean line, mostly along the roads around campus, and every road and parking lot is all ours or all Apple's. Pan, pinch-zoom, rotate and two-finger tilt, all native.
 - [x] The map opens tilted by 45°, so buildings stand up from it.
+- [x] ION trains run through campus and stop at the station, one each way every three minutes. They're for fun, and keep to no real timetable. One stands still at the station with Reduce Motion or Low Power Mode on.
 - [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading).
 - [x] A door marker for every mapped entrance of an in-scope building, styled like a native Apple POI, shown only when zoomed in so the map stays uncluttered.
 - [x] Tapping a door opens a place card with its name, building, level, accessibility notes and photos (or a placeholder).
@@ -71,7 +75,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
   - Where OSM drew a bridge as a thin arm of a building's outline (E3's E5 bridge, SLC's MC bridge and others), the arm is cut out, so a bridge is only drawn once.
   - A bridge's sides are the color they are in Street Map, where each one is drawn the way it really looks and ends at the walls it meets.
   - Where two buildings touch (B1–ESC, CPH–DWE), their halls run straight on into each other, with no bridge between them.
-- [x] Halls and stairs traced from UW's floor plans in all 38 buildings (`make plans`).
+- [x] Halls and stairs traced from UW's floor plans in all 45 buildings that have their halls drawn (`make plans`).
 - [x] The floor(s) a bridge or tunnel meets are labeled at its two ends.
 - [x] The same gestures and controls as Street Map. One exception: one-finger pans are ours, 1:1 with the finger and with no glide on release, since MapKit's fling momentum can't be switched off.
 - [x] Door markers never take touches: a drag that starts on one moves the map, and the map's tap handler hit-tests them. They give way to labels, floor numbers and each other.
@@ -189,7 +193,7 @@ Hand-authored and generated files are kept apart, so re-importing from OSM never
 
 ```
 data/
-  campus/campus.json        # map origin
+  campus/campus.json        # map origin, and the boundary the 3D campus ends at
   campus/inventory.json     # in-scope buildings: code, names, aliases, priority, OSM match, floors, label
   campus/popular.json       # curated Popular Locations
   campus/doors.json         # hand edits to doors, plus doors OSM lacks
@@ -198,7 +202,9 @@ data/
   campus/plans.geojson      # GENERATED by tools/floor_plans: halls, doors, stairs and walking lines on every floor
   campus/exteriors.json     # the outside of every building, as blocks, roofs and details
   campus/bridges.json       # the outside of every bridge
-  campus/surroundings.json  # the other buildings around them, and paths that building work has moved
+  campus/surroundings.json  # the other buildings around them, lots and trees OSM lacks, and paths that building work has moved
+  campus/outlines.geojson   # outlines OSM has wrong, corrected
+  campus/train.json         # which rails the trains run on, and where they stop
   campus/looks.json         # the 3D campus's materials and colors
   osm/buildings.geojson     # GENERATED by tools/osm_import: building outlines and level counts
   osm/entrances.geojson     # GENERATED: public entrances on in-scope outlines
@@ -211,7 +217,7 @@ data/
 
 ### 5.3 Map compiler (`tools/compiler`, Python + pytest)
 
-`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, attaches `lines.geojson` to corridors and connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors and their heights (`floors.py`, `heights.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac (`--wide` for landscape).
+`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, names each door after the hall it's on, attaches `lines.geojson` to corridors and connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors and their heights (`floors.py`, `heights.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac (`--wide` for landscape).
 
 It also writes two generated docs: `docs/coverage.md`, each building's progress and what routing can't reach yet, and `docs/survey.md`, the checklist of every unverified door and connection, with map links.
 
@@ -221,8 +227,8 @@ The output is deterministic. The Xcode build only *checks* that the bundle's sou
 
 | Tier | Contents | Goal |
 |---|---|---|
-| **0: Shells** | Outline, floors, label | All 38, done |
-| **1: Connectivity** | Every public door verified on foot, every bridge and tunnel | All 38, on site |
+| **0: Shells** | Outline, floors, label | All 64, done |
+| **1: Connectivity** | Every public door verified on foot, every bridge and tunnel | All 64, on site |
 | **Later** | Door photos, named places, room numbers as destinations | Ongoing |
 
 **Survey routine, per building:** check it on the phone, walk it, record doors and connections in `data/campus/`, take one wide photo from outside and one from inside per door, then `make data`.
@@ -231,7 +237,7 @@ The output is deterministic. The Xcode build only *checks* that the bundle's sou
 
 The decisions, and why, are in [ADR-003](adr/003-routing.md).
 
-- **Graph:** built by the compiler (`graph.py`) into `graph.json`, about 6,700 nodes and 8,700 edges, on 148 floors.
+- **Graph:** built by the compiler (`graph.py`) into `graph.json`, about 7,200 nodes and 9,200 edges, on 165 floors.
   - **Indoors:** the floor plans' walking lines, or `lines.geojson` in a building without a plan. Lines share exact vertices, so they split cleanly at every junction, and only on the same floor.
   - **Between floors:** stairs, where the plans have them. Without plans, stairs right where a connection comes in upstairs.
   - **Outdoors:** footpaths imported from OSM, keeping only the largest connected network.
@@ -297,7 +303,7 @@ watpath/
 | **Street Map** ✅ | Map and controls, door markers, place cards, search, Popular, Recents, choose-on-map | Every building searchable, every known door tappable |
 | **Path Map** ✅ | Compiler, Path Map, lines, floor numbers, labels | Switch modes anywhere on campus without the camera moving |
 | **Routing** ✅ | Footpaths, graph, `Routing` package and tests, DirectionsFlow, both origin flows, route list | Any door or building to any other gives plausible, distinct routes with correct metrics |
-| **Survey** | Tier 1 for all 38 (`docs/survey.md`), then line fixes. Runs alongside the rest, on site | Every door and connection verified |
+| **Survey** | Tier 1 for all 64 (`docs/survey.md`), then line fixes. Runs alongside the rest, on site | Every door and connection verified |
 | **Navigation** ✅ | Scrub gesture and momentum, camera rig, dotted route, progress bar, ETA card, arrival | 60 fps scrub along a route through 3 or more buildings: **app complete end-to-end** |
 | **3D campus** | ✅ Every exterior, every floor, stairs, the floor picker, and navigation that changes floors. Measured on the phone. Still to do: the last late frames, new demo video and README clips | 60 fps on iPhone 12 |
 | **Polish** | ✅ App icon, colors and demo video. Still to do: animations, haptics, empty/error/permission states, onboarding, accessibility audit, performance pass | No known crashes; meets the performance budget; demo video recorded |

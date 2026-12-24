@@ -98,7 +98,7 @@ struct CampusBundleTests {
         let root = URL(filePath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../build/CampusBundle")
         guard FileManager.default.fileExists(atPath: root.appendingPathComponent("campus.json").path) else { return }
         let bundle = try CampusBundle.load(from: root)
-        #expect(bundle.buildings.count == 38)
+        #expect(bundle.buildings.count == 64)
         #expect(bundle.buildings.allSatisfy { !$0.parts.isEmpty && $0.parts.allSatisfy { $0.outline.count >= 4 } })
         #expect(bundle.buildings.allSatisfy { !$0.floors.isEmpty })
         // Basements are always "B".

@@ -101,19 +101,10 @@ public struct WalkGraph: Sendable, Decodable {
         }
     }
 
-    /// One edge leaving a node.
-    struct Step: Sendable {
-        var edge: Int
-        var to: Int
-        var isForward: Bool
-    }
-
     public var nodes: [Node]
     public var edges: [Edge]
     public var doors: [String: Int]
     public var buildings: [String: Building]
-    /// The edges leaving each node.
-    let steps: [[Step]]
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, levels, nodes, edges, doors, buildings
@@ -124,7 +115,6 @@ public struct WalkGraph: Sendable, Decodable {
         self.edges = edges
         self.doors = doors
         self.buildings = buildings
-        steps = Self.steps(nodeCount: nodes.count, edges: edges)
     }
 
     public init(from decoder: Decoder) throws {
@@ -147,17 +137,6 @@ public struct WalkGraph: Sendable, Decodable {
 
     public static func load(from directory: URL) throws -> WalkGraph {
         try JSONDecoder().decode(WalkGraph.self, from: Data(contentsOf: directory.appendingPathComponent("graph.json")))
-    }
-
-    private static func steps(nodeCount: Int, edges: [Edge]) -> [[Step]] {
-        var steps = [[Step]](repeating: [], count: nodeCount)
-        for (index, edge) in edges.enumerated() {
-            steps[edge.a].append(Step(edge: index, to: edge.b, isForward: true))
-            if !edge.isOneWay {
-                steps[edge.b].append(Step(edge: index, to: edge.a, isForward: false))
-            }
-        }
-        return steps
     }
 
     /// The edge's whole line, from `a` to `b`.

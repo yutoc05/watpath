@@ -1,4 +1,4 @@
-from doors import apply_overrides, assign_names, attach_photos, base_doors
+from doors import apply_overrides, assign_names, attach_photos, base_doors, named_parts
 
 
 def entrance(code, node, lon, lat, kind="yes", **tags):
@@ -6,6 +6,11 @@ def entrance(code, node, lon, lat, kind="yes", **tags):
         "properties": {"code": code, "osmId": f"node/{node}", "entrance": kind, **tags},
         "geometry": {"coordinates": [lon, lat]},
     }
+
+
+def part(x, y, size, name=None):
+    ring = [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]
+    return {"properties": {"osmName": name}, "geometry": {"coordinates": [ring]}}
 
 
 def errors(issues):
@@ -25,12 +30,26 @@ def test_names_use_direction_from_building_center_and_number_repeats():
         entrance("MC", 3, -0.2, -1.0),              # south, slightly west
         entrance("MC", 4, 0.2, -1.0),               # south, slightly east
     ])
-    assign_names(doors, {"MC": (0.0, 0.0)})
+    assign_names(doors, {"MC": named_parts("Mathematics and Computer Building", [part(-1, -1, 2, "Mathematics & Computer")])})
     names = {d["id"]: d["name"] for d in doors}
     assert names["MC-n1"] == "North main entrance"
     assert names["MC-n2"] == "East entrance"
     # Repeats are numbered clockwise: the east-of-south door (bearing < 180°) comes first.
     assert (names["MC-n4"], names["MC-n3"]) == ("South entrance 1", "South entrance 2")
+
+
+def test_a_door_takes_the_name_of_the_hall_it_opens_into():
+    halls = [part(0, 0, 1, "United College"), part(4, 0, 1, "United College Green Wing"), part(8, 0, 1, "Eby Hall")]
+    doors = base_doors([
+        entrance("UTD", 1, 0.5, 1), entrance("UTD", 2, 5, 0.5), entrance("UTD", 3, 4.5, 1, kind="main"),
+        entrance("UTD", 4, 8.5, 1), entrance("UTD", 5, 8.5, 0),
+    ])
+    assign_names(doors, {"UTD": named_parts("United College", halls)})
+    assert [d["name"] for d in doors] == ["North entrance", "Green Wing entrance", "Green Wing main entrance", "Eby Hall north entrance", "Eby Hall south entrance"]
+
+    # A short form of the place's own name says nothing new.
+    village = named_parts("William Lyon Mackenzie King Village", [part(0, 0, 1, "Mackenzie King Village"), part(4, 0, 1, "North 5")])
+    assert [name for name, _ in village] == ["", "North 5"]
 
 
 def test_overrides_rename_hide_and_add_doors():

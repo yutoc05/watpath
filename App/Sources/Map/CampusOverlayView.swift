@@ -55,6 +55,8 @@ final class CampusOverlayView: UIView {
         let code: String
         let priority: Int
         let anchor: SIMD2<Double>
+        /// Which of the building's parts it's over.
+        let part: Int
         let view: UILabel
         let shortText: Text
         /// Code and name.
@@ -168,11 +170,11 @@ final class CampusOverlayView: UIView {
         }
     }
 
-    /// Repositions everything for the current camera. `height` gives how high a building
-    /// stands now, and `standing` how high the floor showing at a spot on the map is.
+    /// Repositions everything for the current camera. `height` gives how high part of a
+    /// building stands now, and `standing` how high the floor showing at a spot on the map is.
     func update(
         _ frame: Frame, plane: MapPlane, selection: Place?, userLocation: CLLocation?,
-        height: (String) -> Double, standing: (SIMD2<Double>) -> Double
+        height: (String, Int) -> Double, standing: (SIMD2<Double>) -> Double
     ) {
         let projector = frame.projector, distance = frame.distance, reveal = frame.reveal
         let cutaway = reveal > 0.5 ? frame.cutaway : nil
@@ -223,7 +225,7 @@ final class CampusOverlayView: UIView {
             return a.priority < b.priority
         }
         for label in ordered {
-            guard let screen = projector.project(SIMD3(label.anchor, height(label.code))) else {
+            guard let screen = projector.project(SIMD3(label.anchor, height(label.code, label.part))) else {
                 label.view.isHidden = true
                 continue
             }
@@ -351,13 +353,13 @@ final class CampusOverlayView: UIView {
     }
 
     private func addLabel(for building: Building, plane: MapPlane) {
-        let rings = building.parts.flatMap { part in ([part.outline] + part.holes).map { $0.map(plane.planar) } }
-        let largest = building.parts.max { $0.outline.count < $1.outline.count }
+        let parts = building.parts.map { part in ([part.outline] + part.holes).map { $0.map(plane.planar) } }
+        let placed = building.label.map(plane.planar)
+        let part = placed.flatMap { spot in parts.firstIndex { PolygonGeometry.contains($0, spot) } }
+            ?? parts.indices.max { parts[$0][0].count < parts[$1][0].count } ?? 0
         // The widest point inside sits in a thick wing of T- and cross-shaped
         // buildings, so the data can place the label by hand instead.
-        let anchor = building.label.map(plane.planar)
-            ?? largest.map { part in PolygonGeometry.labelPoint(([part.outline] + part.holes).map { $0.map(plane.planar) }) }
-            ?? PolygonGeometry.labelPoint(rings)
+        let anchor = placed ?? PolygonGeometry.labelPoint(parts[part])
         let view = UILabel()
         view.numberOfLines = 0
         view.textAlignment = .center
@@ -368,6 +370,7 @@ final class CampusOverlayView: UIView {
             code: building.code,
             priority: building.priority,
             anchor: anchor,
+            part: part,
             view: view,
             shortText: Text(Self.labelText(code: building.code, details: nil)),
             longText: Text(Self.labelText(code: building.code, details: building.name))

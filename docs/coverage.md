@@ -8,22 +8,37 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 | 1 | DC | William G. Davis Computer Research Centre | core | 0 | Basement, 1–3, Penthouse | 31 (0) | 4 (4) | traced from a plan | 0 |
 | 1 | MC | Mathematics & Computer | core | 0 | Basement, 1–6, Penthouse | 8 (0) | 3 (3) | traced from a plan | 0 |
 | 1 | QNC | Mike & Ophelia Lazaridis Quantum-Nano Centre | core | 0 | Concourse, Mezzanine, 1–6 | 4 (0) | 2 (2) | traced from a plan | 0 |
-| 1 | SLC | Student Life Centre | core | 0 | Basement, 1–3 | 11 (0) | 3 (2) | traced from a plan | 0 |
+| 1 | SLC | Student Life Centre | core | 0 | Basement, 1–3 | 15 (0) | 3 (2) | traced from a plan | 0 |
 | 2 | CPH | Carl A. Pollock Hall | core | 0 | Basement, 1–4 | 3 (0) | 2 (2) | traced from a plan | 0 |
 | 2 | DWE | Douglas Wright Engineering | core | 0 | Basement, 1–3 | 5 (0) | 3 (3) | traced from a plan | 0 |
 | 2 | E2 | Engineering 2 | core | 0 | Basement, 1–4 | 5 (0) | 5 (5) | traced from a plan | 0 |
 | 2 | E3 | Engineering 3 | core | 0 | 1–2, 2nd floor mezzanine, 3–4 | 5 (0) | 3 (3) | traced from a plan | 0 |
 | 2 | E5 | Engineering 5 | core | 0 | 1–6 | 1 (0) | 2 (2) | traced from a plan | 0 |
 | 2 | E6 | Engineering 6 | core | 0 | 1–6 | 4 (0) | 1 (1) | traced from a plan | 0 |
+| 2 | ION | University of Waterloo Station | transit | 0 | 1 (estimated) | 2 (0) | 0 (0) | closed | 0 |
 | 2 | PSE | Pearl Sullivan Engineering | core | 0 | 1–8 | 5 (0) | 2 (2) | traced from a plan | 0 |
 | 2 | RCH | J.R. Coutts Engineering Lecture Hall | core | 0 | 1–3 | 6 (0) | 2 (2) | traced from a plan | 0 |
-| 3 | DP | Dana Porter Library | core | 0 | Basement, 1–10, Penthouse | 3 (0) | 0 (0) | traced from a plan | 0 |
+| 3 | CGR | Conrad Grebel University College | college | 0 | 1–3 (estimated) | 1 (0) | 0 (0) | closed | 0 |
+| 3 | CLN | Columbia Lake Village North | residence | 0 | 1–2 (estimated) | 0 (0) | 0 (0) | closed | 0 |
+| 3 | CLV | Columbia Lake Village | residence | 0 | 1–2 (estimated) | 0 (0) | 0 (0) | closed | 0 |
+| 3 | CMH | Claudette Millar Hall | residence | 0 | 1–12 (estimated) | 2 (0) | 0 (0) | closed | 0 |
+| 3 | DP | Dana Porter Library | core | 0 | Basement, 1–10, Penthouse | 4 (0) | 0 (0) | traced from a plan | 0 |
+| 3 | MKV | William Lyon Mackenzie King Village | residence | 0 | 1–5 (estimated) | 2 (0) | 0 (0) | closed | 0 |
 | 3 | PAC | Physical Activities Complex | core | 0 | Basement, 1–3 | 6 (0) | 2 (1) | traced from a plan | 0 |
+| 3 | REN | Renison University College | college | 0 | 1–3 (estimated) | 3 (0) | 0 (0) | closed | 0 |
+| 3 | REV | Ron Eydt Village | residence | 0 | 1–3 (estimated) | 13 (0) | 0 (0) | closed | 0 |
+| 3 | STJ | St. Jerome's University | college | 0 | 1–7 (estimated) | 7 (0) | 0 (0) | closed | 0 |
+| 3 | UTD | United College | college | 0 | 1–7 (estimated) | 1 (0) | 0 (0) | closed | 0 |
+| 3 | UWP | University of Waterloo Place | residence | 0 | 1–13 (estimated) | 5 (0) | 0 (0) | closed | 0 |
+| 3 | V1 | Student Village 1 | residence | 0 | 1–7 (estimated) | 10 (0) | 0 (0) | closed | 0 |
 | 4 | AL | Arts Lecture Hall | core | 0 | Basement, 1–2 | 3 (0) | 2 (2) | traced from a plan | 0 |
 | 4 | EV1 | Environment 1 | core | 0 | 1–5 | 6 (0) | 3 (3) | traced from a plan | 0 |
 | 4 | EV2 | Environment 2 | core | 0 | 1–3 | 3 (0) | 2 (2) | traced from a plan | 0 |
 | 4 | EV3 | Environment 3 | core | 0 | 1–4 | 2 (0) | 1 (1) | traced from a plan | 0 |
+| 4 | FED | Federation Hall | service | 0 | 1–2 (estimated) | 3 (0) | 0 (0) | closed | 0 |
 | 4 | HH | J.G. Hagey Hall of the Humanities | core | 0 | Basement, 1–4 | 4 (0) | 1 (1) | traced from a plan | 0 |
+| 4 | HS | Health Services | service | 0 | 1–2 (estimated) | 1 (0) | 0 (0) | closed | 0 |
+| 4 | MHR | Minota Hagey Residence | residence | 0 | 1–4 (estimated) | 2 (0) | 0 (0) | closed | 0 |
 | 4 | ML | Modern Languages | core | 0 | Basement, 1–3 | 5 (0) | 1 (1) | traced from a plan | 0 |
 | 4 | PAS | Psychology, Anthropology & Sociology | core | 0 | 1–5 | 7 (0) | 0 (0) | traced from a plan | 0 |
 | 4 | SCH | South Campus Hall | core | 0 | Basement, 1–2, Penthouse | 3 (0) | 1 (1) | traced from a plan | 0 |
@@ -31,18 +46,29 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 | 5 | B1 | Biology 1 | core | 0 | Basement, 1–3 | 3 (0) | 2 (2) | traced from a plan | 0 |
 | 5 | B2 | Biology 2 | core | 0 | Basement, 1–3 | 2 (0) | 3 (3) | traced from a plan | 0 |
 | 5 | C2 | Chemistry 2 | core | 0 | Basement, 1–4 | 4 (0) | 3 (3) | traced from a plan | 0 |
+| 5 | ECH | East Campus Hall | core | 0 | 1–2 | 4 (0) | 0 (0) | traced from a plan | 0 |
 | 5 | EIT | Centre for Environmental and Information Technology | core | 0 | Lower level, 1–7 | 3 (0) | 4 (4) | traced from a plan | 0 |
 | 5 | ESC | Earth Sciences & Chemistry | core | 0 | Basement, 1–4 | 2 (0) | 4 (4) | traced from a plan | 0 |
+| 5 | GH | Graduate House | service | 0 | 1–2 (estimated) | 2 (0) | 0 (0) | closed | 0 |
+| 5 | NEWRES | New Residence (opening 2027) | residence | 0 | 1–12 (estimated) | 0 (0) | 0 (0) | closed | 0 |
 | 5 | PHY | Physics | core | 0 | Basement, 1–4 | 4 (0) | 2 (2) | traced from a plan | 0 |
+| 5 | SJ2 | St. Jerome's Academic Centre | college | 0 | 1–3 (estimated) | 0 (0) | 0 (0) | closed | 0 |
 | 5 | STC | Science Teaching Complex | core | 0 | Basement, Midlevel basement, 1–5 | 3 (0) | 2 (2) | traced from a plan | 0 |
+| 6 | AVR | Autonomous Vehicle Research & Intelligence Laboratory | core | 0 | 1 | 2 (0) | 0 (0) | traced from a plan | 0 |
 | 6 | BMH | B.C. Matthews Hall | core | 0 | Basement, 1–4 | 3 (0) | 2 (2) | traced from a plan | 0 |
 | 6 | CIF | Columbia Icefield | core | 0 | 1 | 7 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | EC1 | East Campus 1 | core | 0 | 1–2 | 1 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | EC2 | East Campus 2 | core | 0 | 1–4 | 1 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | EC3 | East Campus 3 | core | 0 | 1–2 | 2 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | EC4 | East Campus 4 | core | 0 | 1–2 | 2 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | EC5 | East Campus 5 | core | 0 | 1–4 | 1 (0) | 0 (0) | traced from a plan | 0 |
 | 6 | ERC | Energy Research Centre | core | 0 | 1–3 | 2 (0) | 0 (0) | traced from a plan | 0 |
 | 6 | EXP | Health Expansion | core | 0 | Basement, 1–4 | 5 (0) | 2 (2) | traced from a plan | 0 |
-| 6 | LHI | Lyle S. Hallman Institute for Health Promotion | core | 0 | Basement, 1–4 | 0 (0) | 2 (2) | traced from a plan | 0 |
+| 6 | LHI | Lyle S. Hallman Institute for Health Promotion | core | 0 | Basement, 1–4 | 2 (0) | 2 (2) | traced from a plan | 0 |
 | 6 | M3 | Mathematics 3 | core | 0 | Basement, 1–4 | 2 (0) | 0 (0) | traced from a plan | 0 |
-| 6 | NH | Ira G. Needles Hall | core | 0 | Basement, 1–4 | 3 (0) | 1 (1) | traced from a plan | 0 |
+| 6 | NH | Ira G. Needles Hall | core | 0 | Basement, 1–4 | 4 (0) | 1 (1) | traced from a plan | 0 |
 | 6 | OPT | School of Optometry & Vision Science | core | 0 | 1–4 | 3 (0) | 0 (0) | traced from a plan | 0 |
+| 6 | TH | Tutors' Houses | residence | 0 | 1–3 (estimated) | 5 (0) | 0 (0) | closed | 0 |
 
 ## Bridges and tunnels with no line
 
@@ -55,7 +81,7 @@ Known, but not drawn on the Path Map, because their route isn't mapped.
 Buildings with no lines: routes end at their doors. Doors that are missing a join are
 still on the map, but routes can't go through them on that side.
 
-- Buildings with no lines: none
+- Buildings with no lines: CGR, CLN, CLV, CMH, FED, GH, HS, ION, MHR, MKV, NEWRES, REN, REV, SJ2, STJ, TH, UTD, UWP, V1
 - Doors with no way to a corridor: DP-n7805254135, PSE-n11987866686
-- Doors with no way to a footpath: B1-n1993243529, BMH-n2738049703, DC-n1924311188, DC-n1926390111, DC-n7074160817, DC-n7074160863, EV1-n3726203962, EXP-n3859440766, EXP-n591407990
+- Doors with no way to a footpath: BMH-n2738049703, DC-n1924311188, DC-n1926390111, DC-n7074160817, DC-n7074160863, EV1-n3726203962, EXP-n3859440766, EXP-n591407990, MKV-n13706834216, REV-n1505808504, REV-n1670744736, REV-n542897802, REV-n9488560912, REV-n9488562618, V1-n13995898809
 - Doors cut off from everything: none

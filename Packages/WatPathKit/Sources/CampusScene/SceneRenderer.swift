@@ -20,13 +20,16 @@ public final class SceneRenderer {
         public var walker: SIMD3<Double>?
         /// Which floors show inside. Nil shows every building's usual one.
         public var cutaway: Cutaway?
+        /// The trains on their way through.
+        public var trains: [Train]
 
-        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil) {
+        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = []) {
             self.camera = camera
             self.reveal = reveal
             self.selected = selected
             self.walker = walker
             self.cutaway = cutaway
+            self.trains = trains
         }
     }
 
@@ -80,6 +83,13 @@ public final class SceneRenderer {
 
     private enum Layer { case cover, solid, shade }
 
+    /// One car of a train. `Car` in Campus.msl.
+    private struct CarInstance {
+        var place, forward: SIMD2<Float>
+        var kind, distance, along, enter, leave: Float
+        var padding: Float = 0
+    }
+
     private struct LookUniform {
         var wall, trim, glass, shape: SIMD4<Float>
     }
@@ -91,7 +101,9 @@ public final class SceneRenderer {
     }
 
     public static let sampleCount = 4
-    private static let shadowSize = 4096
+    /// Shadow maps are as long and narrow as the campus is, seen from the sun. The inside has
+    /// less to show, and softer.
+    private static let outsideShadowSize = (width: 8192, height: 4096), insideShadowSize = (width: 6144, height: 3072)
     /// Steps of a few centimeters, across a campus.
     private static let shadowFormat = MTLPixelFormat.depth16Unorm
     /// Meters cleared around the walker, narrowing toward the camera.
@@ -104,13 +116,16 @@ public final class SceneRenderer {
     public let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pixelFormat: MTLPixelFormat
-    private let ground, outside, surroundings, inside, treeShape: GPUMesh
+    private let ground, outside, surroundings, inside, treeShape, trainShape: GPUMesh
     private let trees: any MTLBuffer
     private let treeCount: Int
+    /// How many of the train's indices, the first ones, are the shade under it.
+    private let trainShadeCount: Int
+    private let trainLine: TrainLine
     private let looks: any MTLBuffer
-    private let groundPipeline, surroundingsPipeline, coverPipeline, shadePipeline: any MTLRenderPipelineState
+    private let groundPipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline: any MTLRenderPipelineState
     private let outsidePipeline, insidePipeline, treePipeline: Pair
-    private let solidDepth, groundDepth: any MTLDepthStencilState
+    private let solidDepth, groundDepth, shadeDepth: any MTLDepthStencilState
     private let outsideShadow, insideShadow: any MTLTexture
     private let sunOutside, sunInside: simd_float4x4
     private let usual: Cutaway
@@ -158,6 +173,10 @@ public final class SceneRenderer {
         treeShape = GPUMesh(vertices: try buffer(tree.vertices), indices: try buffer(tree.indices), count: tree.count)
         trees = try buffer(scene.treeBytes)
         treeCount = scene.trees.count
+        let train = TrainShape.build()
+        trainShape = GPUMesh(vertices: try buffer(train.vertices), indices: try buffer(train.indices), count: train.count)
+        trainShadeCount = train.shadeCount
+        trainLine = TrainLine(tracks: scene.tracks)
         looks = try buffer(scene.looks.map { look in
             LookUniform(wall: Self.linear(look.wall), trim: Self.linear(look.trim), glass: Self.linear(look.glass), shape: SIMD4(look.window[0], look.window[1], Float(look.style), 0))
         }.withUnsafeBytes { Data($0) })
@@ -200,6 +219,8 @@ public final class SceneRenderer {
         outsidePipeline = try pair("campusVertex", "outsideFragment")
         insidePipeline = try pair("campusVertex", "insideFragment")
         treePipeline = try pair("treeVertex", "treeFragment")
+        trainPipeline = try pipeline("trainVertex", "trainFragment")
+        trainShadePipeline = try pipeline("trainVertex", "trainShadeFragment", blends: true)
 
         func depthState(_ compare: MTLCompareFunction, writes: Bool) throws -> any MTLDepthStencilState {
             let descriptor = MTLDepthStencilDescriptor()
@@ -211,21 +232,23 @@ public final class SceneRenderer {
         solidDepth = try depthState(.lessEqual, writes: true)
         // The ground is painted flat, layer over layer, before anything stands on it.
         groundDepth = try depthState(.always, writes: false)
+        shadeDepth = try depthState(.lessEqual, writes: false)
 
         // Shadows: the scene and the sun never move, so one map each, drawn now.
-        let bounds = scene.patch.reduce((SIMD2(Double.infinity, .infinity), SIMD2(-Double.infinity, -.infinity))) { (pointwiseMin($0.0, $1), pointwiseMax($0.1, $1)) }
-        let sunView = Self.sunMatrix(low: SIMD2<Float>(bounds.0), high: SIMD2<Float>(bounds.1), height: tallest)
+        let sunView = Self.sunMatrix(around: scene.patch.map { SIMD2<Float>($0) }, height: Float(scene.highest))
         sunOutside = sunView
-        sunInside = sunView
-        func shadowMap() throws -> any MTLTexture {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.shadowFormat, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false)
+        sunInside = Self.sunMatrix(around: (buildingBoxes + bridgeBoxes).filter { !$0.isEmpty }.flatMap { box in
+            [box.low, box.high].flatMap { a in [box.low, box.high].map { SIMD2(a.x, $0.y) } }
+        }, height: tallest)
+        func shadowMap(_ size: (width: Int, height: Int)) throws -> any MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.shadowFormat, width: size.width, height: size.height, mipmapped: false)
             descriptor.usage = [.renderTarget, .shaderRead]
             descriptor.storageMode = .private
             guard let texture = device.makeTexture(descriptor: descriptor) else { throw SetupError.unavailable("shadow map") }
             return texture
         }
-        outsideShadow = try shadowMap()
-        insideShadow = try shadowMap()
+        outsideShadow = try shadowMap(Self.outsideShadowSize)
+        insideShadow = try shadowMap(Self.insideShadowSize)
         campusCaster = try pipeline("campusVertex", nil, into: Self.shadowFormat)
         let treeCaster = try pipeline("treeVertex", nil, into: Self.shadowFormat)
         guard let commands = queue.makeCommandBuffer() else { throw SetupError.unavailable("command buffer") }
@@ -344,7 +367,7 @@ public final class SceneRenderer {
             sunInside: sunInside,
             sun: SIMD4(Self.sun, 0),
             eye: SIMD4(frame.camera.eye, 1),
-            options: SIMD4(reveal, tallest * pow(1 - reveal, 1.6), Float(frame.selected ?? -1), 1 / Float(Self.shadowSize)),
+            options: SIMD4(reveal, tallest * pow(1 - reveal, 1.6), Float(frame.selected ?? -1), 0),
             // Aimed at the middle of the goose rather than at its feet.
             walker: frame.walker.map { SIMD4(Float($0.x), Float($0.y), Float($0.z) + 3, Self.clearing) } ?? .zero
         )
@@ -392,9 +415,30 @@ public final class SceneRenderer {
         }
         encoder.setRenderPipelineState(surroundingsPipeline)
         Self.draw(surroundings, rise: max(1 - reveal, 0.06), with: encoder)
+        drawTrains(frame.trains, with: encoder)
         encoder.endEncoding()
         commands.commit()
         return commands
+    }
+
+    private func drawTrains(_ trains: [Train], with encoder: any MTLRenderCommandEncoder) {
+        let cars = trains.flatMap { train in
+            let track = trainLine.tracks[train.track]
+            return trainLine.cars(of: train).map { car in
+                CarInstance(
+                    place: car.middle, forward: car.forward, kind: car.kind.rawValue,
+                    distance: Float(car.distance), along: car.isReversed ? -1 : 1, enter: Float(track.enter), leave: Float(track.leave)
+                )
+            }
+        }
+        guard !cars.isEmpty else { return }
+        encoder.setVertexBuffer(trainShape.vertices, offset: 0, index: 0)
+        encoder.setVertexBytes(cars, length: cars.count * MemoryLayout<CarInstance>.stride, index: 4)
+        for (pipeline, depth, run) in [(trainShadePipeline, shadeDepth, 0..<trainShadeCount), (trainPipeline, solidDepth, trainShadeCount..<trainShape.count)] {
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setDepthStencilState(depth)
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: run.count, indexType: .uint32, indexBuffer: trainShape.indices, indexBufferOffset: 4 * run.lowerBound, instanceCount: cars.count)
+        }
     }
 
     /// Draws a frame off screen and waits for it, for previews and tests.
@@ -486,26 +530,27 @@ public final class SceneRenderer {
         SIMD4(powf(color[0] / 255, 2.2), powf(color[1] / 255, 2.2), powf(color[2] / 255, 2.2), 1)
     }
 
-    /// An orthographic view from the sun that just holds the campus.
-    private static func sunMatrix(low: SIMD2<Float>, high: SIMD2<Float>, height: Float) -> simd_float4x4 {
-        let right = simd_normalize(simd_cross(SIMD3(0, 0, 1), sun)), up = simd_cross(sun, right)
-        var least = SIMD3<Float>(repeating: .infinity), most = -least
-        for x in [low.x, high.x] {
-            for y in [low.y, high.y] {
-                for z in [0, height] {
-                    let p = SIMD3(x, y, z)
-                    let q = SIMD3(simd_dot(p, right), simd_dot(p, up), simd_dot(p, sun))
-                    least = simd_min(least, q)
-                    most = simd_max(most, q)
-                }
-            }
+    /// An orthographic view from the sun that just holds everything over some points on the ground,
+    /// turned so that they take up as little room as they can, with the long side across.
+    private static func sunMatrix(around points: [SIMD2<Float>], height: Float) -> simd_float4x4 {
+        let across = simd_normalize(simd_cross(SIMD3(0, 0, 1), sun)), along = simd_cross(sun, across)
+        let corners = points.flatMap { [SIMD3($0, 0), SIMD3($0, height)] }
+        func fit(_ degrees: Float) -> (low: SIMD3<Float>, high: SIMD3<Float>, axes: [SIMD3<Float>]) {
+            let turn = degrees * .pi / 180
+            let axes = [across * cos(turn) + along * sin(turn), along * cos(turn) - across * sin(turn), sun]
+            let places = corners.map { p in SIMD3(simd_dot(p, axes[0]), simd_dot(p, axes[1]), simd_dot(p, axes[2])) }
+            return (places.reduce(SIMD3(repeating: .infinity), simd_min), places.reduce(SIMD3(repeating: -.infinity), simd_max), axes)
         }
-        let scale = 2 / (most - least), middle = (most + least) / 2
+        let fits = stride(from: Float(0), to: 180, by: 3).map(fit).filter { $0.high.x - $0.low.x >= $0.high.y - $0.low.y }
+        let best = fits.min { a, b in
+            (a.high.x - a.low.x) * (a.high.y - a.low.y) < (b.high.x - b.low.x) * (b.high.y - b.low.y)
+        } ?? fit(0)
+        let size = best.high - best.low, middle = (best.high + best.low) / 2
         let rows = [
-            SIMD4(right * scale.x, -middle.x * scale.x),
-            SIMD4(up * scale.y, -middle.y * scale.y),
+            SIMD4(best.axes[0] * (2 / size.x), -middle.x * 2 / size.x),
+            SIMD4(best.axes[1] * (2 / size.y), -middle.y * 2 / size.y),
             // Nearest the sun is 0.
-            SIMD4(-sun / (most.z - least.z), most.z / (most.z - least.z)),
+            SIMD4(-sun / size.z, best.high.z / size.z),
             SIMD4<Float>(0, 0, 0, 1),
         ]
         return simd_float4x4(rows: rows)
@@ -570,6 +615,91 @@ enum TreeShape {
             let ab = simd_normalize(a + b), bc = simd_normalize(b + c), ca = simd_normalize(c + a)
             return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]
         }
+    }
+}
+/// One mesh with all three kinds of car in it, x forward and y to the left. The vertex shader keeps
+/// whichever each car is, and the fragment shader paints it.
+enum TrainShape {
+    /// What a triangle belongs to, as the shader numbers it.
+    private enum Part: UInt8 { case shell, under, rooftop, shade }
+
+    /// Half of the shell seen from the front, from the bottom edge up to the middle of the roof.
+    private static let section: [SIMD2<Float>] = [[1.16, 0.34], [1.33, 0.62], [1.33, 2.70], [1.24, 3.18], [0.98, 3.44], [0, 3.52]]
+    /// Between the ends of two cars, where the bellows show.
+    private static let gap: Float = 0.24
+
+    static func build() -> (vertices: Data, indices: Data, count: Int, shadeCount: Int) {
+        var vertices = Data(), solid: [UInt32] = [], shade: [UInt32] = [], count: UInt32 = 0
+        func triangle(_ corners: [SIMD3<Float>], kind: UInt8, part: Part) {
+            let normal = simd_normalize(simd_cross(corners[1] - corners[0], corners[2] - corners[0]))
+            for corner in corners {
+                withUnsafeBytes(of: (corner.x, corner.y, corner.z)) { vertices.append(contentsOf: $0) }
+                vertices.append(contentsOf: [normal.x, normal.y, normal.z].map { UInt8(bitPattern: Int8($0 * 127)) } + [0])
+                vertices.append(contentsOf: [255, 255, 255, 255])
+                withUnsafeBytes(of: (Float(0), Float(0))) { vertices.append(contentsOf: $0) }
+                vertices.append(contentsOf: [kind, 255, 255, part.rawValue])
+                if part == .shade { shade.append(count) } else { solid.append(count) }
+                count += 1
+            }
+        }
+        func quad(_ p: [SIMD3<Float>], kind: UInt8, part: Part) {
+            triangle([p[0], p[1], p[2]], kind: kind, part: part)
+            triangle([p[0], p[2], p[3]], kind: kind, part: part)
+        }
+        /// A tube through rings of points, each going counterclockwise seen from the front, and
+        /// closed at both ends.
+        func tube(_ rings: [[SIMD3<Float>]], kind: UInt8, part: Part) {
+            for (back, front) in zip(rings, rings.dropFirst()) {
+                for i in back.indices {
+                    let j = (i + 1) % back.count
+                    quad([back[i], front[i], front[j], back[j]].reversed(), kind: kind, part: part)
+                }
+            }
+            for (ring, isFront) in [(rings[0], false), (rings[rings.count - 1], true)] {
+                let middle = ring.reduce(SIMD3<Float>.zero, +) / Float(ring.count)
+                for i in ring.indices {
+                    let corners = [middle, ring[i], ring[(i + 1) % ring.count]]
+                    triangle(isFront ? corners : corners.reversed(), kind: kind, part: part)
+                }
+            }
+        }
+        /// The shell's outline at `x`, drawn in toward the middle and lowered by some of its height.
+        func ring(at x: Float, width: Float = 1, height: Float = 1, lean: Float = 0) -> [SIMD3<Float>] {
+            let left = section.map { SIMD3(x - lean * max($0.y - 1.2, 0), $0.x * width, 0.34 + ($0.y - 0.34) * height) }
+            return left + left.dropLast().reversed().map { SIMD3($0.x, -$0.y, $0.z) }
+        }
+        func box(_ x: ClosedRange<Float>, _ half: Float, _ z: ClosedRange<Float>, kind: UInt8, part: Part) {
+            tube([x.lowerBound, x.upperBound].map { x in
+                [SIMD3(x, -half, z.lowerBound), SIMD3(x, half, z.lowerBound), SIMD3(x, half, z.upperBound), SIMD3(x, -half, z.upperBound)]
+            }, kind: kind, part: part)
+        }
+        for (kind, length) in [(UInt8(0), Float(TrainLine.cars[0])), (1, Float(TrainLine.cars[1])), (2, Float(TrainLine.cars[2]))] {
+            let half = length / 2, end = half - gap / 2
+            // The bellows and the wheels' housing run on under the gap to the next car.
+            box(-half...(kind == 0 ? half - 1.2 : half), 1.10, 0.10...3.15, kind: kind, part: .under)
+            if kind == 0 {
+                // A rounded nose, leaning back.
+                tube([ring(at: -end), ring(at: 1.7), ring(at: 2.45, width: 0.97, height: 0.985, lean: 0.10), ring(at: 2.95, width: 0.86, height: 0.95, lean: 0.24), ring(at: half, width: 0.62, height: 0.88, lean: 0.40)], kind: kind, part: .shell)
+            } else {
+                tube([ring(at: -end), ring(at: end)], kind: kind, part: .shell)
+            }
+            switch kind {
+            case 0: box(-2.4...0.6, 0.72, 3.45...3.78, kind: kind, part: .rooftop)
+            case 1: box(-2.2...2.2, 0.78, 3.45...3.74, kind: kind, part: .rooftop)
+            default:
+                box(-1.9...(-0.5), 0.72, 3.45...3.82, kind: kind, part: .rooftop)
+                // The pantograph, folded into a shallow bow.
+                for y: Float in [-0.32, 0.32] {
+                    quad([SIMD3(0.1, y - 0.05, 3.5), SIMD3(0.1, y + 0.05, 3.5), SIMD3(1.5, y + 0.05, 4.4), SIMD3(1.5, y - 0.05, 4.4)], kind: kind, part: .under)
+                    quad([SIMD3(1.5, y - 0.05, 4.4), SIMD3(1.5, y + 0.05, 4.4), SIMD3(0.1, y + 0.05, 3.5), SIMD3(0.1, y - 0.05, 3.5)], kind: kind, part: .under)
+                }
+                box(1.4...1.62, 0.82, 4.38...4.48, kind: kind, part: .under)
+            }
+            // Room for its shade, which the fragment shader shapes.
+            let front = kind == 0 ? half + 0.8 : half, z: Float = 0.06
+            quad([SIMD3(-half, -2.7, z), SIMD3(front, -2.7, z), SIMD3(front, 2.7, z), SIMD3(-half, 2.7, z)], kind: kind, part: .shade)
+        }
+        return (vertices, (shade + solid).withUnsafeBytes { Data($0) }, shade.count + solid.count, shade.count)
     }
 }
 #endif

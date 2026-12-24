@@ -136,12 +136,13 @@ final class DirectionsFlowTests: XCTestCase {
         tap("inThePathButton")
         XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 5))
         sleep(2)
-        // The ground south of SLC is empty, so drag the map up until the pin is over it,
-        // past 43.4710. Left there it would stay; SLC's lines end north of 43.4712.
+        // The ground between SLC and Health Services is empty, so drag the map up until the pin is
+        // over it, about 43.4709. SLC's lines end north of 43.4712, and Health Services south of 43.4708.
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
         from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
         sleep(2)
-        XCTAssertGreaterThan(pinned().latitude, 43.4712, "the pin stayed in the black")
+        let latitude = pinned().latitude
+        XCTAssertFalse((43.4708...43.4712).contains(latitude), "the pin stayed in the black, at \(latitude)")
         saveAfterTheMapSettles("origin-pin-snapped")
         app.buttons["Set Location"].tap()
         XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))

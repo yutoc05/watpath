@@ -1,9 +1,12 @@
 from import_osm import (
+    Edge,
     assemble_rings,
     build_connections,
     build_entrances,
     build_features,
     build_footpaths,
+    corrected,
+    doors_at_paths,
     element_polygons,
     is_footpath,
     signed_area,
@@ -119,6 +122,10 @@ def test_footpaths_are_outdoor_ways_open_to_pedestrians():
     assert not is_footpath({"highway": "footway", "indoor": "yes"})
     assert not is_footpath({"highway": "corridor"})
     assert not is_footpath({"highway": "service", "access": "private"})
+    # Only parking takes a permit.
+    assert is_footpath({"highway": "service", "service": "parking_aisle", "access": "private"})
+    assert not is_footpath({"highway": "service", "service": "parking_aisle", "access": "private", "foot": "no"})
+    assert not is_footpath({"highway": "service", "service": "parking_aisle", "access": "no"})
     assert not is_footpath({"highway": "footway", "foot": "no"})
     assert not is_footpath({"highway": "secondary"})
 
@@ -131,6 +138,44 @@ def test_a_way_that_is_a_connection_is_not_also_a_footpath():
         {"type": "way", "id": 3, "tags": {"highway": "footway", "bridge": "yes"}, "geometry": way},
     ]
     connections = [{"properties": {"osmIds": ["way/3"]}}]
-    features = build_footpaths(elements, connections)
+    features = build_footpaths(elements, connections, Edge([[-1, -1], [1, -1], [1, 1], [-1, 1]]))
     assert [(f["properties"]["osmId"], f["properties"]["highway"]) for f in features] == [("way/1", "footway"), ("way/2", "steps")]
     assert features[0]["geometry"] == {"type": "LineString", "coordinates": [[0.0, 0.0], [0.001, 0.0]]}
+
+
+def ring(x, y, size):
+    return [{"lon": x + a * size, "lat": y + b * size} for a, b in ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0))]
+
+
+def test_a_place_can_be_made_of_buildings_picked_by_id():
+    elements = [{"type": "way", "id": i, "tags": {"building": "house", "name": f"Block {i}"}, "geometry": ring(i, 0, 1)} for i in (1, 2, 3)]
+    features, missing = build_features([{"code": "CLV", "osm": {"ids": ["way/1", "way/3"]}}], elements)
+    assert [f["properties"]["osmName"] for f in features] == ["Block 1", "Block 3"] and missing == []
+
+
+def test_the_edge_of_the_map_decides_what_is_imported():
+    edge = Edge([[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]])
+    south, west, north, east = edge.box
+    assert south < 0 and west < 0 and north > 0.01 and east > 0.01
+    assert edge.reaches([(0.005, 0.005), (0.5, 0.5)]), "a line that starts inside"
+    assert edge.reaches([(0.0103, 0.005), (0.5, 0.5)]) and not edge.reaches([(0.0103, 0.005), (0.5, 0.5)], margin=5), "30 m outside"
+    assert not edge.reaches([(0.02, 0.005), (0.5, 0.5)])
+    assert edge.reaches([(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)]), "a field all around it"
+
+
+def test_an_outline_that_osm_has_wrong_is_put_right():
+    old = {"type": "way", "id": 731803685, "tags": {"building": "yes"}, "geometry": ring(0, 0, 1)}
+    other = {"type": "way", "id": 5, "tags": {}, "geometry": ring(0, 0, 1)}
+    fixed, same = corrected([old, other])
+    assert fixed["tags"] == old["tags"] and fixed["geometry"] != old["geometry"] and same is other
+
+
+def test_a_walk_that_ends_on_a_wall_leads_to_a_door():
+    outlines = [{"properties": {"code": code}, "geometry": {"coordinates": [[[x, 0], [x + 0.001, 0], [x + 0.001, 0.001], [x, 0.001], [x, 0]]]}} for code, x in (("CMH", 0), ("MC", 0.01))]
+    walk = lambda ident, *points, **tags: {"type": "way", "id": ident, "nodes": [ident * 10 + i for i in range(len(points))], "tags": {"highway": "footway", **tags}, "geometry": [{"lon": x, "lat": y} for x, y in points]}
+    walks = [
+        walk(1, (0.0005, -0.001), (0.0005, 0)), walk(2, (0.0002, 0.0005), (0.001, 0.0005)),  # from outside, and from inside
+        walk(3, (0.0005, 0.005), (0.0005, 0.002)), walk(4, (0.0105, -0.001), (0.0105, 0)),  # short of it, and to one with doors
+    ]
+    doors = doors_at_paths(walks, outlines, [{"properties": {"code": "MC"}}])
+    assert [(d["properties"]["code"], d["properties"]["osmId"]) for d in doors] == [("CMH", "node/11")]

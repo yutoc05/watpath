@@ -1,5 +1,13 @@
 {
   "comment": "Hand edits to doors. 'doors' patches OSM entrances by id (fields: name, kind, level, accessible, verified, hidden, note). 'added' lists doors OSM is missing (also needs id, building, coordinate [lon, lat]). Photos go in data/photos/<door id>/.",
-  "doors": {},
-  "added": []
+  "doors": {
+    "ION-n9414267917": { "name": "Northwest entrance", "note": "An island platform, so this reaches both sides." },
+    "ION-n9414254416": { "name": "Southeast entrance", "note": "An island platform, so this reaches both sides." }
+  },
+  "added": [
+    { "id": "EC4-main", "building": "EC4", "kind": "main", "coordinate": [-80.5398345, 43.4749151] },
+    { "id": "EC4-northeast", "building": "EC4", "kind": "exit", "coordinate": [-80.5393729, 43.4750299] },
+    { "id": "AVR-main", "building": "AVR", "kind": "main", "coordinate": [-80.539515, 43.4740342] },
+    { "id": "AVR-front", "building": "AVR", "coordinate": [-80.5398144, 43.4741059] }
+  ]
 }

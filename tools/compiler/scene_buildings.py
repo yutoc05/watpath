@@ -134,6 +134,46 @@ class Site:
         return shape.buffer(-spec["inset"], join_style="mitre") if "inset" in spec else shape
 
 
+def frame_of(piece: Polygon) -> tuple[np.ndarray, float]:
+    """A corner of an outline and the way its long side runs, as an angle from east."""
+    corners = np.array(piece.minimum_rotated_rectangle.exterior.coords[:4])
+    side = max(corners[1] - corners[0], corners[3] - corners[0], key=lambda s: math.hypot(*s))
+    along = side / math.hypot(*side) * (1 if side[0] >= 0 else -1)
+    across = np.array([-along[1], along[0]])
+    points = np.array(piece.exterior.coords)[:, :2]
+    return along * (points @ along).min() + across * (points @ across).min(), math.atan2(along[1], along[0])
+
+
+def spread(exterior: dict, site: Site) -> dict:
+    """The exterior with every block for `each` of some outlines written out once for each of them:
+    houses that are alike are described once. Each has a frame of its own, u along its long side."""
+    blocks = []
+    for spec in exterior["blocks"]:
+        for osm_id in spec.get("each", ()):
+            corner, angle = frame_of(site.parts[osm_id])
+            u, v = site.coordinates(Point(corner))
+            turn = angle - site.angle
+            place = lambda p: [u + p[0] * math.cos(turn) - p[1] * math.sin(turn), v + p[0] * math.sin(turn) + p[1] * math.cos(turn)]
+            own = {k: value for k, value in spec.items() if k != "each"}
+            if "area" in own:
+                u0, v0, u1, v1 = own.pop("area")
+                own["ring"] = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
+            if "ring" in own:
+                own["ring"] = [place(p) for p in own["ring"]]
+            else:
+                own["part"] = osm_id
+            if own.get("shape") == "hip":
+                own["axis"] = math.degrees(turn)
+            if "panel" in own:
+                own["panel"] = [*place(own["panel"][:2]), *place(own["panel"][2:])]
+            if "toward" in own:
+                own["toward"] = math.degrees(turn) + {"+u": 0, "+v": 90, "-u": 180, "-v": 270}[own["toward"]]
+            blocks.append(own)
+        if "each" not in spec:
+            blocks.append(spec)
+    return {**exterior, "blocks": blocks}
+
+
 def massing(properties: dict, storey: float, fallback_levels: int) -> tuple[float, float]:
     """Bottom and top in meters, from OSM's height in meters, or its levels, or a fallback."""
     top = properties.get("height") or (properties.get("levels") or fallback_levels) * storey
@@ -296,7 +336,7 @@ def add_hip(mesh: Mesh, polygon: Polygon, block: Block, site: Site, look: dict, 
     top, to = block.top + block.spec["rise"], block.spec["to"]
     along, across = to if isinstance(to, list) else (to, to)
     # Shrunk along the building's own frame, so that a ridge runs along it.
-    degrees, middle = math.degrees(site.angle), polygon.centroid
+    degrees, middle = math.degrees(site.angle) + block.spec.get("axis", 0.0), polygon.centroid
     level = affinity.rotate(polygon, -degrees, origin=middle)
     upper = affinity.rotate(affinity.scale(level, along, across, origin=middle), degrees, origin=middle)
     mesh.lean(polygon, upper, block.top, top, block.wall, look["bay"], look["storey"], **style)
@@ -481,6 +521,7 @@ def add_detail(mesh: Mesh, spec: dict, site: Site, blocks: list[Block], exterior
 def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: dict, looks: dict, look_index: dict[str, int], frame: MapFrame, ways=Polygon()) -> tuple[float, list[Block]]:
     """Adds one building's outside and returns how tall it is, and its blocks."""
     site = Site(exterior, outline, parts, frame)
+    exterior = spread(exterior, site)
     plain = {"look": 0, "building": index}
     blocks = layout(exterior, site, looks)
     drawn = {id(block.spec) for block in blocks}
@@ -523,8 +564,9 @@ def mistakes(name: str, exterior: dict, looks: dict, parts: set[str]) -> list[st
     for spec in [exterior, *exterior["blocks"]]:
         if "look" in spec and spec["look"] not in looks["looks"]:
             problems.append(f"{name} has unknown look {spec['look']!r}")
-        if "part" in spec and spec["part"] not in parts:
-            problems.append(f"{name} has no OSM part {spec['part']}")
+        for osm_id in [*([spec["part"]] if "part" in spec else []), *spec.get("each", ())]:
+            if osm_id not in parts:
+                problems.append(f"{name} has no OSM part {osm_id}")
         if "ring" in spec and not Polygon(spec["ring"]).is_valid:
             problems.append(f"{name} has a ring that crosses itself, from {spec['ring'][0]}")
         if spec.get("shape", "hip") not in (*SHAPES, "hip", "dome"):

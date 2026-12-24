@@ -1,3 +1,4 @@
+from import_osm import Edge
 from import_scene import build_landscape, build_parts, build_rooms, build_surroundings
 
 
@@ -12,6 +13,9 @@ def square(x, y, size):
 OUTLINES = [{"type": "Feature", "properties": {"code": "MC", "osmId": "way/1"}, "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in square(0, 0, 10)]]}}]
 
 
+EVERYWHERE = Edge([[-1, -1], [90, -1], [90, 80], [-1, 80]])
+
+
 def test_a_part_belongs_to_the_building_it_stands_in():
     tower = way(2, square(2, 2, 4), building__part="yes", building__levels="6", building__min_level="2")
     elsewhere = way(3, square(50, 50, 4), building__part="yes")
@@ -21,7 +25,7 @@ def test_a_part_belongs_to_the_building_it_stands_in():
 
 def test_surroundings_leave_out_our_buildings_roofs_and_bridges():
     elements = [way(1, square(0, 0, 10), building="university"), way(4, square(20, 0, 5), building="roof"), way(5, square(30, 0, 5), building="bridge"), way(6, square(40, 0, 5), building="yes", height="12 m")]
-    [other] = build_surroundings(elements, OUTLINES)
+    [other] = build_surroundings(elements, OUTLINES, EVERYWHERE)
     assert other["properties"] == {"osmId": "way/6", "height": 12.0}
 
 
@@ -34,6 +38,21 @@ def test_the_ground_skips_tunnels_bridges_and_rooms():
     tree = {"type": "node", "id": 11, "lon": 1.0, "lat": 2.0, "tags": {"natural": "tree", "leaf_type": "needleleaved"}}
     elements = [tree, way(12, [(0, 0), (1, 1)], highway="footway"), way(13, [(0, 0), (1, 1)], highway="footway", tunnel="yes"), way(14, [(0, 0), (1, 1)], highway="footway", bridge="yes"),
                 way(15, square(1, 1, 2), indoor="area", landuse="grass"), way(16, square(20, 20, 5), landuse="grass")]
-    found = {f["properties"]["osmId"]: f["properties"] for f in build_landscape(elements)}
+    found = {f["properties"]["osmId"]: f["properties"] for f in build_landscape(elements, EVERYWHERE)}
     assert set(found) == {"node/11", "way/12", "way/16"}
     assert found["node/11"]["conifer"] is True and found["way/12"]["kind"] == "path" and found["way/16"]["kind"] == "grass"
+
+
+def test_what_is_past_the_edge_of_the_map_is_left_out():
+    edge = Edge([[0, 0], [10, 0], [10, 10], [0, 10]])
+    houses = [way(1, square(4, 4, 2), building="yes"), way(2, square(30, 4, 2), building="yes")]
+    assert [f["properties"]["osmId"] for f in build_surroundings(houses, [], edge)] == ["way/1"]
+    # A road that crosses the map stays whole: the compiler cuts it off at the edge.
+    ground = [way(3, [(-5, 5), (15, 5)], highway="residential"), way(4, [(-5, 5), (5, 5)], highway="footway"), way(5, [(20, 5), (30, 5)], highway="footway"), way(6, square(-20, -20, 60), landuse="grass")]
+    assert {f["properties"]["osmId"] for f in build_landscape(ground, edge)} >= {"way/4", "way/6"}
+    assert "way/5" not in {f["properties"]["osmId"] for f in build_landscape(ground, edge)}
+
+
+def test_a_court_says_what_is_played_on_it():
+    [court] = build_landscape([way(1, square(4, 4, 2), leisure="pitch", sport="basketball")], EVERYWHERE)
+    assert (court["properties"]["kind"], court["properties"]["sport"]) == ("pitch", "basketball")

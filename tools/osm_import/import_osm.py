@@ -34,8 +34,10 @@ FOOTPATHS_PATH = REPO / "data/osm/footpaths.geojson"
 CACHE_PATH = REPO / "build/cache/overpass-buildings.json"
 FOOTPATHS_CACHE_PATH = REPO / "build/cache/overpass-footpaths.json"
 
-# south, west, north, east. Covers the main campus and the athletics fields.
-BBOX = (43.4640, -80.5530, 43.4790, -80.5350)
+CAMPUS_PATH = REPO / "data/campus/campus.json"
+CORRECTIONS_PATH = REPO / "data/campus/outlines.geojson"
+# How far past the edge of the map to look, so what crosses it is whole and paths beside it are there.
+EDGE_METERS = 60.0
 ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -45,6 +47,8 @@ COORDINATE_DIGITS = 7
 # An entrance node belongs to a building if it's this close to the outline. Most
 # sit exactly on it (they're vertices of the building way).
 ENTRANCE_SNAP_METERS = 2.0
+# A path leads to a door if it ends this close to the wall.
+DOOR_AT_PATH_METERS = 1.0
 # Doors the public can't use: alarmed emergency exits, loading docks, staff-only.
 EXCLUDED_ENTRANCE_TYPES = {"emergency", "service"}
 EXCLUDED_ACCESS = {"private", "no"}
@@ -66,19 +70,44 @@ Point = tuple[float, float]  # (lon, lat), GeoJSON order
 Ring = list[Point]
 
 
-def overpass_query() -> str:
-    s, w, n, e = BBOX
+class Edge:
+    """The edge of the map, from campus.json, and which of OSM's features are inside it."""
+
+    def __init__(self, boundary: list[list[float]]):
+        self.ring: Ring = [(lon, lat) for lon, lat in [*boundary, boundary[0]]]
+        lons, lats = zip(*self.ring)
+        dlat = EDGE_METERS / 110_574
+        dlon = EDGE_METERS / (111_320 * math.cos(math.radians(lats[0])))
+        # south, west, north, east
+        self.box = (round(min(lats) - dlat, 5), round(min(lons) - dlon, 5), round(max(lats) + dlat, 5), round(max(lons) + dlon, 5))
+
+    @classmethod
+    def load(cls) -> Edge:
+        return cls(json.loads(CAMPUS_PATH.read_text(encoding="utf-8"))["boundary"])
+
+    def reaches(self, points: list[Point], margin: float = EDGE_METERS) -> bool:
+        """Whether a line or a ring comes inside, or within `margin` meters of it."""
+        s, w, n, e = self.box
+        near = [p for p in points if s <= p[1] <= n and w <= p[0] <= e]
+        if any(contains(self.ring, p) or distance_to_ring(p, self.ring) <= margin for p in near):
+            return True
+        return len(points) > 3 and points[0] == points[-1] and contains(points, self.ring[0])
+
+
+def overpass_query(box: tuple[float, float, float, float]) -> str:
+    s, w, n, e = box
     return (
         "[out:json][timeout:90];"
         f'(way["building"]({s},{w},{n},{e});relation["building"]({s},{w},{n},{e});node["entrance"]({s},{w},{n},{e});'
         f'way["highway"]["indoor"="yes"]({s},{w},{n},{e});way["highway"]["bridge"]({s},{w},{n},{e});'
-        f'way["highway"]["tunnel"]({s},{w},{n},{e});way["highway"="corridor"]({s},{w},{n},{e}););'
+        f'way["highway"]["tunnel"]({s},{w},{n},{e});way["highway"="corridor"]({s},{w},{n},{e});'
+        f'way["railway"="platform"]({s},{w},{n},{e}););'
         "out geom;"
     )
 
 
-def footpaths_query() -> str:
-    s, w, n, e = BBOX
+def footpaths_query(box: tuple[float, float, float, float]) -> str:
+    s, w, n, e = box
     return f'[out:json][timeout:90];way["highway"~"^({"|".join(FOOTPATH_HIGHWAYS)})$"]({s},{w},{n},{e});out geom;'
 
 
@@ -170,14 +199,16 @@ def parse_int(value: str | None) -> int | None:
         return None
 
 
-def matches(entry: dict, tags: dict) -> bool:
+def matches(entry: dict, element: dict) -> bool:
     # type=building relations group 3D building:part shapes; their footprint is a
     # separate "outline" element carrying the same ref, which is what we want.
+    tags, rule = element.get("tags", {}), entry["osm"]
     if tags.get("building") == "bridge" or tags.get("type") == "building":
         return False
+    if f'{element["type"]}/{element["id"]}' in rule.get("ids", ()):
+        return True
     # An outline matching either the ref or the name belongs to the building, so one
     # building can take in a neighbor OSM draws separately (CIF and its Field House).
-    rule = entry["osm"]
     return ("ref" in rule and tags.get("ref") == rule["ref"]) or ("name" in rule and tags.get("name") == rule["name"])
 
 
@@ -189,7 +220,7 @@ def build_features(inventory: list[dict], elements: list[dict]) -> tuple[list[di
     features: list[dict] = []
     missing: list[str] = []
     for entry in inventory:
-        found = [el for el in elements if matches(entry, el.get("tags", {}))]
+        found = [el for el in elements if matches(entry, el)]
         if not found:
             missing.append(entry["code"])
         for element in found:
@@ -254,6 +285,26 @@ def build_entrances(elements: list[dict], outlines: list[dict]) -> list[dict]:
         })
     features.sort(key=lambda f: (f["properties"]["code"], f["properties"]["osmId"]))
     return features
+
+
+def doors_at_paths(elements: list[dict], outlines: list[dict], entrances: list[dict]) -> list[dict]:
+    """Where footpaths end on the walls of the buildings nobody has mapped an entrance on: each
+    leads to a door."""
+    known = {f["properties"]["code"] for f in entrances}
+    bare = [f for f in outlines if f["properties"]["code"] not in known]
+    found = {}
+    for element in elements:
+        if element["type"] != "way" or not is_footpath(element.get("tags", {})) or not element.get("geometry"):
+            continue
+        points = geometry_points(element["geometry"])
+        for node, point, before in ((element["nodes"][0], points[0], points[1:2]), (element["nodes"][-1], points[-1], points[-2:-1])):
+            for f in bare:
+                rings = f["geometry"]["coordinates"]
+                if not before or contains(rings[0], before[0]) or min(distance_to_ring(point, ring) for ring in rings) > DOOR_AT_PATH_METERS:
+                    continue
+                properties = {"code": f["properties"]["code"], "osmId": f"node/{node}", "entrance": "yes"}
+                found[node] = {"type": "Feature", "properties": properties, "geometry": {"type": "Point", "coordinates": rounded([point])[0]}}
+    return sorted(found.values(), key=lambda f: (f["properties"]["code"], f["properties"]["osmId"]))
 
 
 def is_connection_candidate(tags: dict) -> bool:
@@ -362,10 +413,14 @@ def is_footpath(tags: dict) -> bool:
         return False
     if tags.get("foot") in NO_ACCESS:
         return False
-    return tags.get("access") not in NO_ACCESS or tags.get("foot") in FOOT_ALLOWED
+    if tags.get("foot") in FOOT_ALLOWED or tags.get("access") not in NO_ACCESS:
+        return True
+    # A lot is private to those with a permit to park. Anyone walks across it, and some doors' only
+    # walk ends there.
+    return tags.get("service") == "parking_aisle" and tags["access"] == "private"
 
 
-def build_footpaths(elements: list[dict], connections: list[dict]) -> list[dict]:
+def build_footpaths(elements: list[dict], connections: list[dict], edge: Edge) -> list[dict]:
     """Outdoor ways to walk along. A way that is one of the connections is left out:
     OSM doesn't always tag a bridge as indoors, and routes take it from the Path Map."""
     taken = {way for feature in connections for way in feature["properties"]["osmIds"]}
@@ -374,7 +429,7 @@ def build_footpaths(elements: list[dict], connections: list[dict]) -> list[dict]
         tags = element.get("tags", {})
         way = f'way/{element["id"]}'
         points = geometry_points(element.get("geometry", []))
-        if element["type"] != "way" or len(points) < 2 or way in taken or not is_footpath(tags):
+        if element["type"] != "way" or len(points) < 2 or way in taken or not is_footpath(tags) or not edge.reaches(points):
             continue
         features.append({
             "type": "Feature",
@@ -392,18 +447,29 @@ def write_feature_collection(path: Path, features: list[dict]) -> None:
     path.write_text(header + ",\n".join(lines) + "\n]}\n", encoding="utf-8")
 
 
-def overpass_response(query: str, cache: Path, offline: bool) -> dict:
+def overpass_elements(queries: list[str], cache: Path, offline: bool) -> list[dict]:
+    """What Overpass has for a few queries, each small enough for it to answer when it's busy."""
     if offline:
-        return json.loads(cache.read_text(encoding="utf-8"))
-    response = fetch_overpass(query)
+        return json.loads(cache.read_text(encoding="utf-8"))["elements"]
+    found = {}
+    for query in queries:
+        found.update({(el["type"], el["id"]): el for el in fetch_overpass(query).get("elements", [])})
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(response), encoding="utf-8")
-    return response
+    cache.write_text(json.dumps({"elements": list(found.values())}), encoding="utf-8")
+    return list(found.values())
 
 
-def import_footpaths(connections: list[dict], offline: bool) -> None:
-    response = overpass_response(footpaths_query(), FOOTPATHS_CACHE_PATH, offline)
-    footpaths = build_footpaths(response.get("elements", []), connections)
+def corrected(elements: list[dict]) -> list[dict]:
+    """The same elements, with the outlines that OSM has wrong put right."""
+    right = {f["properties"]["osmId"]: f["geometry"]["coordinates"][0] for f in json.loads(CORRECTIONS_PATH.read_text(encoding="utf-8"))["features"]}
+    return [
+        {**el, "geometry": [{"lon": lon, "lat": lat} for lon, lat in right[key]]} if (key := f'{el["type"]}/{el["id"]}') in right else el
+        for el in elements
+    ]
+
+
+def import_footpaths(connections: list[dict], edge: Edge, elements: list[dict]) -> None:
+    footpaths = build_footpaths(elements, connections, edge)
     write_feature_collection(FOOTPATHS_PATH, footpaths)
     print(f"Wrote {len(footpaths)} footpaths to {FOOTPATHS_PATH.relative_to(REPO)}")
 
@@ -413,17 +479,20 @@ def main() -> int:
     parser.add_argument("--offline", action="store_true", help="reuse the cached Overpass responses")
     parser.add_argument("--footpaths", action="store_true", help="refresh only footpaths.geojson")
     args = parser.parse_args()
+    edge = Edge.load()
 
     if args.footpaths:
-        import_footpaths(json.loads(CONNECTIONS_PATH.read_text(encoding="utf-8"))["features"], args.offline)
+        ways = overpass_elements([footpaths_query(edge.box)], FOOTPATHS_CACHE_PATH, args.offline)
+        import_footpaths(json.loads(CONNECTIONS_PATH.read_text(encoding="utf-8"))["features"], edge, ways)
         return 0
 
-    response = overpass_response(overpass_query(), CACHE_PATH, args.offline)
+    elements = corrected(overpass_elements([overpass_query(edge.box)], CACHE_PATH, args.offline))
+    ways = overpass_elements([footpaths_query(edge.box)], FOOTPATHS_CACHE_PATH, args.offline)
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))["buildings"]
-    elements = response.get("elements", [])
     features, missing = build_features(inventory, elements)
     write_feature_collection(OUTPUT_PATH, features)
     entrances = build_entrances(elements, features)
+    entrances = sorted([*entrances, *doors_at_paths(ways, features, entrances)], key=lambda f: (f["properties"]["code"], f["properties"]["osmId"]))
     write_feature_collection(ENTRANCES_PATH, entrances)
     connections = build_connections(elements, features)
     write_feature_collection(CONNECTIONS_PATH, connections)
@@ -433,7 +502,7 @@ def main() -> int:
     with_doors = {f["properties"]["code"] for f in entrances}
     print(f"Wrote {len(entrances)} entrances on {len(with_doors)} buildings to {ENTRANCES_PATH.relative_to(REPO)}")
     print(f"Wrote {len(connections)} building-to-building connections to {CONNECTIONS_PATH.relative_to(REPO)}")
-    import_footpaths(connections, args.offline)
+    import_footpaths(connections, edge, ways)
     no_doors = sorted({e["code"] for e in inventory} - with_doors)
     if no_doors:
         print(f"No mapped entrances in OSM (survey needed): {', '.join(no_doors)}")

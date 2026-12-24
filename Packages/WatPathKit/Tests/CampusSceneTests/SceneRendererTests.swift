@@ -42,6 +42,20 @@ struct SceneRendererTests {
         #expect(Set(colors).count == 1)
     }
 
+    @Test func aTrainShowsAtTheStation() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
+        let renderer = try SceneRenderer(scene: scene, device: device), line = TrainLine(tracks: scene.tracks)
+        let stop = line.tracks[0].point(at: line.tracks[0].stop), camera = SceneCamera(projector(distance: 200, over: stop))
+        func image(_ trains: [Train], reveal: Double) throws -> [UInt8] {
+            try renderer.image(of: .init(camera: camera, reveal: reveal, trains: trains), width: Self.width, height: Self.height)
+        }
+        for reveal in [0.0, 1] {
+            #expect(try image([], reveal: reveal) != image(line.parked, reveal: reveal))
+            // Not on the map yet.
+            #expect(try image([], reveal: reveal) == image([Train(track: 0, distance: 0)], reveal: reveal))
+        }
+    }
+
     @Test func whatHidesTheWalkerDissolves() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
         let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 130, pitch: 70))

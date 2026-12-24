@@ -1,0 +1,7 @@
+{
+  "comment": "The ION light rail that runs through the 3D campus. tracks: one for each way it runs, over the OSM ways listed, in the order a train takes them. stop: about where the middle of a train stands at the station, [lon, lat].",
+  "tracks": [
+    { "name": "northbound", "stop": [-80.5414, 43.473381], "ways": ["way/1020715339", "way/1020715336", "way/39971661"] },
+    { "name": "southbound", "stop": [-80.5414, 43.473381], "ways": ["way/1341468935", "way/1341468933", "way/1341468932", "way/1020715335", "way/1020715337", "way/1341468930"] }
+  ]
+}

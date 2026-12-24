@@ -119,7 +119,13 @@ public enum PlaceReference: Hashable, Sendable, Codable {
 
 public struct Building: Sendable, Decodable, Identifiable {
     public enum Group: String, Sendable, Decodable {
+        /// Academic and shared buildings, East Campus included.
         case core
+        /// The university's own student housing.
+        case residence
+        /// The university colleges west of the creek.
+        case college
+        case service, transit
     }
 
     public var code: String

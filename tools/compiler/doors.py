@@ -2,16 +2,20 @@
 
 Doors get stable IDs from their OSM node ("MC-n123456") so overrides and photo
 folders survive re-imports. Names are generated from where the door sits on the
-building ("North main entrance") until someone surveys it and sets a real one.
+building ("North main entrance"), or from the hall it opens into where a place is made of several
+("Eby Hall entrance"), until someone surveys it and sets a real one.
 """
 
 from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from pathlib import Path
 
 from issues import Issue
+from shapely.affinity import scale
+from shapely.geometry import Point, Polygon
 
 # OSM entrance=* value -> our kind.
 KINDS = {"main": "main", "yes": "entrance", "secondary": "entrance", "exit": "exit", "staircase": "stairwell"}
@@ -96,15 +100,48 @@ def bearing(center: tuple[float, float], point: list[float]) -> float:
     return math.degrees(math.atan2(dx, dy)) % 360
 
 
-def assign_names(doors: list[dict], centers: dict[str, tuple[float, float]]) -> None:
-    """Names unnamed doors by direction, numbering clockwise where names repeat."""
+def named_parts(place: str, features: list[dict]) -> list[tuple[str, Polygon]]:
+    """The buildings that make up a place, each with what it's called within it: "Green Wing" for
+    United College's. It's empty for a part that has no name of its own, or only a short form of the
+    place's."""
+    parts = []
+    for feature in features:
+        name = feature["properties"].get("osmName") or ""
+        own = name.removeprefix(place).strip() if len(features) > 1 and name not in place else ""
+        parts.append((own, Polygon(feature["geometry"]["coordinates"][0])))
+    return parts
+
+
+def part_at(coordinate: list[float], parts: list[tuple[str, Polygon]]) -> tuple[str, Polygon]:
+    """The part a door is on."""
+    narrower = math.cos(math.radians(coordinate[1]))  # a degree east is shorter than a degree north
+    squeezed = lambda shape: scale(shape, narrower, 1, origin=(0, 0))
+    return min(parts, key=lambda part: squeezed(part[1]).distance(squeezed(Point(coordinate))))
+
+
+def assign_names(doors: list[dict], parts: dict[str, list[tuple[str, Polygon]]]) -> None:
+    """Names unnamed doors after the part of a place they're on, if that has a name, and otherwise by
+    direction. Where names repeat, they get both, and then numbers, clockwise."""
+    unnamed = [door for door in doors if not door["name"]]
+    spots = {}
+    for door in unnamed:
+        own = parts[door["building"]]
+        part, shape = part_at(door["coordinate"], own)
+        if not part:
+            shape = own[0][1]
+        angle = bearing(outline_center(list(shape.exterior.coords)), door["coordinate"])
+        spots[door["id"]] = part, angle, DIRECTIONS[int((angle + 22.5) // 45) % 8]
+    alone = Counter((door["building"], spots[door["id"]][0], door["kind"]) for door in unnamed)
     groups: dict[tuple[str, str], list[tuple[float, dict]]] = {}
-    for door in doors:
-        if door["name"]:
-            continue
-        angle = bearing(centers[door["building"]], door["coordinate"])
-        direction = DIRECTIONS[int((angle + 22.5) // 45) % 8]
-        name = f"{direction} {KIND_TITLES[door['kind']]}"
+    for door in unnamed:
+        part, angle, direction = spots[door["id"]]
+        title = KIND_TITLES[door["kind"]]
+        if not part:
+            name = f"{direction} {title}"
+        elif alone[door["building"], part, door["kind"]] == 1:
+            name = f"{part} {title}"
+        else:
+            name = f"{part} {direction.lower()} {title}"
         groups.setdefault((door["building"], name), []).append((angle, door))
     for (_, name), members in groups.items():
         members.sort(key=lambda m: m[0])

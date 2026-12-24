@@ -34,7 +34,7 @@ struct CampusRoutesTests {
     @Test func everyBuildingReachesEveryOtherAndTheNumbersAddUp() async throws {
         guard let router = try Self.loaded() else { return }
         let codes = router.graph.buildings.keys.sorted()
-        #expect(codes.count == 38)
+        #expect(codes.count == 64)
         try await withThrowingTaskGroup(of: Void.self) { group in
             for from in codes {
                 group.addTask {

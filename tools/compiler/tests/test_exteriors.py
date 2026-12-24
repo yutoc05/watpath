@@ -210,7 +210,7 @@ def test_mistakes_are_named():
 
 def test_the_real_exteriors_only_use_looks_that_exist():
     exteriors = json.loads((DATA / "exteriors.json").read_text())["buildings"]
-    known = [{"properties": {"code": code, "osmId": b["part"]}} for code, e in exteriors.items() for b in e["blocks"] if "part" in b]
+    known = [f for name in ("buildings", "parts") for f in json.loads((DATA.parent / f"osm/{name}.geojson").read_text())["features"]]
     assert scene_buildings.validate(exteriors, LOOKS, known, set(exteriors)) == []
 
 

@@ -67,7 +67,7 @@ def test_mistakes_say_where_they_are():
     with pytest.raises(ValueError, match="surroundings.json: a shed: .* hangs in the air"):
         drawn(design({"area": [0, 0, 4, 10], "top": 3}, {"area": [4, 0, 10, 10], "bottom": 3, "top": 6}))
     bad = [design({"top": 5, "look": "marble"}), design(osm=["way/7"]), design(outline=[[0, 0], [1, 0], [1, 1]])]
-    problems = surroundings.validate({"structures": bad}, [SHED], LOOKS)
+    problems = surroundings.validate({"structures": bad, "grounds": []}, [SHED], LOOKS)
     assert len(problems) == 4
     assert all(any(word in p for p in problems) for word in ("marble", "way/7", "needs either", "way/1 is described twice"))
 
@@ -84,3 +84,26 @@ def test_everything_around_the_campus_is_described_and_checks_out():
     assert surroundings.validate(real, features, LOOKS) == []
     mapped = {f["properties"]["osmId"] for name in ("landscape", "footpaths") for f in json.loads((DATA / f"osm/{name}.geojson").read_text())["features"]}
     assert set(real["ways"]) <= mapped
+
+
+def test_grounds_bring_the_paving_and_the_planting_osm_lacks():
+    lot = {
+        "note": "a lot", "at": ORIGIN, "bearing": 90, "conifers": 0,
+        "ground": [{"kind": "parking", "ring": [[0, 0], [60, 0], [60, 40], [0, 40]]}],
+        "rows": [{"line": [[5, 20], [55, 20]], "every": 10}], "clumps": [[80, 20, 8]], "trees": [[-5, 0]],
+    }
+    paving, trees = surroundings.add_grounds([lot], FRAME)
+    assert paving["parking"][0].area == pytest.approx(60 * 40, rel=0.01)
+    [bed] = paving["lawn"]  # what a row of trees stands in
+    assert bed.bounds[3] - bed.bounds[1] == pytest.approx(surroundings.BED, abs=0.1)
+    assert not any(conifer for _, conifer in trees)
+    row, clump, own = [t for t, _ in trees if bed.contains(t)], [t for t, _ in trees if t.x > 70], [t for t, _ in trees if t.x < 0]
+    assert (len(row), len(own)) == (5, 1) and len(clump) + 6 == len(trees) and len(clump) >= 3
+    assert surroundings.add_grounds([lot], FRAME)[1] == trees, "the same trees every time"
+
+
+def test_mistakes_in_the_grounds_say_where_they_are():
+    lot = {"note": "a lot", "ground": [{"kind": "lava", "ring": [[0, 0], [1, 0], [1, 1]]}, {"kind": "parking", "ring": [[0, 0], [9, 9], [9, 0], [0, 9]]}], "rows": [{"line": [[0, 0]], "every": 5}]}
+    problems = surroundings.validate({"structures": [], "grounds": [lot]}, [], LOOKS)
+    assert len(problems) == 3 and all(p.startswith("a lot") for p in problems)
+    assert all(any(word in p for p in problems) for word in ("lava", "crosses itself", "a row needs"))

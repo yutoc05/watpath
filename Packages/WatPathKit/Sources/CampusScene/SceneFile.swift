@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 2
+    public static let supportedVersion: UInt32 = 3
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
     /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
@@ -65,6 +65,8 @@ public struct SceneFile: Sendable {
         public var code: String
         /// Meters from the ground to the highest roof.
         public var height: Double
+        /// The same for each of its parts, in the campus bundle's order.
+        public var roofs: [Double]
         /// Index of the floor to open on.
         public var shown: Int
         /// Bottom to top. Only the ones there's anything to see on.
@@ -96,6 +98,17 @@ public struct SceneFile: Sendable {
         }
     }
 
+    /// A track of the light rail, in the direction its trains run.
+    public struct Track: Sendable, Decodable {
+        public var name: String
+        /// On the map plane, from a train's length before the edge of the map to as far past it.
+        public var points: [[Double]]
+        /// Meters along it: where it enters and leaves the map, and where the middle of a train stops.
+        public var enter: Double
+        public var leave: Double
+        public var stop: Double
+    }
+
     public struct Trees: Sendable, Decodable {
         public var offset: Int
         public var length: Int
@@ -116,6 +129,8 @@ public struct SceneFile: Sendable {
         var bridges: [Bridge]
         var patch: [[Double]]
         var trees: Trees
+        var tracks: [Track]
+        var highest: Double
     }
 
     public enum LoadError: Error, Equatable {
@@ -132,6 +147,9 @@ public struct SceneFile: Sendable {
     /// The edge of the illustrated campus, on the map plane.
     public let patch: [SIMD2<Double>]
     public let trees: Trees
+    public let tracks: [Track]
+    /// Meters to the top of the tallest thing there is, scenery included.
+    public let highest: Double
     private let payload: Data
 
     public init(_ data: Data) throws {
@@ -147,9 +165,12 @@ public struct SceneFile: Sendable {
         bridges = directory.bridges
         patch = directory.patch.map { SIMD2($0[0], $0[1]) }
         trees = directory.trees
+        tracks = directory.tracks
+        highest = directory.highest
         payload = data.dropFirst(start)
         let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside].flatMap { [$0.vertices, $0.indices] }
-        guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }) else { throw LoadError.truncated }
+        guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }),
+              tracks.allSatisfy({ $0.points.count > 1 && $0.points.allSatisfy { $0.count == 2 } }) else { throw LoadError.truncated }
         let runs = buildings.flatMap { b in b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run) } + bridges.map(\.run)
         guard runs.allSatisfy({ $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= meshes.inside.indexCount }) else { throw LoadError.truncated }
     }
@@ -163,9 +184,4 @@ public struct SceneFile: Sendable {
     }
 
     public var treeBytes: Data { bytes(Span(offset: trees.offset, length: trees.length)) }
-
-    /// How tall a building stands, for putting its label on its roof.
-    public func height(of code: String) -> Double {
-        buildings.first { $0.code == code }?.height ?? 0
-    }
 }

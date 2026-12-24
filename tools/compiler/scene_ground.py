@@ -1,4 +1,5 @@
-"""The ground: an illustrated campus with soft edges, laid over the plain map around it."""
+"""The ground: an illustrated campus, laid over the plain map around it and cut off clean where
+it ends."""
 
 from __future__ import annotations
 
@@ -10,37 +11,30 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 from shapely.prepared import prep
 
-# The campus patch reaches this far past the buildings on the map...
-MARGIN = 55.0
-# ...with gaps and notches narrower than twice this filled in...
-CLOSING = 130.0
-# ...and fades out over this many meters.
-FADE = 30.0
 WIDTHS = {
     "secondary": 13.0, "secondary_link": 8.0, "tertiary": 10.0, "tertiary_link": 7.0, "residential": 8.0,
     "unclassified": 8.0, "service": 5.0, "footway": 2.6, "path": 2.2, "cycleway": 3.2, "pedestrian": 4.5, "steps": 3.0,
 }
-RAIL_WIDTH = 2.6
+RAIL_WIDTH = 2.9
+RAILS = (0.72, 0.17)  # from the middle of the track, and how wide each one is drawn
 # Bottom to top. Each is drawn over the last, with no depth between them.
-ORDER = ("grass", "garden", "wood", "water", "pitch", "track", "parking", "plaza", "path", "steps", "service", "road", "rail")
+ORDER = ("grass", "garden", "wood", "water", "pitch", "track", "court", "sand", "parking", "plaza", "path", "steps", "service", "road", "rail")
 WOOD_SPACING = 8.5
 TREE_CLEARANCE = 1.6
-
-
-def campus_patch(outlines: list) -> Polygon:
-    near = unary_union([o.buffer(MARGIN) for o in outlines])
-    closed = near.buffer(CLOSING).buffer(-CLOSING)
-    whole = max(polygons(closed), key=lambda p: p.area)
-    return Polygon(whole.exterior).simplify(2.0).buffer(25).buffer(-25).simplify(0.5)
+# What pitches for these sports are made of, where it isn't grass.
+SURFACES = {"basketball": "court", "tennis": "court", "skateboard": "court", "beachvolleyball": "sand", "volleyball": "sand"}
 
 
 def add_ground(mesh: Mesh, patch: Polygon, landscape: list[dict], paving: dict[str, list], outlines: list, frame: MapFrame, colors: dict) -> dict:
     """Adds every kind of ground, mapped or `paving` of our own, and returns the shapes, for
-    planting trees around."""
+    planting trees around. A lawn of our own isn't drawn: it keeps the paving off the grass."""
     mesh.flat(patch, 0, rgb(colors["base"]))
+    lawns = unary_union(paving.get("lawn", []))
     shapes = {kind: list(own) for kind, own in paving.items()}
     for feature in landscape:
         kind, geometry = feature["properties"]["kind"], feature["geometry"]
+        if kind == "pitch":
+            kind = SURFACES.get((feature["properties"].get("sport") or "").split(";")[0], kind)
         if geometry["type"] == "Polygon":
             shapes.setdefault(kind, []).append(frame.polygon(geometry["coordinates"]))
         elif geometry["type"] == "LineString" and len(geometry["coordinates"]) > 1:
@@ -50,23 +44,27 @@ def add_ground(mesh: Mesh, patch: Polygon, landscape: list[dict], paving: dict[s
     merged = {}
     for kind in ORDER:
         shape = unary_union(shapes.get(kind, [])).intersection(patch).simplify(0.08)
+        if kind in ("parking", "plaza"):
+            shape = shape.difference(lawns)
         merged[kind] = shape
-        if kind in ("path", "road", "service", "pitch", "water"):  # a kerb, a touchline, a bank
+        if kind in ("path", "road", "service", "pitch", "court", "sand", "water"):  # a kerb, a touchline, a bank
             mesh.flat(shape.buffer(0.45, quad_segs=2).intersection(patch), 0, rgb(colors[f"{kind}Edge"]))
         mesh.flat(shape, 0, rgb(colors[kind]))
-        if kind == "pitch":
+        if kind == "rail":
+            tracks = [frame.line(f["geometry"]["coordinates"]) for f in landscape if f["properties"]["kind"] == "rail"]
+            rails = [track.offset_curve(side * RAILS[0]).buffer(RAILS[1] / 2, cap_style="flat") for track in tracks for side in (-1, 1)]
+            mesh.flat(unary_union(rails).intersection(patch), 0, rgb(colors["railEdge"]))
+        if inset := {"pitch": 2.0, "court": 0.9, "sand": 1.8}.get(kind):  # its lines
             for pitch in polygons(shape):
-                inner = pitch.buffer(-2.0, join_style="mitre")
+                inner = pitch.buffer(-inset, join_style="mitre")
                 mesh.flat(inner.difference(inner.buffer(-0.35, join_style="mitre")), 0, rgb(colors["pitchEdge"]))
     mesh.skirt(built, 3.2, 0, (38, 44, 66), 105)
-    # The edge of the patch: the same green, going clear.
-    mesh.skirt(patch, FADE, 0, rgb(colors["base"]), 255)
     return merged
 
 
-def plant_trees(landscape: list[dict], ground: dict, patch: Polygon, built, frame: MapFrame) -> list[tuple[float, float, float, float]]:
-    """(x, y, size, kind + a random fraction) for each tree: every one OSM has, and enough to
-    fill the woods, which it maps only as areas."""
+def plant_trees(landscape: list[dict], planted: list[tuple[Point, bool]], ground: dict, patch: Polygon, built, frame: MapFrame) -> list[tuple[float, float, float, float]]:
+    """(x, y, size, kind + a random fraction) for each tree: every one OSM has, those
+    `planted` where it has none, and enough to fill the woods, which it maps only as areas."""
     clear = prep(patch.buffer(-2).difference(unary_union([built.buffer(TREE_CLEARANCE), *(ground[k] for k in ("road", "service", "parking", "water", "rail"))])))
     trees = []
     for feature in landscape:
@@ -79,6 +77,9 @@ def plant_trees(landscape: list[dict], ground: dict, patch: Polygon, built, fram
             trees.append((x, y, rng.uniform(0.8, 1.25), (1 if conifer else 0) + rng.random() * 0.99))
     rng = random.Random(7)
     paths = prep(ground["path"].buffer(1.0))
+    for spot, conifer in planted:
+        if clear.contains(spot) and not paths.contains(spot):
+            trees.append((spot.x, spot.y, rng.uniform(0.8, 1.25), (1 if conifer else 0) + rng.random() * 0.99))
     for wood in polygons(ground["wood"]):
         x0, y0, x1, y1 = wood.bounds
         inside = prep(wood)

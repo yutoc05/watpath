@@ -19,18 +19,20 @@ struct SceneFileTests {
         return data + Data(json.utf8) + Data(count: payload)
     }
 
-    private func directory(treeBytes: Int, stairIndices: Int = 6) -> String {
+    private func directory(treeBytes: Int, stairIndices: Int = 6, track: String = "[[0,0],[0,100]]") -> String {
         let empty = #"{"vertices":{"offset":0,"length":0},"indices":{"offset":0,"length":0},"vertexCount":0,"indexCount":0}"#
         let inside = #"{"vertices":{"offset":0,"length":0},"indices":{"offset":0,"length":0},"vertexCount":0,"indexCount":18}"#
         let floors = #"[{"name":"2","z":-0.6,"own":{"start":0,"count":6},"under":{"start":0,"count":0}},{"name":"3","z":3.5,"own":{"start":6,"count":3},"under":{"start":9,"count":3}}]"#
         return #"{"meshes":{"ground":\#(empty),"outside":\#(empty),"surroundings":\#(empty),"inside":\#(inside)},"looks":[],"#
-            + #""buildings":[{"code":"MC","height":24.5,"shown":1,"floors":\#(floors),"stairs":[{"from":0,"start":12,"count":\#(stairIndices)}]}],"#
-            + #""bridges":[{"id":"MC-QNC","z":3.5,"ends":[{"building":0,"floor":1}],"start":0,"count":3}],"patch":[[0,0],[1,0],[1,1]],"trees":{"offset":0,"length":\#(treeBytes),"count":1}}"#
+            + #""buildings":[{"code":"MC","height":24.5,"roofs":[24.5,9],"shown":1,"floors":\#(floors),"stairs":[{"from":0,"start":12,"count":\#(stairIndices)}]}],"#
+            + #""bridges":[{"id":"MC-QNC","z":3.5,"ends":[{"building":0,"floor":1}],"start":0,"count":3}],"patch":[[0,0],[1,0],[1,1]],"highest":80.4,"#
+            + #""tracks":[{"name":"north","points":\#(track),"enter":10,"leave":90,"stop":50}],"trees":{"offset":0,"length":\#(treeBytes),"count":1}}"#
     }
 
     @Test func readsWhatItLists() throws {
         let scene = try SceneFile(file(json: directory(treeBytes: 16), payload: 16))
-        #expect(scene.height(of: "MC") == 24.5 && scene.height(of: "nowhere") == 0)
+        #expect(scene.buildings[0].height == 24.5 && scene.buildings[0].roofs == [24.5, 9] && scene.highest == 80.4)
+        #expect(scene.tracks.map(\.name) == ["north"] && scene.tracks[0].stop == 50)
         #expect(scene.treeBytes.count == 16 && scene.patch.count == 3)
         #expect(scene.buildings[0].floors.map(\.name) == ["2", "3"] && scene.buildings[0].floors[1].own == .init(start: 6, count: 3))
         #expect(scene.buildings[0].stairs[0].run == .init(start: 12, count: 6))
@@ -44,12 +46,15 @@ struct SceneFileTests {
         #expect(throws: SceneFile.LoadError.truncated) { try SceneFile(file(json: directory(treeBytes: 0)).dropLast(20)) }
         // More of the inside than there is.
         #expect(throws: SceneFile.LoadError.truncated) { try SceneFile(file(json: directory(treeBytes: 0, stairIndices: 7))) }
+        // A track that goes nowhere.
+        #expect(throws: SceneFile.LoadError.truncated) { try SceneFile(file(json: directory(treeBytes: 0, track: "[[0,0]]"))) }
     }
 
     @Test func theCampusHasEveryBuilding() throws {
         guard let scene = try compiledScene() else { return }
-        #expect(scene.buildings.count == 38)
-        #expect(scene.buildings.allSatisfy { (3...60).contains($0.height) })
+        #expect(scene.buildings.count == 64)
+        #expect(scene.buildings.allSatisfy { (3...60).contains($0.height) && $0.roofs.max() ?? 0 <= $0.height })
+        #expect(scene.tracks.count == 2 && scene.highest >= scene.buildings.map(\.height).max() ?? 0)
         #expect(scene.buildings.allSatisfy { $0.floors.indices.contains($0.shown) && $0.floors[$0.shown].own.count > 0 })
         #expect(scene.buildings.allSatisfy { building in zip(building.floors, building.floors.dropFirst()).allSatisfy { $0.z < $1.z } })
         for mesh in [scene.meshes.ground, scene.meshes.outside, scene.meshes.surroundings, scene.meshes.inside] {
