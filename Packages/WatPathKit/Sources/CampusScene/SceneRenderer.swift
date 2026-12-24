@@ -367,6 +367,9 @@ public final class SceneRenderer {
         encoder.setDepthStencilState(solidDepth)
         if reveal > 0 {
             let seen = pieces(cutaway, rise: frame.camera.wallScale).filter { frame.camera.canSee($0.box) }
+            // The two sides of an outer wall are in the same place: the outside wins. (Pulling the
+            // outside forward instead would bring walls seen edge-on through the roofs over them.)
+            encoder.setDepthBias(2, slopeScale: 1, clamp: 0)
             encoder.setRenderPipelineState(coverPipeline)
             drawInside(.cover, of: seen, with: encoder)
             // What stands between the camera and the walker dissolves, as does a floor arriving.
@@ -378,13 +381,11 @@ public final class SceneRenderer {
             drawInside(.solid, of: seen.filter(hasHoles), with: encoder)
             encoder.setRenderPipelineState(shadePipeline)
             drawInside(.shade, of: seen, with: encoder)
+            encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
         }
         if reveal < 1 {
             encoder.setRenderPipelineState(reveal > 0 || frame.walker != nil ? outsidePipeline.holed : outsidePipeline.solid)
-            // The two sides of an outer wall are in the same place: the outside wins.
-            encoder.setDepthBias(-2, slopeScale: -1, clamp: 0)
             Self.draw(outside, with: encoder)
-            encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
             encoder.setRenderPipelineState(frame.walker != nil ? treePipeline.holed : treePipeline.solid)
             encoder.setVertexBuffer(trees, offset: 0, index: 4)
             if treeCount > 0 { Self.draw(treeShape, rise: 1 - reveal, instances: treeCount, with: encoder) }

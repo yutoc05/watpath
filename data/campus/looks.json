@@ -57,7 +57,14 @@
     "limeBands": {"style": "ribbon", "wall": "#DCDDD9", "trim": "#BFD857", "glass": "#4F7F8C", "bay": 3.0, "storey": 4.4, "window": [0.96, 0.34]},
     "louvre": {"style": "seams", "wall": "#8C929A", "trim": "#6B727B", "glass": "#6B727B", "bay": 1.6, "storey": 4.0, "window": [0, 0]},
     "seams": {"style": "seams", "wall": "#6C747B", "trim": "#4E565D", "glass": "#4E565D", "bay": 1.5, "storey": 4.0, "window": [0, 0]},
-    "shedMetal": {"style": "seams", "wall": "#DCD8CD", "trim": "#C4BFB2", "glass": "#8FD0BC", "bay": 2.6, "storey": 14.0, "window": [0, 0]}
+    "shedMetal": {"style": "seams", "wall": "#DCD8CD", "trim": "#C4BFB2", "glass": "#8FD0BC", "bay": 2.6, "storey": 14.0, "window": [0, 0]},
+    "blackSeams": {"style": "seams", "wall": "#363A40", "trim": "#22252A", "glass": "#5E7F92", "bay": 1.6, "storey": 5.0, "window": [0, 0]},
+    "shingle": {"style": "ribbon", "wall": "#7A5B4F", "trim": "#735549", "glass": "#7A5B4F", "bay": 3.0, "storey": 1.6, "window": [0, 0]},
+    "farmhouse": {"style": "punched", "wall": "#EEF0EC", "trim": "#D5D6CF", "glass": "#4F6470", "bay": 2.8, "storey": 2.9, "window": [0.34, 0.46]},
+    "dottedTiles": {"style": "slits", "wall": "#D3DAC6", "trim": "#D3DAC6", "glass": "#5E7F6B", "bay": 0.9, "storey": 0.8, "window": [0.34, 0.34]},
+    "redShingle": {"style": "ribbon", "wall": "#99665B", "trim": "#905F55", "glass": "#99665B", "bay": 3.0, "storey": 1.6, "window": [0, 0]},
+    "shopfront": {"style": "punched", "wall": "#B7A08A", "trim": "#7C6A5B", "glass": "#4F636C", "bay": 4.6, "storey": 3.1, "window": [0.78, 0.66]},
+    "pinholes": {"style": "punched", "wall": "#EDF0F0", "trim": "#D3D9DA", "glass": "#4E5F6C", "bay": 3.8, "storey": 4.6, "window": [0.28, 0.3]}
   },
   "interiors": {
     "default": {"floor": "#F3E7D0", "floor2": "#E9DABD", "pattern": "tiles", "wall": "#D9B98F", "room": "#75695A", "stairs": "#F08A3C"},

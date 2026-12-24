@@ -26,6 +26,22 @@ struct SceneRendererTests {
         #expect(alphas.allSatisfy { $0 == 255 })
     }
 
+    /// From straight above, walls are thinner than a pixel, and easy to draw at the wrong depth.
+    @Test func wallsUnderARoofStayHidden() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
+        let renderer = try SceneRenderer(scene: scene, device: device)
+        // A bare stretch of the new mathematics building's roof, over walls set back underneath.
+        let camera = SceneCamera(projector(distance: 200, over: SIMD2(45.7, 86.2)))
+        let pixels = try renderer.image(of: .init(camera: camera, reveal: 0), width: Self.width, height: Self.height)
+        let colors = (-6...6).flatMap { y in
+            (-6...6).map { x in
+                let start = 4 * ((Self.height / 2 + y) * Self.width + Self.width / 2 + x)
+                return Array(pixels[start..<start + 4])
+            }
+        }
+        #expect(Set(colors).count == 1)
+    }
+
     @Test func whatHidesTheWalkerDissolves() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
         let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 130, pitch: 70))

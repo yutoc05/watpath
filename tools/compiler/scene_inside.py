@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import shapely
 import strips
-from arms import polygons
+from arms import polygons, snapped
 from scene_mesh import COVER, FACADE, STEP, MapFrame, Mesh, mix, rgb
 from shapely import set_precision
 from shapely.geometry import LineString, MultiLineString, Point, Polygon
@@ -533,7 +533,7 @@ def opening_below(storey: Storey, walk):
     hole = unary_union(storey.voids).intersection(storey.body)
     both = unary_union([hole, walk])
     gaps = both.buffer(BY_OPENING, join_style="mitre").buffer(-BY_OPENING, join_style="mitre").difference(both)
-    hole = unary_union([hole, gaps.intersection(hole.buffer(2 * BY_OPENING + 0.05, join_style="mitre"))])
+    hole = unary_union([snapped(hole), snapped(gaps.intersection(hole.buffer(2 * BY_OPENING + 0.05, join_style="mitre")))])
     hole = unary_union([hole, *(s.shape for s in storey.down if s.shape.buffer(0.1).intersection(hole).area > 0.3)])
     lanes = unary_union(storey.lanes)
     ledges = [p for p in polygons(walk.difference(hole)) if p.area < LEDGE and p.distance(hole) < 0.05 and not p.intersects(lanes)]
@@ -774,4 +774,4 @@ def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, lo
     mesh.walls(shell, z, z + WALL, side, shade=(170, 255))
     mesh.flat(shell, z + WALL, mix(side, WHITE, 0.6))
     if kind == "bridge" and z > DECK + 0.5:
-        mesh.walls(unary_union([deck, shell]).buffer(0.01), z - DECK, z, mix(trim, BLACK, 0.2))
+        mesh.walls(unary_union([snapped(deck), snapped(shell)]).buffer(0.01), z - DECK, z, mix(trim, BLACK, 0.2))

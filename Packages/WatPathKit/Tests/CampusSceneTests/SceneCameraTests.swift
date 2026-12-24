@@ -5,9 +5,10 @@ import Testing
 
 private let center = GeoCoordinate(latitude: 43.472, longitude: -80.544)
 
-func projector(distance: Double = 600, heading: Double = 0, pitch: Double = 0, anchor: SIMD2<Double> = .zero) -> PinholeProjector {
+/// Looks at `spot`, in meters from the campus's middle.
+func projector(distance: Double = 600, heading: Double = 0, pitch: Double = 0, anchor: SIMD2<Double> = .zero, over spot: SIMD2<Double> = .zero) -> PinholeProjector {
     PinholeProjector(
-        state: MapCameraState(center: center, distance: distance, heading: heading, pitch: pitch),
+        state: MapCameraState(center: MapPlane(origin: center).coordinate(fromPlanar: spot), distance: distance, heading: heading, pitch: pitch),
         plane: MapPlane(origin: center),
         model: .measured,
         viewportSize: SIMD2(390, 844),

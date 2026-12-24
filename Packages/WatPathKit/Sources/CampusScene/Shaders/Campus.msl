@@ -257,9 +257,12 @@ fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[
     return float4(mix(c, HONEY * 1.5, edge), 1);
 }
 
-fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
+fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                     constant Look *looks [[buffer(3)]], depth2d<float> map [[texture(0)]]) {
     float3 n = normalize(in.normal);
-    float3 c = lit(in.color.rgb, n, shadow(in.world, n, u.sunOutside, map, u.options.w), u.sun.xyz) * in.shade;
+    float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, 0);
+    float grounded = 0.80 + 0.20 * saturate(in.world.z / 5.0);
+    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map, u.options.w), u.sun.xyz) * grounded * in.shade;
     return float4(mix(c, NIGHT * 2.2, u.options.x), 1);
 }
 

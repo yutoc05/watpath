@@ -1,6 +1,6 @@
 # ADR-005: One 3D campus, whole or cut open
 
-*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Supersedes [ADR-002](002-flat-path-map.md)*
+*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings 2026-12-24 · Supersedes [ADR-002](002-flat-path-map.md)*
 
 ## Context
 
@@ -38,7 +38,8 @@ wrong way.
 |---|---|
 | Exteriors | `data/campus/exteriors.json`: every building as blocks, roofs and details in its own frame, by eye from photos and aerial views. Always within OpenStreetMap's outline, unless a block says otherwise |
 | Bridges | `data/campus/bridges.json`: each one's bands of wall and glass, roof and legs, the same way. Where they run comes from `connections.json` |
-| Lawns, paths, water, trees | OpenStreetMap |
+| The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Two are newer than the map, so they bring their own |
+| Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away (also in `surroundings.json`) |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
 | Halls, doors and stairs, on 148 floors in all 38 buildings | `data/campus/plans.geojson`, traced from UW's floor plans by `tools/floor_plans` |
@@ -102,11 +103,27 @@ as they're no use without the plans.
   map does, so the scene sits inside the map view, just under them. Once the buildings are
   fully open it covers everything, and moves above the map so navigation can hide MapKit
   ([ADR-004](004-navigation.md)).
+- **Buildings leave room for the paths under them.** An overhang is described as one (`open`), with
+  whatever stands under it after it. The compiler rejects a block on the ground with a mapped path
+  or road through it. It also rejects one that hangs in the air without saying so, and one that never
+  shows because it's covered, off the outline or too small.
+- **What isn't ours is drawn just as carefully, and is only scenery** (`surroundings.py`): the
+  smokestack, Graduate House, the shops at the plaza. It has no name, and can't be tapped, searched
+  for or routed to. The Path Map keeps its footprint, except where it crosses over halls or paths.
+  The compiler lists any building nobody has described, and draws it as a pale block.
+- **The campus is drawn as it is now, and slightly ahead.** The newest aerial photos are from August
+  2025, and some views are years older, so exteriors were also checked against the university's news.
+  Math 4 and the eye institute's wing of Optometry open in 2027. They're drawn finished, from the
+  published designs.
 - **No two outside surfaces are in the same place**, because they flicker as the camera moves. Blocks
   that overlap are cut along each other, scraps too thin to be anything go to the block beside
   them, roofs at one height are one roof, and panels follow the wall behind them. What a cut leaves
   of a panel is cleaned of edges with no width, which would be walls in the plane of the new one, and
-  a panel's hidden back isn't drawn, as it would lie on the wall next door.
+  a panel's hidden back isn't drawn, as it would lie on the wall next door. The inside of an outer
+  wall is in the same place as its outside, so the inside is pushed back a hair as it's drawn.
+  Pulling the outside forward instead brought walls seen edge-on through the roofs over them.
+- **Shapes are put on a grid of a tenth of a millimeter before they're joined** (`snapped` in
+  `arms.py`). Joining two that agree along an edge to all but the last digit can lose one of them.
 - **Nor do two buildings' floors take the same ground.** A floor that's walled in around stairs
   standing past its outline takes that much from the floor next door (`settle` in `scene.py`).
 - **A bridge ends at the walls it meets** (`scene_bridges.py`), whatever angle they're at, or where a
@@ -149,7 +166,7 @@ as they're no use without the plans.
 
 `tools/scene_preview` draws any view of the scene to a PNG on a Mac, in a moment. Looking at the
 whole campus hides most mistakes in a trace. Every floor was checked at 95 m, about as close as
-MapKit lets anyone zoom, and every exterior beside an aerial view of the real building.
+MapKit lets anyone zoom, and every exterior from four sides, beside an aerial view of the real building.
 
 ## On an iPhone 12
 

@@ -3,7 +3,7 @@
 
 Writes, all generated and one feature per line:
 - data/osm/parts.geojson      every building's 3D parts: height in levels, colors, materials
-- data/osm/surroundings.geojson  other buildings near campus, drawn as plain blocks
+- data/osm/surroundings.geojson  other buildings near campus, which surroundings.json describes
 - data/osm/landscape.geojson  lawns, woods, water, roads, paths, parking, pitches, trees
 - data/osm/rooms.geojson      mapped rooms, halls and stairs inside in-scope buildings
 

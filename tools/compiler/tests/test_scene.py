@@ -18,7 +18,7 @@ LOOK = {"style": "punched", "wall": "#B9714F", "trim": "#EADBC8", "glass": "#5E8
 INSIDE = {"floor": "#F3E7D0", "floor2": "#E9DABD", "pattern": "tiles", "wall": "#D9B98F", "room": "#75695A", "stairs": "#F08A3C"}
 LOOKS = {
     **{k: v for k, v in json.loads(LOOKS_PATH.read_text()).items() if k not in ("looks", "interiors", "buildings")},
-    "looks": {"brick": LOOK, "curtain": {**LOOK, "style": "curtain"}},
+    "looks": {"brick": LOOK, "curtain": {**LOOK, "style": "curtain"}, "plain": {**LOOK, "style": "plain"}},
     "interiors": {"default": INSIDE},
     "buildings": {},
 }
@@ -46,14 +46,14 @@ def polygon(ring, **properties):
 BRIDGE = {"width": 4, "bottom": 3, "bands": [{"up": 3, "wall": "#CC4444"}], "roof": {"up": 0.4, "wall": "#FFFFFF"}, "legs": {"kind": "round", "wall": "#FFFFFF", "at": [0.5]}}
 
 
-def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=()):
+def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scenery=None, landscape=()):
     """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
     levels = [("AA", "2"), ("BB", "2")]
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": [], "surroundings": list(surroundings)}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": []}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     return scene.build_scene({"origin": ORIGIN}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
@@ -78,9 +78,20 @@ def test_the_file_holds_every_buffer_it_lists():
 
 
 def test_a_bridge_mapped_again_as_a_building_is_drawn_once():
-    count = lambda *shapes: read(built(surroundings=shapes)[0])[0]["meshes"]["surroundings"]["indexCount"]
-    assert count(polygon([(41, 18.5), (59, 18.5), (59, 21.5), (41, 21.5), (41, 18.5)])) == 0
-    assert count(polygon(square(45, 45, 12))) > 0
+    count = lambda shape: read(built(surroundings=[polygon(shape, osmId="way/9")])[0])[0]["meshes"]["surroundings"]["indexCount"]
+    assert count([(41, 18.5), (59, 18.5), (59, 21.5), (41, 21.5), (41, 18.5)]) == 0
+    assert count(square(45, 45, 12)) > 0
+
+
+def path(*points, osm_id="way/1", kind="path"):
+    return {"type": "Feature", "properties": {"kind": kind, "class": "footway", "osmId": osm_id}, "geometry": {"type": "LineString", "coordinates": lonlat(points)}}
+
+
+def test_a_path_through_a_wall_is_a_mistake():
+    with pytest.raises(ValueError, match="way/1 runs 39 m through"):
+        built(landscape=[path((-10, 20), (50, 20))])
+    # Up to a door, past a corner, and under the bridge.
+    built(landscape=[path((-10, 20), (15, 20)), path((-2, 38), (2, 42)), path((50, -10), (50, 50))])
 
 
 def test_looks_are_checked():

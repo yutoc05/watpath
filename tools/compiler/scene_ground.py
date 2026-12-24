@@ -34,10 +34,11 @@ def campus_patch(outlines: list) -> Polygon:
     return Polygon(whole.exterior).simplify(2.0).buffer(25).buffer(-25).simplify(0.5)
 
 
-def add_ground(mesh: Mesh, patch: Polygon, landscape: list[dict], outlines: list, frame: MapFrame, colors: dict) -> dict:
-    """Adds every kind of ground and returns the shapes, for planting trees around."""
+def add_ground(mesh: Mesh, patch: Polygon, landscape: list[dict], paving: dict[str, list], outlines: list, frame: MapFrame, colors: dict) -> dict:
+    """Adds every kind of ground, mapped or `paving` of our own, and returns the shapes, for
+    planting trees around."""
     mesh.flat(patch, 0, rgb(colors["base"]))
-    shapes: dict[str, list] = {}
+    shapes = {kind: list(own) for kind, own in paving.items()}
     for feature in landscape:
         kind, geometry = feature["properties"]["kind"], feature["geometry"]
         if geometry["type"] == "Polygon":

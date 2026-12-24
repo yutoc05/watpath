@@ -18,6 +18,7 @@ import scene_bridges
 import scene_buildings
 import scene_ground
 import scene_inside
+import surroundings
 from issues import Issue
 from plans import Floor, Plans
 from scene_mesh import MapFrame, Mesh, rgb
@@ -30,8 +31,13 @@ STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb"
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
 # Floor patterns follow the wall styles in the shader's numbering.
 FLOOR_BASE = 16
+# A path under anything lower than this, and higher than that, is blocked by it, unless it only
+# grazes a corner.
+HEADROOM = 2.4
+KNEE = 0.6
+GRAZE = 0.5
+MIN_RUN = 3.0
 PLAIN_LOOK = {"style": 0, "wall": [255, 255, 255], "trim": [255, 255, 255], "glass": [255, 255, 255], "window": [0, 0]}
-SURROUNDINGS_LEVELS = 2
 
 
 def validate(looks: dict, exteriors: dict, parts: list[dict], codes: set[str]) -> list[Issue]:
@@ -155,6 +161,25 @@ def standing_on(outlines: dict, storeys: dict[str, dict[str, scene_inside.Storey
     return over
 
 
+def run_through(landscape: list[dict], blocks: list[scene_buildings.Block], frame: MapFrame) -> list[tuple[str, float, scene_buildings.Block]]:
+    """Mapped roads and paths that go in one side of something on the ground and out of another,
+    as (id, how far, what it goes through). People walk there, so whatever's above must be open
+    underneath. One that ends inside leads to a door or a garage."""
+    low = [b for b in blocks if b.bottom < HEADROOM and b.peak > KNEE]
+    solid = unary_union([b.shape for b in low]).buffer(-GRAZE)
+    found = []
+    for feature in landscape:
+        if feature["geometry"]["type"] != "LineString":
+            continue
+        way = frame.line(feature["geometry"]["coordinates"])
+        inside = way.intersection(solid)
+        for piece in getattr(inside, "geoms", [inside]):
+            if piece.length > MIN_RUN and not {way.coords[0], way.coords[-1]} & {piece.coords[0], piece.coords[-1]}:
+                middle = piece.interpolate(0.5, normalized=True)
+                found.append((feature["properties"]["osmId"], piece.length, min(low, key=lambda b: b.shape.distance(middle))))
+    return found
+
+
 def build_scene(
     campus: dict,
     buildings: list[dict],
@@ -183,16 +208,8 @@ def build_scene(
     ways = unary_union([line.buffer(sources["bridges"].get(c["id"], {}).get("width", 0) / 2) for c in crossings if c["kind"] == "bridge" for line in c["lines"]])
     tunnels = unary_union([line.buffer(scene_inside.CONNECTION_WIDTH / 2 + 0.4, cap_style="flat", join_style="mitre") for c in crossings if c["z"] < -0.3 for line in c["lines"]])
     ground, outside, around, inside = Mesh(), Mesh(), Mesh(), Mesh()
-    others = []
-    for feature in sources["surroundings"]:
-        shape = frame.polygon(feature["geometry"]["coordinates"]).difference(built.buffer(0.3))
-        if patch.contains(shape.centroid) and shape.area > 12 and shape.intersection(spans).area < shape.area / 2:
-            others.append((shape, feature["properties"]))
-    pale, pale_roof = rgb(looks["surroundings"]["wall"]), rgb(looks["surroundings"]["roof"])
-    for shape, properties in others:
-        bottom, top = scene_buildings.massing(properties, 3.3, SURROUNDINGS_LEVELS)
-        around.walls(shape, bottom, top, pale, shade=(215, 255))
-        around.flat(shape, top, pale_roof)
+    found = surroundings.mapped(sources["surroundings"], patch, built, spans, frame)
+    others, paving, undescribed = surroundings.add_surroundings(around, outside, sources["scenery"], found, built, looks, look_index, frame)
 
     flat_lines = [frame.line(c) for c in corridors]
     directory, sourcing, blocks = [], {}, []
@@ -205,7 +222,10 @@ def build_scene(
     for index, b in enumerate(buildings):
         code, outline = b["code"], outlines[b["code"]]
         exterior = sources["exteriors"][code]
-        height, own = scene_buildings.add_building(outside, index, outline.difference(hidden.get(code, Polygon())), of(sources["parts"], code), exterior, looks, look_index, frame, ways)
+        try:
+            height, own = scene_buildings.add_building(outside, index, outline.difference(hidden.get(code, Polygon())), of(sources["parts"], code), exterior, looks, look_index, frame, ways)
+        except ValueError as problem:
+            raise ValueError(f"exteriors.json: {code}: {problem}") from None
         blocks += own
         storeys = floors_of[code]
         names = list(storeys)
@@ -264,10 +284,14 @@ def build_scene(
                 stairs.append({"from": names.index(name), **next(run)})
         directory.append({"code": code, "height": round(height, 2), "shown": names.index(b["shown"]), "floors": floors, "stairs": stairs})
 
+    for osm_id, length, block in run_through(sources["landscape"], [*blocks, *others], frame):
+        raise ValueError(f"{osm_id} runs {length:.0f} m through a block that stands on the ground: {json.dumps(block.spec)}")
+
     # Buildings darken the ground they stand on, but not what's only underneath them.
     standing = unary_union([b.shape for b in blocks if b.bottom < 0.5])
     raised = unary_union([b.shape for b in blocks if b.bottom >= 0.5]).difference(standing)
-    ground_shapes = scene_ground.add_ground(ground, patch, sources["landscape"], [scene_buildings.opened(built.difference(raised)), *(s for s, _ in others)], frame, looks["ground"])
+    beside = [b.shape for b in others if b.bottom < 0.5]
+    ground_shapes = scene_ground.add_ground(ground, patch, sources["landscape"], paving, [scene_buildings.opened(built.difference(raised)), *beside], frame, looks["ground"])
 
     numbers = {b["code"]: i for i, b in enumerate(directory)}
     bridges = []
@@ -292,7 +316,7 @@ def build_scene(
             if name in known:
                 ends.append({"building": numbers[code], "floor": known.index(name)})
         bridges.append({"id": crossing["id"], "z": crossing["z"], "ends": ends, **next(run)})
-    trees = scene_ground.plant_trees(sources["landscape"], ground_shapes, patch, unary_union([built, *(s for s, _ in others)]), frame)
+    trees = scene_ground.plant_trees(sources["landscape"], ground_shapes, patch, unary_union([built, *(b.shape for b in others)]), frame)
 
     meshes = {"ground": ground, "outside": outside, "surroundings": around, "inside": inside}
     blobs: list[bytes] = []
@@ -312,5 +336,5 @@ def build_scene(
     text = json.dumps(header, separators=(",", ":")).encode()
     text += b" " * (-(16 + len(text)) % 16)
     data = MAGIC + struct.pack("<III", VERSION, len(text), 0) + text + b"".join(blobs)
-    stats = {"triangles": {n: len(m.indices) // 3 for n, m in meshes.items()}, "trees": len(trees), "bytes": len(data), "sources": sourcing}
+    stats = {"triangles": {n: len(m.indices) // 3 for n, m in meshes.items()}, "trees": len(trees), "bytes": len(data), "sources": sourcing, "undescribed": undescribed}
     return data, stats

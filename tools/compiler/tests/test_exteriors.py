@@ -4,8 +4,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import scene_buildings
+from arms import snapped
 from scene_mesh import MapFrame, Mesh
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 DATA = Path(scene_buildings.__file__).parents[2] / "data/campus"
@@ -96,6 +97,19 @@ def test_a_slope_climbs_the_way_it_says():
     assert south == pytest.approx(6, abs=0.05) and north == pytest.approx(10, abs=0.05)
 
 
+def test_a_slope_can_climb_at_any_angle():
+    corners, _ = built({"top": 6, "shape": "slope", "rise": 4, "toward": 45})
+    height = lambda x, y: corners[np.hypot(corners[:, 0] - x, corners[:, 1] - y) < 0.1][:, 2].max()
+    assert height(0, 0) == pytest.approx(6, abs=0.05) and height(40, 20) == pytest.approx(10, abs=0.05)
+    assert 6.5 < height(40, 0) < 9.5 and 6.5 < height(0, 20) < 9.5
+
+
+def test_a_hip_can_end_in_a_ridge():
+    corners, _ = built({"top": 6, "shape": "hip", "rise": 4, "to": [0.6, 0.05]})
+    ridge = corners[corners[:, 2] > 9.9]
+    assert np.ptp(ridge[:, 0]) == pytest.approx(24, abs=0.5) and np.ptp(ridge[:, 1]) == pytest.approx(1, abs=0.5)
+
+
 def test_a_panel_moves_onto_the_wall_beside_it():
     blocks = layout({"top": 12})
     meant = LineString([(X + 5, Y - 1), (X + 15, Y - 1)])
@@ -146,6 +160,34 @@ def test_a_block_open_underneath_stands_only_on_its_piers():
     assert under(12, 10) == [(5, 12)] and under(14.6, 2.6) == [(5, 12), (0, 5)] and under(5, 10) == [(0, 12)]
 
 
+def test_nothing_is_left_above_a_block_open_underneath():
+    # A tower's lowest floors, then the passage cut through all of them.
+    blocks = layout({"top": 12}, {"bottom": 12, "top": 20}, {"area": [10, 0, 20, 20], "bottom": 5, "top": 9, "open": True})
+    over = lambda x: sorted((b.bottom, b.top) for b in blocks if b.shape.contains(Point(X + x, Y + 10)))
+    assert over(15) == [(5, 9), (12, 20)] and over(5) == [(0, 12), (12, 20)]
+
+
+def test_a_court_is_open_to_the_sky():
+    blocks = layout({"top": 12}, {"bottom": 12, "top": 20}, {"area": [10, 5, 20, 15], "top": 1, "court": True})
+    assert [(b.bottom, b.top) for b in blocks if b.shape.contains(Point(X + 15, Y + 10))] == [(0, 1)]
+
+
+def test_a_block_with_nothing_under_it_is_a_mistake():
+    shelf = {"area": [10, 0, 20, 20], "bottom": 5, "top": 9}
+    with pytest.raises(ValueError, match="hangs in the air"):
+        built({"area": [0, 0, 10, 20], "top": 12}, shelf)
+    built({"area": [0, 0, 10, 20], "top": 12}, {**shelf, "open": True})
+    built({"area": [0, 0, 20, 20], "top": 5}, shelf)
+    # Eaves and other thin things can.
+    built({"area": [0, 0, 10, 20], "top": 12}, {**shelf, "top": 5.4})
+
+
+def test_a_block_that_never_shows_is_a_mistake():
+    for lost in ({"area": [5, 5, 10, 10], "top": 4}, {"area": [90, 0, 99, 9], "top": 4}, {"circle": [5, 5, 0.4], "top": 4}):
+        with pytest.raises(ValueError, match="nothing shows"):
+            built(lost, {"top": 12})
+
+
 def test_a_buttress_makes_way_for_a_bridge():
     ribs = {"ribs": [0, 0, 40, 0], "every": 10, "bottom": 0, "top": 10}
     spec, names = exterior({"top": 12}, ribs), {name: i + 1 for i, name in enumerate(LOOKS["looks"])}
@@ -170,3 +212,12 @@ def test_the_real_exteriors_only_use_looks_that_exist():
     exteriors = json.loads((DATA / "exteriors.json").read_text())["buildings"]
     known = [{"properties": {"code": code, "osmId": b["part"]}} for code, e in exteriors.items() for b in e["blocks"] if "part" in b]
     assert scene_buildings.validate(exteriors, LOOKS, known, set(exteriors)) == []
+
+
+def test_joining_blocks_never_loses_one():
+    # Two neighbors in E3. The corner they share differs in its last digit.
+    shared = [(270.8099681054415, 15.80738626141267), (280.6335144695181, -5.588236118746592), (282.78241523651633, -10.118934104047913)]
+    hall = Polygon([(261.8993006384467, 11.332333704002346), *shared])
+    wing = Polygon([shared[2], (280.6335144695181, -5.588236118746593), shared[0], (284.3981300995426, -9.339698794813282)])
+    joined = unary_union([snapped(shape) for shape in (hall, wing)])
+    assert joined.area == pytest.approx(hall.area + wing.area, abs=0.01)

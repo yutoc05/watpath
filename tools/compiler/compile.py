@@ -22,6 +22,7 @@ import heights as heights_module
 import lines as lines_module
 import plans as plans_module
 import scene_bridges
+import surroundings
 from arms import LocalFrame, remove_bridge_arms
 from dividers import dividers
 from doors import apply_overrides, assign_names, attach_photos, base_doors, outline_center
@@ -274,7 +275,8 @@ def main() -> int:
     connection_overrides = load_json(REPO / "data/campus/connections.json")
     popular = load_json(REPO / "data/campus/popular.json")["places"]
     lines = load_json(REPO / "data/campus/lines.geojson")["features"]
-    footpaths = load_json(REPO / "data/osm/footpaths.geojson")["features"]
+    scenery = load_json(REPO / "data/campus/surroundings.json")
+    footpaths = surroundings.rerouted(load_json(REPO / "data/osm/footpaths.geojson")["features"], scenery["ways"])
     plans = load_json(REPO / plans_module.PATH)
 
     scene_sources = {
@@ -282,11 +284,14 @@ def main() -> int:
         "exteriors": load_json(REPO / "data/campus/exteriors.json")["buildings"],
         "bridges": load_json(REPO / "data/campus/bridges.json")["bridges"],
         **{name: load_json(REPO / f"data/osm/{name}.geojson")["features"] for name in ("parts", "surroundings", "landscape", "rooms")},
+        "scenery": scenery,
     }
+    scene_sources["landscape"] = surroundings.rerouted(scene_sources["landscape"], scenery["ways"])
 
     issues = validate(inventory, features)
     codes = {entry["code"] for entry in inventory}
     issues += validate_looks(scene_sources["looks"], scene_sources["exteriors"], scene_sources["parts"], codes)
+    issues += [Issue("error", f"surroundings.json: {problem}") for problem in surroundings.validate(scenery, scene_sources["surroundings"], scene_sources["looks"])]
     buildings = build_buildings(inventory, features)
     doors = apply_overrides(base_doors(entrances), door_overrides, codes, issues)
     assign_names(doors, {b["code"]: outline_center(b["parts"][0]["outline"]) for b in buildings})
@@ -373,6 +378,8 @@ def main() -> int:
         f"Compiled {len(buildings)} buildings, {len(doors)} doors, {len(connections)} connections, "
         f"{len(walking_graph['edges'])} graph edges, {len(photo_copies)} photos into {OUTPUT_DIR.relative_to(REPO)}"
     )
+    if scene_stats["undescribed"]:
+        print(f"warning: surroundings.json: nobody has described {', '.join(scene_stats['undescribed'])}")
     print(f"3D scene: {scene_stats['triangles']} triangles, {scene_stats['trees']} trees, {scene_stats['bytes'] / 1e6:.1f} MB")
     return 0
 

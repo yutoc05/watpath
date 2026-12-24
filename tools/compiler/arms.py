@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 
+import shapely
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
@@ -31,6 +32,12 @@ class LocalFrame:
 
     def to_lonlat(self, point: tuple[float, float]) -> list[float]:
         return [round(self.lon0 + point[0] / self.kx, 7), round(self.lat0 + point[1] / self.ky, 7)]
+
+
+def snapped(shape):
+    """The shape on a grid of a tenth of a millimeter. Joining two that agree along an edge to all
+    but the last few digits can lose one of them."""
+    return shapely.set_precision(shape, 1e-4)
 
 
 def polygons(geometry) -> list[Polygon]:

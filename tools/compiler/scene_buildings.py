@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from arms import polygons
+from arms import polygons, snapped
 from scene_mesh import MapFrame, Mesh, mix, rgb
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
@@ -27,6 +28,10 @@ CURVE_STRIPS = 14
 PANEL_DEPTH = 0.25
 BUTTRESS_ROOM = 1.2
 PANEL_REACH = 1.6
+# A wall can stand this far past what holds it up, and anything thinner than this can hang where
+# it likes: it's a canopy or a roof's edge.
+OVERSAIL = 0.8
+THIN = 1.0
 WHITE = (255, 255, 255)
 SOLAR = (52, 72, 104)
 
@@ -92,8 +97,15 @@ class Site:
     def point(self, u: float, v: float) -> tuple[float, float]:
         return tuple(self.corner + self.u * u + self.v * v)
 
-    def direction(self, name: str) -> np.ndarray:
-        return (1 if name[0] == "+" else -1) * (self.u if name[1] == "u" else self.v)
+    def coordinates(self, point: Point) -> tuple[float, float]:
+        offset = np.array(point.coords[0]) - self.corner
+        return float(offset @ self.u), float(offset @ self.v)
+
+    def direction(self, toward: str | float) -> np.ndarray:
+        """Along or against one of the frame's axes, or so many degrees from u toward v."""
+        if not isinstance(toward, str):
+            return self.u * math.cos(math.radians(toward)) + self.v * math.sin(math.radians(toward))
+        return (1 if toward[0] == "+" else -1) * (self.u if toward[1] == "u" else self.v)
 
     def rectangle(self, u0, v0, u1, v1) -> Polygon:
         return Polygon([self.point(*p) for p in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))])
@@ -151,12 +163,18 @@ def layout(exterior: dict, site: Site, looks: dict) -> list[Block]:
         blocks = [piece for earlier in blocks for piece in make_room(earlier, block)] + [block]
     share_slivers(blocks)
     for block in blocks:
-        block.shape = unary_union([p for p in polygons(opened(block.shape)) if p.area > MIN_AREA])
+        block.shape = snapped(unary_union([p for p in polygons(opened(block.shape)) if p.area > MIN_AREA]))
     return [b for b in blocks if not b.shape.is_empty]
 
 
 def make_room(earlier: Block, block: Block) -> list[Block]:
     """What's left of a block once a later one has taken its place."""
+    if block.spec.get("court"):
+        # Open to the sky, so nothing is left above it either.
+        return [replace(earlier, shape=earlier.shape.difference(block.shape))]
+    if block.spec.get("open") and earlier.bottom < block.bottom:
+        # Nothing described before it is left underneath. Whatever does stand there comes after it.
+        return [replace(earlier, shape=earlier.shape.difference(block.shape))]
     if earlier.peak <= block.bottom or earlier.bottom >= block.peak or earlier.shape.intersection(block.shape).area < 0.01:
         return [earlier]
     if block.bottom > 0 and block.bottom >= earlier.bottom and "shape" in earlier.spec:
@@ -164,12 +182,22 @@ def make_room(earlier: Block, block: Block) -> list[Block]:
     pieces = [replace(earlier, shape=earlier.shape.difference(block.shape))]
     if block.bottom > earlier.bottom:
         shared = earlier.shape.intersection(block.shape)
-        # One that's open underneath stands on nothing but its piers.
-        if not block.spec.get("open"):
-            pieces.append(replace(earlier, shape=shared, top=block.bottom))
+        pieces.append(replace(earlier, shape=shared, top=block.bottom))
         if earlier.top > block.peak:
             pieces.append(replace(earlier, shape=shared, bottom=block.peak))
     return pieces
+
+
+def hanging(blocks: list[Block]) -> list[tuple[Block, object]]:
+    """The parts of blocks that nothing holds up, and that weren't described as `open` underneath."""
+    found = []
+    for block in blocks:
+        if block.bottom < 0.5 or block.spec.get("open") or block.top - block.bottom < THIN:
+            continue
+        under = unary_union([b.shape.buffer(0.05) for b in blocks if b is not block and b.bottom < block.bottom <= b.peak + 0.05])
+        air = block.shape.difference(under)
+        found += [(block, piece) for piece in polygons(opened(air.buffer(-OVERSAIL, join_style="mitre")).buffer(OVERSAIL, join_style="mitre")) if piece.area > MIN_AREA]
+    return found
 
 
 def share_slivers(blocks: list[Block]) -> None:
@@ -263,10 +291,14 @@ def add_shaped_block(mesh: Mesh, polygon: Polygon, block: Block, across: np.ndar
     mesh.walls(wall, block.bottom, height, block.wall, bay=look["bay"], storey=look["storey"], **style)
 
 
-def add_hip(mesh: Mesh, polygon: Polygon, block: Block, look: dict, style: dict) -> None:
-    """A roof that leans in from every side, to a flat top or a point."""
-    top = block.top + block.spec["rise"]
-    upper = affinity.scale(polygon, block.spec["to"], block.spec["to"], origin="centroid")
+def add_hip(mesh: Mesh, polygon: Polygon, block: Block, site: Site, look: dict, style: dict) -> None:
+    """A roof that leans in from every side, to a flat top, a ridge or a point."""
+    top, to = block.top + block.spec["rise"], block.spec["to"]
+    along, across = to if isinstance(to, list) else (to, to)
+    # Shrunk along the building's own frame, so that a ridge runs along it.
+    degrees, middle = math.degrees(site.angle), polygon.centroid
+    level = affinity.rotate(polygon, -degrees, origin=middle)
+    upper = affinity.rotate(affinity.scale(level, along, across, origin=middle), degrees, origin=middle)
     mesh.lean(polygon, upper, block.top, top, block.wall, look["bay"], look["storey"], **style)
     mesh.flat(upper, top, block.roof, look=0, building=style["building"])
 
@@ -297,7 +329,7 @@ def add_block(mesh: Mesh, block: Block, site: Site, look: dict, style: dict, pla
         return block.top
     for polygon in polygons(block.shape):
         if kind == "hip":
-            add_hip(mesh, polygon, block, look, style)
+            add_hip(mesh, polygon, block, site, look, style)
         elif kind == "dome":
             add_dome(mesh, polygon, block, plain)
         else:
@@ -451,6 +483,13 @@ def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: d
     site = Site(exterior, outline, parts, frame)
     plain = {"look": 0, "building": index}
     blocks = layout(exterior, site, looks)
+    drawn = {id(block.spec) for block in blocks}
+    for spec in exterior["blocks"]:
+        if not any(kind in spec for kind in KINDS) and id(spec) not in drawn:
+            raise ValueError(f"nothing shows of {json.dumps(spec)}: it's outside the building, too small, or covered by later blocks")
+    for block, piece in hanging(blocks):
+        u, v = site.coordinates(piece.representative_point())
+        raise ValueError(f"a block from {block.bottom} m up hangs in the air over {piece.area:.0f} m² around ({u:.0f}, {v:.0f}): build under it, or mark it open")
     tallest = 0.0
     roofs: dict[tuple, list[Block]] = {}
     for block in blocks:
@@ -478,19 +517,25 @@ def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: d
     return tallest, blocks
 
 
+def mistakes(name: str, exterior: dict, looks: dict, parts: set[str]) -> list[str]:
+    """What's wrong with one building's exterior, if anything."""
+    problems = []
+    for spec in [exterior, *exterior["blocks"]]:
+        if "look" in spec and spec["look"] not in looks["looks"]:
+            problems.append(f"{name} has unknown look {spec['look']!r}")
+        if "part" in spec and spec["part"] not in parts:
+            problems.append(f"{name} has no OSM part {spec['part']}")
+        if "ring" in spec and not Polygon(spec["ring"]).is_valid:
+            problems.append(f"{name} has a ring that crosses itself, from {spec['ring'][0]}")
+        if spec.get("shape", "hip") not in (*SHAPES, "hip", "dome"):
+            problems.append(f"{name} has unknown shape {spec['shape']!r}")
+    return problems
+
+
 def validate(exteriors: dict, looks: dict, parts: list[dict], codes: set[str]) -> list[str]:
     """What's wrong with exteriors.json, if anything."""
     problems = [f"unknown building {code}" for code in sorted(set(exteriors) - codes)]
     problems += [f"{code} has no exterior" for code in sorted(codes - set(exteriors))]
-    known = {(p["properties"]["code"], p["properties"]["osmId"]) for p in parts}
     for code, exterior in exteriors.items():
-        for spec in [exterior, *exterior["blocks"]]:
-            if "look" in spec and spec["look"] not in looks["looks"]:
-                problems.append(f"{code} has unknown look {spec['look']!r}")
-            if "part" in spec and (code, spec["part"]) not in known:
-                problems.append(f"{code} has no OSM part {spec['part']}")
-            if "ring" in spec and not Polygon(spec["ring"]).is_valid:
-                problems.append(f"{code} has a ring that crosses itself, from {spec['ring'][0]}")
-            if spec.get("shape", "hip") not in (*SHAPES, "hip", "dome"):
-                problems.append(f"{code} has unknown shape {spec['shape']!r}")
+        problems += mistakes(code, exterior, looks, {p["properties"]["osmId"] for p in parts if p["properties"]["code"] == code})
     return problems
