@@ -66,11 +66,12 @@ def test_beyond_is_only_what_lies_around_campus():
     edge, step = Edge([[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]]), 0.0005  # about 55 m
     elements = [
         way(1, square(0.004, 0.004, step), building="yes"), way(2, square(0.01 + step, 0.004, step), building="yes", building__levels="6"), way(3, square(0.02, 0.004, step), building="yes"),
-        way(4, [(0.009, 0.002), (0.012, 0.002)], highway="residential"), way(5, [(0.009, 0.003), (0.012, 0.003)], highway="footway"), way(6, [(0.009, 0.005), (0.012, 0.005)], highway="service", tunnel="yes"),
-        way(7, square(0.01 + step, 0.006, step), leisure="park"),
+        way(4, [(0.009, 0.002), (0.012, 0.002)], highway="residential", name="Lester Street"), way(5, [(0.009, 0.003), (0.012, 0.003)], highway="footway"), way(6, [(0.009, 0.005), (0.012, 0.005)], highway="service", tunnel="yes"),
+        way(7, square(0.01 + step, 0.006, step), leisure="park", name="Waterloo Park"),
+        way(8, square(0.012, 0.002, step), landuse="farmland"),
     ]
     assert [f["properties"] for f in build_beyond(elements, edge, box)] == [
-        {"kind": "building", "osmId": "way/2", "levels": 6}, {"kind": "grass", "osmId": "way/7"}, {"kind": "road", "osmId": "way/4", "class": "residential"},
+        {"kind": "building", "osmId": "way/2", "levels": 6}, {"kind": "field", "osmId": "way/8"}, {"kind": "grass", "osmId": "way/7", "name": "Waterloo Park"}, {"kind": "road", "osmId": "way/4", "class": "residential", "name": "Lester Street"},
     ]
 
 

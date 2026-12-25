@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 6
+    public static let supportedVersion: UInt32 = 7
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
     /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
@@ -109,6 +109,31 @@ public struct SceneFile: Sendable {
         public var stop: Double
     }
 
+    /// Part of the city around campus, in one of its meshes.
+    public struct Block: Sendable, Decodable {
+        public var start: Int
+        public var count: Int
+        /// What it's in, on the map plane: west, south, east, north, and how high.
+        public var box: [Double]
+    }
+
+    public struct City: Sendable, Decodable {
+        public var land: [Block]
+        public var neighbors: [Block]
+    }
+
+    /// A name written on the ground around campus.
+    public struct Name: Sendable, Decodable {
+        public enum Kind: String, Sendable, Decodable { case main, street, park, water, stop }
+
+        public var text: String
+        public var kind: Kind
+        /// A place on the map plane, then the direction it runs in, which is nowhere for one that stays level.
+        public var at: [Double]
+        /// Meters from the camera at which it shows.
+        public var reach: Double
+    }
+
     public struct Trees: Sendable, Decodable {
         /// A place, a size, and which kind it is.
         static let stride = 16
@@ -125,7 +150,8 @@ public struct SceneFile: Sendable {
         public var outside: Mesh
         public var surroundings: Mesh
         public var inside: Mesh
-        /// The buildings around campus, plain and gray like Apple's.
+        /// The city around campus, plain like Apple's map: the ground, then the buildings on it.
+        public var land: Mesh
         public var neighbors: Mesh
     }
 
@@ -138,6 +164,9 @@ public struct SceneFile: Sendable {
         var trees: Trees
         var tracks: [Track]
         var highest: Double
+        var zone: [Double]
+        var names: [Name]
+        var city: City
     }
 
     public enum LoadError: Error, Equatable {
@@ -157,6 +186,11 @@ public struct SceneFile: Sendable {
     public let tracks: [Track]
     /// Meters to the top of the tallest thing there is, scenery included.
     public let highest: Double
+    /// How far `land` goes, on the map plane: west, south, east and north.
+    public let zone: SIMD4<Double>
+    public let names: [Name]
+    /// `land` and `neighbors`, in order.
+    public let city: City
     private let payload: Data
 
     public init(_ data: Data) throws {
@@ -174,8 +208,15 @@ public struct SceneFile: Sendable {
         trees = directory.trees
         tracks = directory.tracks
         highest = directory.highest
+        names = directory.names
+        city = directory.city
+        for (blocks, mesh) in [(city.land, meshes.land), (city.neighbors, meshes.neighbors)] {
+            guard blocks.allSatisfy({ $0.box.count == 5 && $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= mesh.indexCount }) else { throw LoadError.truncated }
+        }
+        guard directory.zone.count == 4, names.allSatisfy({ $0.at.count == 4 }) else { throw LoadError.truncated }
+        zone = SIMD4(directory.zone)
         payload = data.dropFirst(start)
-        let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside, meshes.neighbors].flatMap { [$0.vertices, $0.indices] }
+        let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside, meshes.land, meshes.neighbors].flatMap { [$0.vertices, $0.indices] }
         guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }),
               tracks.allSatisfy({ $0.points.count > 1 && $0.points.allSatisfy { $0.count == 2 } }) else { throw LoadError.truncated }
         let runs = buildings.flatMap { b in b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run) } + bridges.map(\.run)

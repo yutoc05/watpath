@@ -22,10 +22,14 @@ public final class SceneRenderer {
         public var cutaway: Cutaway?
         /// The trains on their way through.
         public var trains: [Train]
-        /// How much of their height the buildings around campus have, from none to all of it.
+        /// How much of their height the buildings around campus have, and how solid the ground
+        /// they're on is, both from 0 to 1.
         public var city: Double
+        public var land: Double
+        /// Pixels to a point, for text.
+        public var scale: Double
 
-        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = [], city: Double = 1) {
+        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = [], city: Double = 1, land: Double = 1, scale: Double = 3) {
             self.camera = camera
             self.reveal = reveal
             self.selected = selected
@@ -33,6 +37,8 @@ public final class SceneRenderer {
             self.cutaway = cutaway
             self.trains = trains
             self.city = city
+            self.land = land
+            self.scale = scale
         }
     }
 
@@ -86,6 +92,14 @@ public final class SceneRenderer {
 
     private enum Layer { case cover, solid, shade }
 
+    /// The city around campus. `Around` in Campus.msl.
+    private struct Around {
+        var edge: SIMD4<Float>
+        /// Meters over which it fades into whatever is behind, at the edge.
+        var fade: Float = 350
+        var opacity: Float
+    }
+
     /// One car of a train. `Car` in Campus.msl.
     private struct CarInstance {
         var place, forward: SIMD2<Float>
@@ -119,7 +133,10 @@ public final class SceneRenderer {
     public let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pixelFormat: MTLPixelFormat
-    private let ground, outside, surroundings, inside, neighbors, treeShape, trainShape: GPUMesh
+    private let ground, outside, surroundings, inside, land, neighbors, treeShape, trainShape: GPUMesh
+    private let zone: SIMD4<Float>
+    private let landBlocks, neighborBlocks: [(run: Range<Int>, box: Box)]
+    private let names: (atlas: NameAtlas, buffer: any MTLBuffer)?
     private let trees: any MTLBuffer
     /// The trees of each kind, one kind after another.
     private let treeRuns: [(shape: Range<Int>, trees: Range<Int>)]
@@ -127,7 +144,7 @@ public final class SceneRenderer {
     private let trainShadeCount: Int
     private let trainLine: TrainLine
     private let looks: any MTLBuffer
-    private let groundPipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline: any MTLRenderPipelineState
+    private let groundPipeline, landPipeline, fadePipeline, namePipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline: any MTLRenderPipelineState
     private let outsidePipeline, insidePipeline, treePipeline, neighborPipeline: Pair
     private let solidDepth, groundDepth, shadeDepth: any MTLDepthStencilState
     private let outsideShadow, insideShadow: any MTLTexture
@@ -169,7 +186,18 @@ public final class SceneRenderer {
         ground = try mesh(scene.meshes.ground)
         outside = try mesh(scene.meshes.outside)
         surroundings = try mesh(scene.meshes.surroundings)
+        land = try mesh(scene.meshes.land)
         neighbors = try mesh(scene.meshes.neighbors)
+        zone = SIMD4(scene.zone)
+        func blocks(_ blocks: [SceneFile.Block]) -> [(run: Range<Int>, box: Box)] {
+            blocks.map { block in
+                let b = block.box.map(Float.init)
+                return (block.start..<block.start + block.count, Box(around: [SIMD3(b[0], b[1], 0), SIMD3(b[2], b[3], b[4])], margin: 0))
+            }
+        }
+        landBlocks = blocks(scene.city.land)
+        neighborBlocks = blocks(scene.city.neighbors)
+        names = try NameAtlas(scene.names, device: device).map { ($0, try buffer($0.instances.withUnsafeBytes { Data($0) })) }
         let (indices, layers) = Self.layered(scene)
         inside = GPUMesh(vertices: try buffer(scene.bytes(scene.meshes.inside.vertices)), indices: try buffer(indices), count: scene.meshes.inside.indexCount)
         self.layers = layers
@@ -197,7 +225,7 @@ public final class SceneRenderer {
         // Compiled on the device at launch, which needs no separate Metal toolchain to build.
         guard let url = Bundle.module.url(forResource: "Campus", withExtension: "msl", subdirectory: "Shaders") else { throw SetupError.unavailable("shaders") }
         let library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
-        func pipeline(_ vertex: String, _ fragment: String?, blends: Bool = false, holes: Bool = false, into depth: MTLPixelFormat = .depth32Float) throws -> any MTLRenderPipelineState {
+        func pipeline(_ vertex: String, _ fragment: String?, blends: Bool = false, fades: Bool = false, holes: Bool = false, into depth: MTLPixelFormat = .depth32Float) throws -> any MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
             let constants = MTLFunctionConstantValues()
             withUnsafeBytes(of: holes) { constants.setConstantValue($0.baseAddress!, type: .bool, index: 0) }
@@ -208,12 +236,13 @@ public final class SceneRenderer {
                 descriptor.rasterSampleCount = Self.sampleCount
                 descriptor.colorAttachments[0].pixelFormat = pixelFormat
                 if fragment == nil { descriptor.colorAttachments[0].writeMask = [] }
-                if blends, let color = descriptor.colorAttachments[0] {
-                    color.isBlendingEnabled = true  // premultiplied
-                    color.sourceRGBBlendFactor = .one
-                    color.sourceAlphaBlendFactor = .one
-                    color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-                    color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                if blends || fades, let color = descriptor.colorAttachments[0] {
+                    // Premultiplied. Fading only thins out what's there already.
+                    color.isBlendingEnabled = true
+                    color.sourceRGBBlendFactor = fades ? .zero : .one
+                    color.sourceAlphaBlendFactor = fades ? .zero : .one
+                    color.destinationRGBBlendFactor = fades ? .sourceColor : .oneMinusSourceAlpha
+                    color.destinationAlphaBlendFactor = fades ? .sourceAlpha : .oneMinusSourceAlpha
                 }
             }
             return try device.makeRenderPipelineState(descriptor: descriptor)
@@ -222,6 +251,9 @@ public final class SceneRenderer {
             Pair(solid: try pipeline(vertex, fragment), holed: try pipeline(vertex, fragment, holes: true))
         }
         groundPipeline = try pipeline("campusVertex", "groundFragment", blends: true)
+        landPipeline = try pipeline("campusVertex", "landFragment")
+        fadePipeline = try pipeline("fadeVertex", "fadeFragment", fades: true)
+        namePipeline = try pipeline("nameVertex", "nameFragment", blends: true)
         surroundingsPipeline = try pipeline("campusVertex", "surroundingsFragment")
         coverPipeline = try pipeline("campusVertex", nil)
         shadePipeline = try pipeline("campusVertex", "insideFragment", blends: true, holes: true)
@@ -391,6 +423,16 @@ public final class SceneRenderer {
         encoder.setFrontFacing(.counterClockwise)
 
         encoder.setDepthStencilState(groundDepth)
+        if reveal < 1, frame.land > 0 {
+            encoder.setRenderPipelineState(landPipeline)
+            Self.draw(land, only: landBlocks, seenBy: frame.camera, with: encoder)
+            // All of it at once, since it's in layers. The map behind comes through at the edge.
+            var around = Around(edge: zone, opacity: Float(min(frame.land, 1)))
+            encoder.setVertexBytes(&around, length: MemoryLayout<Around>.stride, index: 5)
+            encoder.setFragmentBytes(&around, length: MemoryLayout<Around>.stride, index: 5)
+            encoder.setRenderPipelineState(fadePipeline)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
         encoder.setRenderPipelineState(groundPipeline)
         Self.draw(ground, with: encoder)
 
@@ -420,12 +462,22 @@ public final class SceneRenderer {
             drawTrees(rise: 1 - reveal, with: encoder)
             if frame.city > 0 {
                 encoder.setRenderPipelineState(frame.walker != nil ? neighborPipeline.holed : neighborPipeline.solid)
-                Self.draw(neighbors, rise: (1 - reveal) * Float(frame.city), with: encoder)
+                Self.draw(neighbors, only: neighborBlocks, seenBy: frame.camera, rise: (1 - reveal) * Float(frame.city), with: encoder)
             }
         }
         encoder.setRenderPipelineState(surroundingsPipeline)
         Self.draw(surroundings, rise: max(1 - reveal, 0.06), with: encoder)
         drawTrains(frame.trains, with: encoder)
+        if reveal < 0.5, frame.land > 0, let names {
+            var screen = SIMD4(Float(texture.width), Float(texture.height), Float(frame.scale), Float(min(frame.land, 1)) * (1 - 2 * reveal))
+            encoder.setDepthStencilState(shadeDepth)
+            encoder.setCullMode(.none)
+            encoder.setRenderPipelineState(namePipeline)
+            encoder.setVertexBuffer(names.buffer, offset: 0, index: 0)
+            encoder.setVertexBytes(&screen, length: MemoryLayout<SIMD4<Float>>.stride, index: 5)
+            encoder.setFragmentTexture(names.atlas.texture, index: 2)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: names.atlas.instances.count)
+        }
         encoder.endEncoding()
         commands.commit()
         return commands
@@ -463,6 +515,15 @@ public final class SceneRenderer {
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         return bytes
+    }
+
+    private static func draw(_ mesh: GPUMesh, only blocks: [(run: Range<Int>, box: Box)], seenBy camera: SceneCamera, rise: Float = 1, with encoder: any MTLRenderCommandEncoder) {
+        var slice = Slice(rise: rise)
+        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
+        encoder.setVertexBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
+        for block in blocks where camera.canSee(block.box) {
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: block.run.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 4 * block.run.lowerBound)
+        }
     }
 
     private static func draw(_ mesh: GPUMesh, rise: Float = 1, with encoder: any MTLRenderCommandEncoder) {

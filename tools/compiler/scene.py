@@ -29,7 +29,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 MAGIC = b"WPSC"
-VERSION = 6
+VERSION = 7
 STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "zigzag", "patchwork", "strips")
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
 # Floor patterns follow the wall styles in the shader's numbering.
@@ -347,10 +347,10 @@ def build_scene(
 
     if problems := scene_beyond.validate(sources["beyond"]["tiles"], patch, frame):
         raise ValueError(f"beyond.json: {problems[0]}")
-    neighbors = Mesh()
-    scene_beyond.add_neighbors(neighbors, sources["beyond"], patch, frame)
+    land, neighbors = Mesh(), Mesh()
+    city = {"land": scene_beyond.add_land(land, sources["beyond"], patch, frame), "neighbors": scene_beyond.add_neighbors(neighbors, sources["beyond"], patch, frame)}
 
-    meshes = {"ground": ground, "outside": outside, "surroundings": around, "inside": inside, "neighbors": neighbors}
+    meshes = {"ground": ground, "outside": outside, "surroundings": around, "inside": inside, "land": land, "neighbors": neighbors}
     blobs: list[bytes] = []
     offset = 0
     def add(data: bytes) -> dict:
@@ -363,6 +363,9 @@ def build_scene(
     header = {"meshes": {}, "looks": table, "buildings": directory, "bridges": bridges, "patch": [[round(x, 2), round(y, 2)] for x, y in patch.exterior.coords]}
     # Shadows have to reach as high as the scenery does, towers across the road included.
     header["highest"] = round(max([b["height"] for b in directory] + [b.peak for b in others] + [0]), 2)
+    header["zone"] = [round(v, 2) for v in scene_beyond.zone(sources["beyond"]["tiles"], frame).bounds]
+    header["city"] = city
+    header["names"] = scene_beyond.add_names(sources["beyond"], patch, frame)
     header["tracks"] = scene_train.tracks(sources["train"], sources["landscape"], patch, frame)
     for name, mesh in meshes.items():
         vertices, indices = mesh.arrays()

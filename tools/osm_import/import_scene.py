@@ -47,6 +47,8 @@ AREAS = (
     ("landuse", {"grass": "grass", "flowerbed": "garden", "forest": "wood", "recreation_ground": "grass"}),
     ("amenity", {"parking": "parking", "fountain": "water"}),
 )
+# More of it, around campus.
+FIELDS = {"farmland": "field", "meadow": "grass"}
 ROADS = {
     "motorway": "road", "motorway_link": "road", "trunk": "road", "trunk_link": "road", "primary": "road", "primary_link": "road",
     "secondary": "road", "secondary_link": "road", "tertiary": "road", "tertiary_link": "road",
@@ -233,13 +235,15 @@ def build_beyond(elements: list[dict], edge: Edge, box: tuple[float, float, floa
         if ROADS.get(highway) in ("road", "service") and el["type"] == "way":
             points = geometry_points(el["geometry"])
             if shown(points):
-                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway, "lanes": parse_int(tags.get("lanes"))}, "LineString", rounded(points)))
+                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway, "lanes": parse_int(tags.get("lanes")), "name": tags.get("name") if ROADS[highway] == "road" else None}, "LineString", rounded(points)))
             continue
         is_building = tags.get("building", "no") not in ("no", "roof", "bridge") and tags.get("type") != "building"
-        kind = "building" if is_building else next((kinds[tags[key]] for key, kinds in AREAS if tags.get(key) in kinds), None)
-        if kind not in ("building", "water", "wood", "grass", "pitch"):
+        kind = "building" if is_building else next((kinds[tags[key]] for key, kinds in AREAS if tags.get(key) in kinds), FIELDS.get(tags.get("landuse")))
+        if kind not in ("building", "water", "wood", "grass", "pitch", "field"):
             continue
         size = {"levels": parse_int(tags.get("building:levels")), "height": parse_height(tags.get("height"))} if is_building else {}
+        if tags.get("leisure") == "park" or kind == "water" and "tormwater" not in (name := tags.get("name", "")) and "Storm " not in name:
+            size["name"] = tags.get("name")
         for polygon in element_polygons(el):
             if shown(polygon[0]):
                 found.append(feature({"kind": kind, "osmId": osm_id, **size}, "Polygon", [rounded(r) for r in polygon]))

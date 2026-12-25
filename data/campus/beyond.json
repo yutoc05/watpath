@@ -1,7 +1,11 @@
 {
   "colors": {
-    "land": "#F2EFE6", "grass": "#C6E8A4", "wood": "#BCE29A", "pitch": "#B4DD90", "water": "#8FDCF5",
+    "land": "#F2EFE6", "field": "#DAE8AB", "grass": "#C6E8A4", "wood": "#BCE29A", "pitch": "#B4DD90", "water": "#8FDCF5",
     "road": "#E1E3E6", "roadEdge": "#C6C8CC", "street": "#FBFBFB", "streetEdge": "#E2DFD8", "roof": "#E5E3E3"
   },
+  "stops": [
+    {"name": "Laurier–Waterloo Park", "at": [-80.53467, 43.46901]},
+    {"name": "Research and Technology", "at": [-80.54514, 43.48144]}
+  ],
   "tiles": {"west": 4525, "east": 4527, "north": 5990, "south": 5991}
 }

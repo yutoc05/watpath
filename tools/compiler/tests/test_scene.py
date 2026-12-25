@@ -60,7 +60,7 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scene
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}, "beyond": {"colors": BEYOND["colors"], "tiles": AROUND, "features": list(beyond)}}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}, "beyond": {"colors": BEYOND["colors"], "tiles": AROUND, "stops": [], "features": list(beyond)}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE)}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
@@ -73,7 +73,7 @@ def read(data):
 
 def test_the_file_holds_every_buffer_it_lists():
     header, payload = read(built()[0])
-    assert set(header["meshes"]) == {"ground", "outside", "surroundings", "inside", "neighbors"}
+    assert set(header["meshes"]) == {"ground", "outside", "surroundings", "inside", "land", "neighbors"}
     for mesh in header["meshes"].values():
         assert mesh["vertices"]["offset"] % 16 == 0 and mesh["indices"]["offset"] % 16 == 0
         assert mesh["vertices"]["length"] == mesh["vertexCount"] * 32

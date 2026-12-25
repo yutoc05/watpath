@@ -50,22 +50,57 @@ struct SceneRendererTests {
         #expect(Set(colors).count == 1)
     }
 
-    /// A tower across the road stands whole in front of campus, and open ground is left to the map underneath.
+    /// One pixel of the very first frame, so whatever is missing from it would have been seen missing.
+    private func color(at place: SIMD3<Double>, pitch: Double = 0, city: Double = 1, land: Double = 1) throws -> [UInt8]? {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return nil }
+        let projector = projector(distance: 500, heading: 265, pitch: pitch, over: SIMD2(place.x, place.y))
+        let frame = SceneRenderer.Frame(camera: SceneCamera(projector), reveal: 0, city: city, land: land)
+        let pixels = try SceneRenderer(scene: scene, device: device).image(of: frame, width: Self.width, height: Self.height)
+        let point = try #require(projector.project(place))
+        let start = 4 * (Int(point.y * Double(Self.height) / 844) * Self.width + Int(point.x * Double(Self.width) / 390))
+        return Array(pixels[start..<start + 4])
+    }
+
+    /// 18 storeys across the road, on Lester Street.
     @Test func theCityAroundCampusStandsInFrontOfIt() throws {
-        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
-        let renderer = try SceneRenderer(scene: scene, device: device)
-        func color(at place: SIMD3<Double>, pitch: Double, city: Double = 1) throws -> [UInt8] {
-            let projector = projector(distance: 500, heading: 265, pitch: pitch, over: SIMD2(place.x, place.y))
-            let pixels = try renderer.image(of: .init(camera: SceneCamera(projector), reveal: 0, city: city), width: Self.width, height: Self.height)
-            let point = try #require(projector.project(place))
-            let start = 4 * (Int(point.y * Double(Self.height) / 844) * Self.width + Int(point.x * Double(Self.width) / 390))
-            return Array(pixels[start..<start + 4])
-        }
-        // 18 storeys, on Lester Street.
-        let roof = try color(at: SIMD3(927, -86, 64.8), pitch: 60)
+        guard let roof = try color(at: SIMD3(927, -86, 64.8), pitch: 60) else { return }
         #expect(roof[3] == 255 && roof[0] > 200 && (roof[..<3].max() ?? 0) - (roof[..<3].min() ?? 0) < 8)
-        #expect(try color(at: SIMD3(1006, -394, 0), pitch: 0)[3] == 0)
-        #expect(try color(at: SIMD3(927, -86, 64.8), pitch: 0, city: 0)[3] == 0)
+        #expect(try color(at: SIMD3(927, -86, 64.8), city: 0, land: 0)?[3] == 0)
+    }
+
+    @Test func theGroundAroundCampusIsAlwaysThere() throws {
+        guard let scene = try compiledScene() else { return }
+        // Beside campus, by the lake, and a kilometer and a half east.
+        let places: [SIMD3<Double>] = [SIMD3(1006, -394, 0), SIMD3(-1200, 900, 0), SIMD3(2400, -300, 0)]
+        for place in places {
+            if let ground = try color(at: place) { #expect(ground[3] == 255) }
+        }
+        // It fades into Apple's map at its edge, and from far away.
+        if let half = try color(at: SIMD3(scene.zone.z - 175, -300, 0)) { #expect((110...145).contains(half[3])) }
+        if let far = try color(at: SIMD3(1006, -394, 0), city: 0, land: 0) { #expect(far[3] == 0) }
+    }
+
+    /// Close up, most of the city is out of the picture, and costs nothing.
+    @Test func theCityOutOfThePictureIsLeftOut() throws {
+        guard let scene = try compiledScene() else { return }
+        for (blocks, mesh) in [(scene.city.land, scene.meshes.land), (scene.city.neighbors, scene.meshes.neighbors)] {
+            #expect(blocks.reduce(0) { $0 + $1.count } == mesh.indexCount)
+            let camera = SceneCamera(projector(distance: 500, heading: 265, pitch: 65, over: SIMD2(1000, 0)))
+            let seen = blocks.filter { block in
+                let b = block.box.map(Float.init)
+                return camera.canSee(Box(around: [SIMD3(b[0], b[1], 0), SIMD3(b[2], b[3], b[4])], margin: 0))
+            }
+            let share = Double(seen.reduce(0) { $0 + $1.count }) / Double(mesh.indexCount)
+            print("seen: \(seen.reduce(0) { $0 + $1.count } / 3) of \(mesh.indexCount / 3) triangles")
+            #expect(share > 0 && share < 0.4)
+        }
+    }
+
+    @Test func everyNameAroundCampusHasItsPicture() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
+        let atlas = try #require(NameAtlas(scene.names, device: device))
+        #expect(atlas.instances.count == scene.names.count)
+        #expect(atlas.instances.allSatisfy { $0.picture.min() >= 0 && $0.picture.max() <= 1 && $0.size.x > $0.size.y && $0.size.x < 200 })
     }
 
     @Test func aTrainShowsAtTheStation() throws {

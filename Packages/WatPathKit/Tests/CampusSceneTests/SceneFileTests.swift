@@ -23,9 +23,9 @@ struct SceneFileTests {
         let empty = #"{"vertices":{"offset":0,"length":0},"indices":{"offset":0,"length":0},"vertexCount":0,"indexCount":0}"#
         let inside = #"{"vertices":{"offset":0,"length":0},"indices":{"offset":0,"length":0},"vertexCount":0,"indexCount":18}"#
         let floors = #"[{"name":"2","z":-0.6,"own":{"start":0,"count":6},"under":{"start":0,"count":0}},{"name":"3","z":3.5,"own":{"start":6,"count":3},"under":{"start":9,"count":3}}]"#
-        return #"{"meshes":{"ground":\#(empty),"outside":\#(empty),"surroundings":\#(empty),"inside":\#(inside),"neighbors":\#(empty)},"looks":[],"#
+        return #"{"meshes":{"ground":\#(empty),"outside":\#(empty),"surroundings":\#(empty),"inside":\#(inside),"land":\#(empty),"neighbors":\#(empty)},"looks":[],"#
             + #""buildings":[{"code":"MC","height":24.5,"roofs":[24.5,9],"shown":1,"floors":\#(floors),"stairs":[{"from":0,"start":12,"count":\#(stairIndices)}]}],"#
-            + #""bridges":[{"id":"MC-QNC","z":3.5,"ends":[{"building":0,"floor":1}],"start":0,"count":3}],"patch":[[0,0],[1,0],[1,1]],"highest":80.4,"#
+            + #""bridges":[{"id":"MC-QNC","z":3.5,"ends":[{"building":0,"floor":1}],"start":0,"count":3}],"patch":[[0,0],[1,0],[1,1]],"zone":[-9,-9,9,9],"names":[],"city":{"land":[],"neighbors":[]},"highest":80.4,"#
             + #""tracks":[{"name":"north","points":\#(track),"enter":10,"leave":90,"stop":50}],"trees":{"offset":0,"length":\#(treeBytes),"kinds":[0,\#(treeBytes / 16),0]}}"#
     }
 
@@ -56,11 +56,13 @@ struct SceneFileTests {
         guard let scene = try compiledScene() else { return }
         #expect(scene.buildings.count == 64)
         #expect(scene.buildings.allSatisfy { (3...60).contains($0.height) && $0.roofs.max() ?? 0 <= $0.height })
+        #expect(scene.names.count > 500 && scene.names.contains { $0.text == "UNIVERSITY AVE W" && $0.kind == .main })
+        #expect(scene.patch.allSatisfy { $0.x > scene.zone.x + 600 && $0.x < scene.zone.z - 600 && $0.y > scene.zone.y + 600 && $0.y < scene.zone.w - 600 })
         #expect(scene.tracks.count == 2 && scene.highest >= scene.buildings.map(\.height).max() ?? 0)
         #expect(scene.buildings.allSatisfy { $0.floors.indices.contains($0.shown) && $0.floors[$0.shown].own.count > 0 })
         #expect(scene.buildings.allSatisfy { building in zip(building.floors, building.floors.dropFirst()).allSatisfy { $0.z < $1.z } })
         #expect(scene.trees.kinds.count == 3 && scene.trees.kinds.allSatisfy { $0 > 0 })
-        for mesh in [scene.meshes.ground, scene.meshes.outside, scene.meshes.surroundings, scene.meshes.inside, scene.meshes.neighbors] {
+        for mesh in [scene.meshes.ground, scene.meshes.outside, scene.meshes.surroundings, scene.meshes.inside, scene.meshes.land, scene.meshes.neighbors] {
             #expect(mesh.vertices.length == mesh.vertexCount * SceneFile.vertexStride && mesh.indices.length == mesh.indexCount * 4)
         }
     }

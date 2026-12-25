@@ -277,6 +277,77 @@ fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms 
     return float4(mix(c, NIGHT * 2.2, u.options.x), 1);
 }
 
+fragment float4 landFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    return float4(mix(in.color.rgb, NIGHT, u.options.x), 1);
+}
+
+/// SceneRenderer.Around.
+struct Around {
+    float4 edge;  // west, south, east, north
+    float fade;
+    float opacity;
+};
+
+struct Fading {
+    float4 position [[position]];
+    float2 place;
+};
+
+vertex Fading fadeVertex(uint id [[vertex_id]], constant Uniforms &u [[buffer(1)]], constant Around &around [[buffer(5)]]) {
+    // A meter more than the ground, so its edge is always in it.
+    float2 place = float2(id & 1 ? around.edge.z + 1 : around.edge.x - 1, id & 2 ? around.edge.w + 1 : around.edge.y - 1);
+    return { u.view * float4(place, 0, 1), place };
+}
+
+/// How much is left of the ground: none at its edge, all of it from `fade` meters in.
+fragment float4 fadeFragment(Fading in [[stage_in]], constant Uniforms &u [[buffer(1)]], constant Around &around [[buffer(5)]]) {
+    float2 inside = min(in.place - around.edge.xy, around.edge.zw - in.place);
+    float left = max(smoothstep(0, around.fade, min(inside.x, inside.y)) * around.opacity, u.options.x);
+    // What's behind is blended in as the screen stores colors, not as light. This is how much light
+    // is left of the ground, which is pale, when `left` of its stored color is.
+    return float4(float3(pow((0.93 * left + 0.055) / (0.93 + 0.055), 2.4)), left);
+}
+
+/// NameAtlas.Instance.
+struct Name {
+    float2 place, along;
+    float4 picture;
+    float2 size;
+    float reach, padding;
+    float4 color;
+};
+
+struct Naming {
+    float4 position [[position]];
+    float2 uv;
+    float4 color;
+};
+
+/// Text as large from anywhere, turned the way its street runs across the screen, and never upside down.
+vertex Naming nameVertex(uint id [[vertex_id]], uint instance [[instance_id]], const device Name *names [[buffer(0)]],
+                         constant Uniforms &u [[buffer(1)]], constant float4 &screen [[buffer(5)]]) {
+    Name name = names[instance];
+    float4 here = u.view * float4(name.place, 0, 1), ahead = u.view * float4(name.place + name.along, 0, 1);
+    float shows = saturate((name.reach - distance(u.eye.xyz, float3(name.place, 0))) / (0.15 * name.reach)) * screen.w;
+    if (shows <= 0 || here.w <= 0 || ahead.w <= 0) return { float4(0, 0, -1, 1), 0, 0 };
+    float2 way = (ahead.xy / ahead.w - here.xy / here.w) * screen.xy;
+    way = length(way) > 1e-4 ? normalize(way) : float2(1, 0);
+    if (way.x < 0) way = -way;
+    float2 corner = float2(id & 1, id >> 1), off = (corner - 0.5) * name.size * screen.z;
+    // Read as if it were a bit nearer, so the houses along its street don't cut into it. Towers still hide it.
+    float4 nearer = u.view * float4(float3(name.place, 0) + normalize(u.eye.xyz - float3(name.place, 0)) * 25, 1);
+    here.z = nearer.z / nearer.w * here.w;
+    here.xy += (way * off.x + float2(-way.y, way.x) * off.y) / screen.xy * 2 * here.w;
+    return { here, float2(mix(name.picture.x, name.picture.z, corner.x), mix(name.picture.w, name.picture.y, corner.y)), float4(linear(name.color.rgb), shows) };
+}
+
+fragment float4 nameFragment(Naming in [[stage_in]], texture2d<float> atlas [[texture(2)]]) {
+    constexpr sampler s(filter::linear);
+    float2 ink = atlas.sample(s, in.uv).rg;
+    float solid = max(ink.r, ink.g * 0.85) * in.color.a;
+    return float4(mix(float3(0.93, 0.92, 0.88), in.color.rgb, ink.r) * solid, solid);
+}
+
 /// The city around campus, as Apple draws it: flat colors, and walls lit from the left of the
 /// screen, whichever way the map is turned, with a little light from the far right.
 fragment float4 neighborFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {

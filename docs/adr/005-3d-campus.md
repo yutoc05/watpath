@@ -44,7 +44,7 @@ wrong way.
 | The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Whatever isn't on the map brings its own |
 | Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away. Where it has few trees or no lots, they're added by eye (`grounds`, also in `surroundings.json`) |
 | Laurel Creek and its bridges | `data/campus/creek.json`: which of OpenStreetMap's streams are drawn and how wide, and what each bridge over them looks like, by eye. Where they run comes from OpenStreetMap |
-| The city around campus | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, and the map tiles it covers |
+| The city around campus | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, the ION stops, and the map tiles it covers |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
@@ -111,21 +111,27 @@ as they're no use without the plans.
   ([ADR-004](004-navigation.md)).
 - **The city around campus is ours too.** The campus is a layer over Apple's map, so Apple's gray
   buildings can't be put behind it or in front of it: one behind stuck out past our ground, and one in
-  front was cut off where our ground began. MapKit can't leave them out (`showsBuildings` does nothing
-  on a tilted map), but it draws none where a tile overlay replaces its map. So for 5.3 by 3.5 km,
-  the ground is an overlay (`LandTiles`), under Apple's own labels, and the buildings on it are plain
-  blocks in the same scene as campus, both from OpenStreetMap in Apple's colors.
-  - *The overlay is made of whole tiles of zoom level 14.* With smaller ones, Apple's buildings came
-    back when zoomed out.
-  - *The last 350 m are flat*, and buildings rise over the 250 m before that. Apple's buildings past
-    the edge would have to be over 90 m tall to reach across, so nothing is cut off there either.
-  - *Zoomed out past 6.5 km the buildings are gone, and past 7.5 km so is the overlay*, since Apple
-    draws no buildings from there.
-  - *Shops aren't labeled.* Apple's labels are under our scene, so our buildings would cut off the
-    names. Streets, parks and transit stops keep theirs.
-  - Masking where Apple's buildings could show, and drawing the streets behind them there, was tried
-    first. Two versions of the same streets met along a line that moved with the camera, and the city
-    behind a tower seemed to warp.
+  front was cut off where our ground began. So for 5.3 by 3.5 km, the ground, the buildings and the
+  names on it are in the same scene as campus, all from OpenStreetMap in Apple's colors, and cover
+  Apple's map.
+  - *All of it is loaded at launch*, and drawn whole in every frame, so nothing is missing however fast
+    the camera moves. It's in squares of 400 m, and only the ones in the picture are drawn: about 3% of
+    it from 500 m away.
+  - *At the edge it fades into Apple's map over 350 m*, where its buildings are flat. They rise over the
+    250 m before that. Apple's buildings past the edge would have to be over 90 m tall to reach
+    across, so nothing is cut off there either. Metal blends the colors as light, and MapKit's
+    layer is blended as stored, so the fade works out how much light is left, or its middle glows.
+  - *Zoomed out, the buildings sink by 6.5 km and the ground fades by 7.5 km*, since Apple draws no
+    buildings from there.
+  - *Names are pictures in one texture* (`NameAtlas`), always as large on the screen, and turned the
+    way their street runs. How near the camera has to be for each to show is worked out by `make data`,
+    from how far it is to the next one, so they stay out of each other's way, and fade in and out in place.
+    Shops aren't named.
+  - Two other ways were tried first. Masking where Apple's buildings could show, and drawing the
+    streets behind them there, put two versions of the same streets along a line that moved with the
+    camera, and the city behind a tower seemed to warp. A MapKit tile overlay removed Apple's buildings
+    and lined up, but MapKit draws overlays in tiles as they're needed, so moving fast showed its
+    empty grid. Pictures taken after the camera stopped looked right; only video showed it.
 - **Water lies a meter below the lawns.** The ground is painted flat, in layers that hide nothing, so
   a creek under it would show through. Instead, the lawn has a gap where the water and its banks
   are, and both are painted first. A bridge's deck comes last. The sides of a bridge or a culvert

@@ -367,7 +367,6 @@ def main() -> int:
             entries.append((level["building"], level["floor"], [hall[:2], door[:2]]))
     scene, scene_stats = build_scene(campus, buildings, doors, bridges, corridors, entries, traced, heights, scene_sources)
     (OUTPUT_DIR / "scene.bin").write_bytes(scene)
-    (OUTPUT_DIR / "land.json").write_text(json.dumps(scene_beyond.land(scene_sources["beyond"]), separators=(",", ":")), encoding="utf-8")
     for source, bundle_path in photo_copies:
         destination = OUTPUT_DIR / bundle_path
         destination.parent.mkdir(parents=True, exist_ok=True)
