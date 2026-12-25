@@ -298,8 +298,6 @@ def main() -> int:
     codes = {entry["code"] for entry in inventory}
     issues += validate_looks(scene_sources["looks"], scene_sources["exteriors"], [*scene_sources["parts"], *features], codes)
     issues += [Issue("error", f"surroundings.json: {problem}") for problem in surroundings.validate(scenery, scene_sources["surroundings"], scene_sources["looks"])]
-    others = {f["properties"]["osmId"] for f in scene_sources["surroundings"]}
-    issues += [Issue("error", f"beyond.json: {problem}") for problem in scene_beyond.validate(scene_sources["beyond"], codes | others)]
     issues += [Issue("error", f"creek.json: {problem}") for problem in scene_creek.validate(scene_sources["creek"], scene_sources["landscape"])]
     buildings = build_buildings(inventory, features)
     doors = apply_overrides(base_doors(entrances), door_overrides, codes, issues)
@@ -369,6 +367,7 @@ def main() -> int:
             entries.append((level["building"], level["floor"], [hall[:2], door[:2]]))
     scene, scene_stats = build_scene(campus, buildings, doors, bridges, corridors, entries, traced, heights, scene_sources)
     (OUTPUT_DIR / "scene.bin").write_bytes(scene)
+    (OUTPUT_DIR / "land.json").write_text(json.dumps(scene_beyond.land(scene_sources["beyond"]), separators=(",", ":")), encoding="utf-8")
     for source, bundle_path in photo_copies:
         destination = OUTPUT_DIR / bundle_path
         destination.parent.mkdir(parents=True, exist_ok=True)

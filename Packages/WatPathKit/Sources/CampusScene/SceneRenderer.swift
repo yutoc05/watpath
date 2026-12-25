@@ -22,14 +22,17 @@ public final class SceneRenderer {
         public var cutaway: Cutaway?
         /// The trains on their way through.
         public var trains: [Train]
+        /// How much of their height the buildings around campus have, from none to all of it.
+        public var city: Double
 
-        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = []) {
+        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = [], city: Double = 1) {
             self.camera = camera
             self.reveal = reveal
             self.selected = selected
             self.walker = walker
             self.cutaway = cutaway
             self.trains = trains
+            self.city = city
         }
     }
 
@@ -104,9 +107,6 @@ public final class SceneRenderer {
     /// Shadow maps are as long and narrow as the campus is, seen from the sun. The inside has
     /// less to show, and softer.
     private static let outsideShadowSize = (width: 8192, height: 4096), insideShadowSize = (width: 6144, height: 3072)
-    private static let maskFormat = MTLPixelFormat.r8Unorm
-    /// How much of the depth range is for the campus. The far end of it is for what's past the edge of the map.
-    private static let campusDepth = 0.99
     /// Steps of a few centimeters, across a campus.
     private static let shadowFormat = MTLPixelFormat.depth16Unorm
     /// Meters cleared around the walker, narrowing toward the camera.
@@ -119,7 +119,7 @@ public final class SceneRenderer {
     public let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pixelFormat: MTLPixelFormat
-    private let ground, outside, surroundings, inside, covers, backdrop, neighbors, treeShape, trainShape: GPUMesh
+    private let ground, outside, surroundings, inside, neighbors, treeShape, trainShape: GPUMesh
     private let trees: any MTLBuffer
     /// The trees of each kind, one kind after another.
     private let treeRuns: [(shape: Range<Int>, trees: Range<Int>)]
@@ -127,8 +127,8 @@ public final class SceneRenderer {
     private let trainShadeCount: Int
     private let trainLine: TrainLine
     private let looks: any MTLBuffer
-    private let groundPipeline, surroundingsPipeline, maskPipeline, beyondPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline: any MTLRenderPipelineState
-    private let outsidePipeline, insidePipeline, treePipeline: Pair
+    private let groundPipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline: any MTLRenderPipelineState
+    private let outsidePipeline, insidePipeline, treePipeline, neighborPipeline: Pair
     private let solidDepth, groundDepth, shadeDepth: any MTLDepthStencilState
     private let outsideShadow, insideShadow: any MTLTexture
     private let sunOutside, sunInside: simd_float4x4
@@ -142,7 +142,7 @@ public final class SceneRenderer {
     private let campusCaster: any MTLRenderPipelineState
     /// What the inside's shadows were last drawn for.
     private var shadowed: Cutaway?
-    private var targets: (color: any MTLTexture, depth: any MTLTexture, mask: any MTLTexture)?
+    private var targets: (color: any MTLTexture, depth: any MTLTexture)?
 
     /// Reads the scene and gets it ready to draw, off the main thread.
     @concurrent
@@ -169,8 +169,6 @@ public final class SceneRenderer {
         ground = try mesh(scene.meshes.ground)
         outside = try mesh(scene.meshes.outside)
         surroundings = try mesh(scene.meshes.surroundings)
-        covers = try mesh(scene.meshes.covers)
-        backdrop = try mesh(scene.meshes.backdrop)
         neighbors = try mesh(scene.meshes.neighbors)
         let (indices, layers) = Self.layered(scene)
         inside = GPUMesh(vertices: try buffer(scene.bytes(scene.meshes.inside.vertices)), indices: try buffer(indices), count: scene.meshes.inside.indexCount)
@@ -225,17 +223,12 @@ public final class SceneRenderer {
         }
         groundPipeline = try pipeline("campusVertex", "groundFragment", blends: true)
         surroundingsPipeline = try pipeline("campusVertex", "surroundingsFragment")
-        beyondPipeline = try pipeline("campusVertex", "beyondFragment")
-        let mask = MTLRenderPipelineDescriptor()
-        mask.vertexFunction = library.makeFunction(name: "campusVertex")
-        mask.fragmentFunction = library.makeFunction(name: "maskFragment")
-        mask.colorAttachments[0].pixelFormat = Self.maskFormat
-        maskPipeline = try device.makeRenderPipelineState(descriptor: mask)
         coverPipeline = try pipeline("campusVertex", nil)
         shadePipeline = try pipeline("campusVertex", "insideFragment", blends: true, holes: true)
         outsidePipeline = try pair("campusVertex", "outsideFragment")
         insidePipeline = try pair("campusVertex", "insideFragment")
         treePipeline = try pair("treeVertex", "treeFragment")
+        neighborPipeline = try pair("campusVertex", "neighborFragment")
         trainPipeline = try pipeline("trainVertex", "trainFragment")
         trainShadePipeline = try pipeline("trainVertex", "trainShadeFragment", blends: true)
 
@@ -384,7 +377,6 @@ public final class SceneRenderer {
             // Aimed at the middle of the goose rather than at its feet.
             walker: frame.walker.map { SIMD4(Float($0.x), Float($0.y), Float($0.z) + 3, Self.clearing) } ?? .zero
         )
-        if reveal < 1 { drawMask(into: targets.mask, uniforms: uniforms, commands) }
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
@@ -398,7 +390,6 @@ public final class SceneRenderer {
         encoder.setCullMode(.back)
         encoder.setFrontFacing(.counterClockwise)
 
-        if reveal < 1 { drawBeyond(size: (texture.width, texture.height), inside: targets.mask, with: encoder) }
         encoder.setDepthStencilState(groundDepth)
         encoder.setRenderPipelineState(groundPipeline)
         Self.draw(ground, with: encoder)
@@ -427,6 +418,10 @@ public final class SceneRenderer {
             Self.draw(outside, with: encoder)
             encoder.setRenderPipelineState(frame.walker != nil ? treePipeline.holed : treePipeline.solid)
             drawTrees(rise: 1 - reveal, with: encoder)
+            if frame.city > 0 {
+                encoder.setRenderPipelineState(frame.walker != nil ? neighborPipeline.holed : neighborPipeline.solid)
+                Self.draw(neighbors, rise: (1 - reveal) * Float(frame.city), with: encoder)
+            }
         }
         encoder.setRenderPipelineState(surroundingsPipeline)
         Self.draw(surroundings, rise: max(1 - reveal, 0.06), with: encoder)
@@ -434,37 +429,6 @@ public final class SceneRenderer {
         encoder.endEncoding()
         commands.commit()
         return commands
-    }
-
-    /// Apple's own version of a tall building sticks out from behind ours where our ground ends, and
-    /// MapKit can't leave it out. So wherever one could be, this draws what's past the edge of the map
-    /// instead, plainly, as Apple would. All of ours then goes over it, whatever is nearer.
-    private func drawBeyond(size: (width: Int, height: Int), inside mask: any MTLTexture, with encoder: any MTLRenderCommandEncoder) {
-        func setDepth(_ range: ClosedRange<Double>) {
-            encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(size.width), height: Double(size.height), znear: range.lowerBound, zfar: range.upperBound))
-        }
-        setDepth(Self.campusDepth...1)
-        encoder.setFragmentTexture(mask, index: 2)
-        encoder.setRenderPipelineState(beyondPipeline)
-        encoder.setDepthStencilState(groundDepth)
-        Self.draw(backdrop, with: encoder)
-        encoder.setDepthStencilState(solidDepth)
-        Self.draw(neighbors, with: encoder)
-        setDepth(0...Self.campusDepth)
-    }
-
-    /// The pixels Apple's version of one of our buildings could cover. Whole pixels, in a texture of
-    /// its own: one covered in part would let Apple's map through along the edge, a little too bright.
-    private func drawMask(into mask: any MTLTexture, uniforms: Uniforms, _ commands: any MTLCommandBuffer) {
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = mask
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encoder.setVertexBytes([uniforms], length: MemoryLayout<Uniforms>.stride, index: 1)
-        encoder.setRenderPipelineState(maskPipeline)
-        Self.draw(covers, with: encoder)
-        encoder.endEncoding()
     }
 
     private func drawTrains(_ trains: [Train], with encoder: any MTLRenderCommandEncoder) {
@@ -521,7 +485,7 @@ public final class SceneRenderer {
         }
     }
 
-    private func targets(for texture: any MTLTexture) -> (color: any MTLTexture, depth: any MTLTexture, mask: any MTLTexture)? {
+    private func targets(for texture: any MTLTexture) -> (color: any MTLTexture, depth: any MTLTexture)? {
         if let targets, targets.color.width == texture.width, targets.color.height == texture.height { return targets }
         func make(_ format: MTLPixelFormat) -> (any MTLTexture)? {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: texture.width, height: texture.height, mipmapped: false)
@@ -533,11 +497,7 @@ public final class SceneRenderer {
             return device.makeTexture(descriptor: descriptor)
         }
         guard let color = make(pixelFormat), let depth = make(.depth32Float) else { return nil }
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.maskFormat, width: texture.width, height: texture.height, mipmapped: false)
-        descriptor.usage = [.renderTarget, .shaderRead]
-        descriptor.storageMode = .private
-        guard let mask = device.makeTexture(descriptor: descriptor) else { return nil }
-        targets = (color, depth, mask)
+        targets = (color, depth)
         return targets
     }
 

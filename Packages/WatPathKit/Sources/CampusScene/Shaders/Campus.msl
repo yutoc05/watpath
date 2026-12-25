@@ -277,12 +277,10 @@ fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms 
     return float4(mix(c, NIGHT * 2.2, u.options.x), 1);
 }
 
-fragment float4 maskFragment() { return 1; }
-
-/// Past the edge of the map, as Apple draws it: flat colors, and walls lit from the left of the
+/// The city around campus, as Apple draws it: flat colors, and walls lit from the left of the
 /// screen, whichever way the map is turned, with a little light from the far right.
-fragment float4 beyondFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], texture2d<float> mask [[texture(2)]]) {
-    if (mask.read(uint2(in.position.xy)).r < 0.5) discard_fragment();
+fragment float4 neighborFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    if (HOLES && blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
     float2 right = normalize(float2(u.view[0][0], u.view[1][0]));
     float across = dot(in.normal.xy, right);
     float side = mix(0.861, 0.567, smoothstep(-0.6, 0.45, across)) + 0.08 * smoothstep(0.45, 0.9, across);

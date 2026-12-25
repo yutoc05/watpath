@@ -44,7 +44,7 @@ wrong way.
 | The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Whatever isn't on the map brings its own |
 | Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away. Where it has few trees or no lots, they're added by eye (`grounds`, also in `surroundings.json`) |
 | Laurel Creek and its bridges | `data/campus/creek.json`: which of OpenStreetMap's streams are drawn and how wide, and what each bridge over them looks like, by eye. Where they run comes from OpenStreetMap |
-| What shows past the edge, behind tall buildings | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, and which buildings Apple draws taller than they are |
+| The city around campus | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, and the map tiles it covers |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
@@ -109,15 +109,23 @@ as they're no use without the plans.
   map does, so the scene sits inside the map view, just under them. Once the buildings are
   fully open it covers everything, and moves above the map so navigation can hide MapKit
   ([ADR-004](004-navigation.md)).
-- **Apple's buildings are kept from sticking out behind ours.** Our ground hides Apple's gray version
-  of the campus, but one that's tall, or that Apple draws taller than it is, reached past where our
-  ground ends. MapKit can't leave them out: `showsBuildings` does nothing on a tilted map, and a tile
-  overlay that replaces the map does it only in squares of 444 m. So a mask covers the pixels Apple's
-  version of a building near the edge could take up, and there we draw what's really behind it: the
-  streets and buildings within 300 m of the map, from OpenStreetMap, in Apple's colors
-  (`scene_beyond.py`). The mask is whole pixels in a texture of its own, since a pixel covered in part
-  comes out too bright. Apple's labels are limited to shops, parks and the like, which leaves out its
-  names for our own buildings.
+- **The city around campus is ours too.** The campus is a layer over Apple's map, so Apple's gray
+  buildings can't be put behind it or in front of it: one behind stuck out past our ground, and one in
+  front was cut off where our ground began. MapKit can't leave them out (`showsBuildings` does nothing
+  on a tilted map), but it draws none where a tile overlay replaces its map. So for 5.3 by 3.5 km,
+  the ground is an overlay (`LandTiles`), under Apple's own labels, and the buildings on it are plain
+  blocks in the same scene as campus, both from OpenStreetMap in Apple's colors.
+  - *The overlay is made of whole tiles of zoom level 14.* With smaller ones, Apple's buildings came
+    back when zoomed out.
+  - *The last 350 m are flat*, and buildings rise over the 250 m before that. Apple's buildings past
+    the edge would have to be over 90 m tall to reach across, so nothing is cut off there either.
+  - *Zoomed out past 6.5 km the buildings are gone, and past 7.5 km so is the overlay*, since Apple
+    draws no buildings from there.
+  - *Shops aren't labeled.* Apple's labels are under our scene, so our buildings would cut off the
+    names. Streets, parks and transit stops keep theirs.
+  - Masking where Apple's buildings could show, and drawing the streets behind them there, was tried
+    first. Two versions of the same streets met along a line that moved with the camera, and the city
+    behind a tower seemed to warp.
 - **Water lies a meter below the lawns.** The ground is painted flat, in layers that hide nothing, so
   a creek under it would show through. Instead, the lawn has a gap where the water and its banks
   are, and both are painted first. A bridge's deck comes last. The sides of a bridge or a culvert

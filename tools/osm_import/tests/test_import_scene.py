@@ -1,5 +1,6 @@
+import pytest
 from import_osm import Edge
-from import_scene import build_beyond, build_landscape, build_parts, build_rooms, build_surroundings
+from import_scene import beyond_box, build_beyond, build_landscape, build_parts, build_rooms, build_surroundings
 
 
 def way(ident, ring, **tags):
@@ -56,14 +57,19 @@ def test_the_ground_has_streams_and_the_bridges_over_them():
     }
 
 
-def test_beyond_is_only_what_lies_just_past_the_edge():
+def test_the_box_around_campus_is_whole_map_tiles():
+    assert beyond_box({"west": 8191, "east": 8192, "north": 8191, "south": 8192}) == pytest.approx((-0.021973, -0.021973, 0.021973, 0.021973), abs=1e-6)
+
+
+def test_beyond_is_only_what_lies_around_campus():
+    box = (-0.005, -0.005, 0.015, 0.015)
     edge, step = Edge([[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]]), 0.0005  # about 55 m
     elements = [
         way(1, square(0.004, 0.004, step), building="yes"), way(2, square(0.01 + step, 0.004, step), building="yes", building__levels="6"), way(3, square(0.02, 0.004, step), building="yes"),
         way(4, [(0.009, 0.002), (0.012, 0.002)], highway="residential"), way(5, [(0.009, 0.003), (0.012, 0.003)], highway="footway"), way(6, [(0.009, 0.005), (0.012, 0.005)], highway="service", tunnel="yes"),
         way(7, square(0.01 + step, 0.006, step), leisure="park"),
     ]
-    assert [f["properties"] for f in build_beyond(elements, edge)] == [
+    assert [f["properties"] for f in build_beyond(elements, edge, box)] == [
         {"kind": "building", "osmId": "way/2", "levels": 6}, {"kind": "grass", "osmId": "way/7"}, {"kind": "road", "osmId": "way/4", "class": "residential"},
     ]
 

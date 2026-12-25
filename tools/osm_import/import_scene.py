@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 from import_osm import (
@@ -47,6 +48,7 @@ AREAS = (
     ("amenity", {"parking": "parking", "fountain": "water"}),
 )
 ROADS = {
+    "motorway": "road", "motorway_link": "road", "trunk": "road", "trunk_link": "road", "primary": "road", "primary_link": "road",
     "secondary": "road", "secondary_link": "road", "tertiary": "road", "tertiary_link": "road",
     "residential": "road", "unclassified": "road", "service": "service",
     "footway": "path", "path": "path", "cycleway": "path", "pedestrian": "path", "steps": "steps",
@@ -54,8 +56,8 @@ ROADS = {
 RAILS = {"rail", "light_rail"}
 STREAMS = {"stream", "river"}
 ROOMS = {"room", "corridor", "area"}
-# How far past the edge of the map scene_beyond.py may need to see, in meters.
-BEYOND_METERS = 300.0
+BEYOND_PATH = REPO / "data/campus/beyond.json"
+BEYOND_CACHE_PATH = REPO / "build/cache/overpass-beyond.json"
 
 
 def scene_queries(box: tuple[float, float, float, float]) -> list[str]:
@@ -70,6 +72,14 @@ def scene_queries(box: tuple[float, float, float, float]) -> list[str]:
         way("highway"),
         way("railway") + way("waterway") + f'node["natural"="tree"]{area};',
     )
+    return [f"[out:json][timeout:90];({part});out geom;" for part in parts]
+
+
+def beyond_queries(box: tuple[float, float, float, float]) -> list[str]:
+    area = "({},{},{},{})".format(*box)
+    both = lambda key: f'way["{key}"]{area};relation["{key}"]{area};'
+    roads = "|".join(name for name, kind in ROADS.items() if kind in ("road", "service"))
+    parts = (both("building"), both("landuse") + both("leisure") + both("natural"), f'way["highway"~"^({roads})$"]{area};')
     return [f"[out:json][timeout:90];({part});out geom;" for part in parts]
 
 
@@ -198,8 +208,22 @@ def build_landscape(elements: list[dict], edge: Edge) -> list[dict]:
     return sorted(found, key=lambda f: (f["properties"]["kind"], f["properties"]["osmId"]))
 
 
-def build_beyond(elements: list[dict], edge: Edge) -> list[dict]:
-    """What's just past the edge of the map, as plainly as a street map has it."""
+def beyond_box(tiles: dict) -> tuple[float, float, float, float]:
+    """South, west, north and east of the map tiles (level 14) that show the city around campus."""
+    count = 1 << 14
+    lon = lambda x: round(x / count * 360 - 180, 6)
+    lat = lambda y: round(math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / count)))), 6)
+    return lat(tiles["south"] + 1), lon(tiles["west"]), lat(tiles["north"]), lon(tiles["east"] + 1)
+
+
+def build_beyond(elements: list[dict], edge: Edge, box: tuple[float, float, float, float]) -> list[dict]:
+    """What's around campus, as plainly as a street map has it."""
+    s, w, n, e = box
+
+    def shown(points: list) -> bool:
+        lons, lats = zip(*points)
+        return min(lons) < e and max(lons) > w and min(lats) < n and max(lats) > s and not all(contains(edge.ring, p) for p in points)
+
     found = []
     for el in elements:
         tags, osm_id = el.get("tags", {}), f'{el["type"]}/{el["id"]}'
@@ -208,8 +232,8 @@ def build_beyond(elements: list[dict], edge: Edge) -> list[dict]:
         highway = tags.get("highway")
         if ROADS.get(highway) in ("road", "service") and el["type"] == "way":
             points = geometry_points(el["geometry"])
-            if edge.reaches(points, BEYOND_METERS) and not all(contains(edge.ring, p) for p in points):
-                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway}, "LineString", rounded(points)))
+            if shown(points):
+                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway, "lanes": parse_int(tags.get("lanes"))}, "LineString", rounded(points)))
             continue
         is_building = tags.get("building", "no") not in ("no", "roof", "bridge") and tags.get("type") != "building"
         kind = "building" if is_building else next((kinds[tags[key]] for key, kinds in AREAS if tags.get(key) in kinds), None)
@@ -217,7 +241,7 @@ def build_beyond(elements: list[dict], edge: Edge) -> list[dict]:
             continue
         size = {"levels": parse_int(tags.get("building:levels")), "height": parse_height(tags.get("height"))} if is_building else {}
         for polygon in element_polygons(el):
-            if edge.reaches(polygon[0], BEYOND_METERS) and not all(contains(edge.ring, p) for p in polygon[0]):
+            if shown(polygon[0]):
                 found.append(feature({"kind": kind, "osmId": osm_id, **size}, "Polygon", [rounded(r) for r in polygon]))
     return sorted(found, key=lambda f: (f["properties"]["kind"], f["properties"]["osmId"]))
 
@@ -250,6 +274,8 @@ def main() -> int:
 
     edge = Edge.load()
     elements = corrected(overpass_elements(scene_queries(edge.box), CACHE_PATH, args.offline))
+    around = beyond_box(json.loads(BEYOND_PATH.read_text(encoding="utf-8"))["tiles"])
+    beyond = corrected(overpass_elements(beyond_queries(around), BEYOND_CACHE_PATH, args.offline))
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))["buildings"]
     outlines, missing = build_features(inventory, elements)
     if missing:  # everything else is sorted by building, so a lost outline loses its parts and rooms too
@@ -260,7 +286,7 @@ def main() -> int:
         "surroundings": build_surroundings(elements, outlines, edge),
         "landscape": build_landscape(elements, edge),
         "rooms": build_rooms(elements, outlines),
-        "beyond": build_beyond(elements, edge),
+        "beyond": build_beyond(beyond, edge, around),
     }
     for name, features in layers.items():
         write_feature_collection(OUTPUT_DIR / f"{name}.geojson", features)

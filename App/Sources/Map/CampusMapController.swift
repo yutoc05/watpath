@@ -21,12 +21,13 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private static let snapInset = 3.0
     /// How far the map leans back at first, in degrees, so buildings stand up from it.
     static let tilt = 45.0
-    /// What Apple labels around the campus. Everything else, which has no category or is a university's,
-    /// is mostly our own buildings, whose labels would stick out from behind ours.
-    private static let neighborhood: [MKPointOfInterestCategory] = [
-        .atm, .bakery, .bank, .beauty, .brewery, .cafe, .evCharger, .fitnessCenter, .foodMarket, .gasStation, .hospital, .hotel, .laundry,
-        .library, .movieTheater, .museum, .nightlife, .park, .pharmacy, .postOffice, .publicTransport, .restaurant, .store, .theater,
-    ]
+    /// What Apple labels around the campus, besides streets: only what's out in the open. The buildings
+    /// there are ours, and would cut off the names of the shops inside them.
+    private static let neighborhood: [MKPointOfInterestCategory] = [.park, .publicTransport]
+    /// From far enough up Apple draws no buildings, and its map needs nothing from us. Ours sink
+    /// into the ground on the way there, and then the ground goes too, in meters from the map.
+    private static let citySinks = 4_500.0...6_500.0
+    private static let landShows = 7_000.0...7_500.0
     /// Picking a spot indoors means seeing the lines, so the map comes in at least this close.
     private static let pickingDistance = 700.0
     /// How close to look at a place that the pin starts on.
@@ -107,6 +108,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private var roofs: [String: [Double]] = [:]
     /// The light rail, once the 3D scene has loaded, and how long it has been running for.
     private var trainLine: TrainLine?
+    /// The ground around campus, and whether it's on the map.
+    private var land: LandTiles?
+    private var isLandShown = false
     private var trainSeconds = 0.0
     /// Floors to show other than the usual ones, by building code.
     private var floors: [String: String] = [:]
@@ -276,12 +280,14 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     func loadScene(from directory: URL) async {
         do {
             let (renderer, scene) = try await SceneRenderer.load(from: directory)
+            let land = try await LandTiles.load(from: directory)
             roofs = Dictionary(uniqueKeysWithValues: scene.buildings.map { ($0.code, $0.roofs) })
             trainLine = TrainLine(tracks: scene.tracks)
             cutaway = Cutaway(scene)
             overlay.keepBadges(of: Set(scene.bridges.filter { $0.run.count > 0 }.map(\.id)))
             moveFloors(seconds: .infinity)
             campusScene.show(renderer)
+            self.land = land
             syncOverlays()
             UIView.animate(withDuration: 0.4) { self.campusScene.alpha = 1 }
         } catch {
@@ -501,8 +507,10 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             selected: building.flatMap { cutaway?.index(of: $0) },
             walker: pose?.walker,
             cutaway: cutaway,
-            trains: trains(seenBy: camera, from: state.distance)
+            trains: trains(seenBy: camera, from: state.distance),
+            city: min(max((Self.citySinks.upperBound - state.distance) / (Self.citySinks.upperBound - Self.citySinks.lowerBound), 0), 1)
         ))
+        showLand(from: state.distance)
         overlay.update(
             CampusOverlayView.Frame(projector: projector, distance: state.distance, reveal: reveal, cutaway: cutaway),
             plane: plane,
@@ -512,6 +520,13 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             standing: standingHeight(at:)
         )
         if let pose { navigationOverlay.update(projector: projector, pose: pose, cutaway: reveal > 0.5 ? cutaway : nil) }
+    }
+
+    /// Between the two distances it stays as it was, so a finger held there doesn't make it flicker.
+    private func showLand(from distance: Double) {
+        guard let land, isLandShown ? distance > Self.landShows.upperBound : distance < Self.landShows.lowerBound else { return }
+        isLandShown.toggle()
+        if isLandShown { mapView.addOverlay(land, level: .aboveRoads) } else { mapView.removeOverlay(land) }
     }
 
     /// While Apple's map shows around the campus, its logo and legal link have to show too,
@@ -779,6 +794,10 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         // Path panning moves the camera every frame; it snaps once the finger lifts.
         guard pathPanAnchor == nil else { return }
         snapPickerIntoPathIfNeeded()
+    }
+
+    func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+        (overlay as? LandTiles).map(MKTileOverlayRenderer.init(tileOverlay:)) ?? MKOverlayRenderer(overlay: overlay)
     }
 
     /// The overlay draws the blue dot, over the campus that would otherwise cover it.

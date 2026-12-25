@@ -50,18 +50,22 @@ struct SceneRendererTests {
         #expect(Set(colors).count == 1)
     }
 
-    /// Apple draws the apartments on Lester Street half as high again as they are, right at the edge of the map.
-    @Test func applesBuildingsDontStickOutFromBehindOurs() throws {
+    /// A tower across the road stands whole in front of campus, and open ground is left to the map underneath.
+    @Test func theCityAroundCampusStandsInFrontOfIt() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
-        let projector = projector(distance: 420, heading: 60, pitch: 72, over: SIMD2(780, 40))
-        let pixels = try SceneRenderer(scene: scene, device: device).image(of: .init(camera: SceneCamera(projector), reveal: 0), width: Self.width, height: Self.height)
-        func alpha(at place: SIMD3<Double>) throws -> UInt8 {
+        let renderer = try SceneRenderer(scene: scene, device: device)
+        func color(at place: SIMD3<Double>, pitch: Double, city: Double = 1) throws -> [UInt8] {
+            let projector = projector(distance: 500, heading: 265, pitch: pitch, over: SIMD2(place.x, place.y))
+            let pixels = try renderer.image(of: .init(camera: SceneCamera(projector), reveal: 0, city: city), width: Self.width, height: Self.height)
             let point = try #require(projector.project(place))
-            return pixels[4 * (Int(point.y * Double(Self.height) / 844) * Self.width + Int(point.x * Double(Self.width) / 390)) + 3]
+            let start = 4 * (Int(point.y * Double(Self.height) / 844) * Self.width + Int(point.x * Double(Self.width) / 390))
+            return Array(pixels[start..<start + 4])
         }
-        #expect(try alpha(at: SIMD3(715, 3, 23)) == 255)
-        // Past it, Apple's own map still shows.
-        #expect(try alpha(at: SIMD3(715, 3, 45)) == 0)
+        // 18 storeys, on Lester Street.
+        let roof = try color(at: SIMD3(927, -86, 64.8), pitch: 60)
+        #expect(roof[3] == 255 && roof[0] > 200 && (roof[..<3].max() ?? 0) - (roof[..<3].min() ?? 0) < 8)
+        #expect(try color(at: SIMD3(1006, -394, 0), pitch: 0)[3] == 0)
+        #expect(try color(at: SIMD3(927, -86, 64.8), pitch: 0, city: 0)[3] == 0)
     }
 
     @Test func aTrainShowsAtTheStation() throws {

@@ -1,89 +1,124 @@
-"""What shows past the edge of the map, where Apple's buildings would stick out from behind ours.
+"""What's around campus: a plain version of the city, in Apple's colors, from OSM.
 
-Our campus covers Apple's map, and with it Apple's plain gray version of every building on it.
-Seen from low down, though, a tall one near the edge reaches past where our ground ends, and MapKit
-can't be told to leave it out. So the renderer masks whatever Apple's version of our buildings could
-cover (`covers`), and there, behind everything of ours, draws what's really beyond: the streets
-(`backdrop`) and the buildings along them (`neighbors`), in Apple's colors, from OSM."""
+Our campus is drawn over Apple's map, so Apple's gray buildings can't be put behind it or in front of
+it: one behind sticks out, and one in front is cut off where our ground begins. So there are none of
+Apple's near campus. A tile overlay takes the place of Apple's map there, which keeps Apple's labels,
+and the buildings are ours, in the same scene as campus.
+
+The app draws the ground (`land`) as those tiles. The buildings (`add_neighbors`) get lower toward the
+edge of them, and the last stretch is flat. Nothing of Apple's past the edge is tall enough to reach
+over it, so nothing there overlaps anything of ours."""
 
 from __future__ import annotations
 
 import math
 
-import shapely
 from scene_buildings import massing
 from scene_mesh import MapFrame, Mesh, rgb
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.polygon import orient
-from shapely.ops import unary_union
 
 # The farthest MapKit tilts is 75°, and there a building hides the ground this many times its height behind it.
 REACH = math.tan(math.radians(75))
-# The top of the screen looks lower still, and sees plain land this far out.
-HORIZON = 1500.0
-# Apple's footprints are a little off from OSM's, and so are its heights.
-SIDE_SLACK = 2.5
-TOP_SLACK = (1.05, 3.0)
+# Meters of flat ground inside the edge, enough for a building of 94 m, and how far in buildings reach their full height.
+FLAT = 350.0
+RISE = 250.0
+# MapKit draws Apple's buildings from tiles of up to this zoom level, and leaves one out only if ours cover all of it.
+ZOOM = 14
+# Steps to a tile, about 11 cm each.
+UNIT = 1 << 14
 # Storeys here are taller than ours, to match how Apple stands them up. Most of what OSM has no height for is houses.
 STOREY = 3.6
 UNKNOWN_LEVELS = 2
-WIDTHS = {"secondary": 17.0, "secondary_link": 8.0, "tertiary": 11.0, "tertiary_link": 7.0, "service": 4.0}
+# Sheds and the like only add clutter.
+SMALLEST = 30.0
+WIDTHS = {
+    "motorway": 14.0, "motorway_link": 8.0, "trunk": 14.0, "trunk_link": 8.0, "primary": 17.0, "primary_link": 8.0, "secondary": 17.0, "secondary_link": 8.0,
+    "tertiary": 11.0, "tertiary_link": 7.0, "service": 4.0,
+}
 STREET = 8.0
-MAIN = ("secondary", "secondary_link")
-EDGE = 0.5
+# A main street is this wide for every lane, and once more for its sides.
+LANE = 3.4
+MAIN = {f"{name}{link}" for name in ("motorway", "trunk", "primary", "secondary") for link in ("", "_link")}
 GREENS = ("grass", "wood", "pitch", "water")
-WHITE = (255, 255, 255)
 
 
-def validate(beyond: dict, known: set[str]) -> list[str]:
-    """`known` is every building's code and every other building's OSM id."""
-    return [f"no building {name}" for name in beyond["taller"] if name not in known] + [
-        f"{name} can't be {times} times as tall" for name, times in beyond["taller"].items() if not times > 0
-    ]
+def tile_corner(x: float, y: float) -> tuple[float, float]:
+    count = 1 << ZOOM
+    return x / count * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / count))))
 
 
-def covering(standing: list[tuple[str, object, float]], taller: dict[str, float], patch: Polygon) -> list[tuple[object, float]]:
-    """The space Apple's version of each building may take up, as a shape and a height, for those
-    near enough to the edge to be seen over it. `standing` has a name, a shape and a height each."""
-    found = []
-    for name, shape, height in standing:
-        top = height * max(taller.get(name, 1.0), TOP_SLACK[0]) + TOP_SLACK[1]
-        if not shape.is_empty and shape.distance(patch.exterior) < top * REACH:
-            found.append((shape.buffer(SIDE_SLACK, join_style="mitre").simplify(0.6).intersection(patch), top))
-    return found
+def on_tiles(lon: float, lat: float) -> tuple[float, float]:
+    count = 1 << ZOOM
+    return (lon + 180) / 360 * count, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * count
 
 
-def add_covers(mesh: Mesh, covering: list[tuple[object, float]]) -> None:
-    for shape, top in covering:
-        mesh.flat(shape, top, WHITE)
-        mesh.walls(shape, 0, top, WHITE)
+def zone(tiles: dict, frame: MapFrame) -> Polygon:
+    """The ground the tiles cover, on the map plane."""
+    west, north = frame.point(tile_corner(tiles["west"], tiles["north"]))
+    east, south = frame.point(tile_corner(tiles["east"] + 1, tiles["south"] + 1))
+    return box(west, south, east, north)
 
 
-def add_beyond(backdrop: Mesh, neighbors: Mesh, covering: list[tuple[object, float]], features: list[dict], patch: Polygon, colors: dict, frame: MapFrame) -> None:
-    """Draws only as far out as the tallest thing in the way can hide."""
-    if not covering:
-        return
-    seen = unary_union([shape.buffer(top * REACH, quad_segs=6) for shape, top in covering]).difference(patch)
-    backdrop.flat(patch.convex_hull.buffer(HORIZON, quad_segs=4).difference(patch), 0, rgb(colors["land"]))
-    near = shapely.prepared.prep(seen)
-    of = lambda *kinds: [f for f in features if f["properties"]["kind"] in kinds]
-    for kind in GREENS:
-        shapes = [frame.polygon(f["geometry"]["coordinates"]) for f in of(kind)]
-        backdrop.flat(unary_union([s for s in shapes if near.intersects(s)]).intersection(seen), 0, rgb(colors[kind]))
+def validate(tiles: dict, patch: Polygon, frame: MapFrame) -> list[str]:
+    around = zone(tiles, frame)
+    if not around.contains(patch):
+        return ["the tiles don't cover campus"]
+    gap = patch.distance(around.exterior)
+    return [f"the tiles end {gap:.0f} m from campus, and it takes {FLAT + RISE:.0f}"] if gap < FLAT + RISE else []
 
-    lines = [(f["properties"]["class"], frame.line(f["geometry"]["coordinates"])) for f in of("road", "service")]
-    lines = [(kind, line) for kind, line in lines if near.intersects(line)]
-    def ways(is_main: bool, extra: float):
-        return unary_union([line.buffer(WIDTHS.get(kind, STREET) / 2 + extra, quad_segs=3) for kind, line in lines if (kind in MAIN) == is_main]).intersection(seen)
-    for extra, edge in ((EDGE, "Edge"), (0, "")):
-        for is_main, name in ((False, "street"), (True, "road")):
-            backdrop.flat(ways(is_main, extra), 0, rgb(colors[name + edge]))
 
-    for f in of("building"):
-        shape = frame.polygon(f["geometry"]["coordinates"]).simplify(0.3)
-        if not near.intersects(shape) or patch.contains(shape.centroid):
+def add_neighbors(mesh: Mesh, beyond: dict, patch: Polygon, frame: MapFrame) -> None:
+    edge, color = zone(beyond["tiles"], frame).exterior, rgb(beyond["colors"]["roof"])
+    around = Polygon(edge)
+    for f in beyond["features"]:
+        if f["properties"]["kind"] != "building":
             continue
-        top = massing(f["properties"], STOREY, UNKNOWN_LEVELS)[1]
+        shape = frame.polygon(f["geometry"]["coordinates"]).simplify(0.4)
+        if shape.area < SMALLEST or not around.contains(shape) or shape.intersects(patch):
+            continue
+        rise = min(max((shape.distance(edge) - FLAT) / RISE, 0), 1)
+        top = massing(f["properties"], STOREY, UNKNOWN_LEVELS)[1] * rise
+        if top < 1:
+            continue
         for part in getattr(shape, "geoms", [shape]):
-            neighbors.flat(orient(part), top, rgb(colors["roof"]))
-            neighbors.walls(part, 0, top, rgb(colors["roof"]))
+            mesh.flat(orient(part), top, color)
+            mesh.walls(part, 0, top, color)
+
+
+def width(street: dict) -> float:
+    if street["class"] in MAIN and street.get("lanes"):
+        return round(LANE * (street["lanes"] + 1), 1)
+    return WIDTHS.get(street["class"], STREET)
+
+
+def land(beyond: dict) -> dict:
+    """The ground, for the app to draw as tiles: places count from the north-west corner, in UNITs."""
+    tiles, colors = beyond["tiles"], beyond["colors"]
+
+    def placed(points: list) -> list[tuple[float, float]]:
+        spots = (on_tiles(*p[:2]) for p in points)
+        return [((x - tiles["west"]) * UNIT, (y - tiles["north"]) * UNIT) for x, y in spots]
+
+    def flattened(points) -> list[int]:
+        return [round(v) for p in points for v in p]
+
+    def polygons(kind: str) -> list[list[list[int]]]:
+        shapes = [Polygon(placed(rings[0]), [placed(r) for r in rings[1:]]).simplify(4) for rings in (f["geometry"]["coordinates"] for f in beyond["features"] if f["properties"]["kind"] == kind)]
+        return [[flattened(ring.coords[:-1]) for ring in (s.exterior, *s.interiors)] for s in shapes if s.geom_type == "Polygon" and not s.is_empty]
+
+    streets: dict[tuple[bool, float], list[list[int]]] = {}
+    for f in beyond["features"]:
+        if f["properties"]["kind"] in ("road", "service"):
+            line = LineString(placed(f["geometry"]["coordinates"])).simplify(3)
+            streets.setdefault((f["properties"]["class"] in MAIN, width(f["properties"])), []).append(flattened(line.coords))
+    return {
+        "zoom": ZOOM, "unit": UNIT, **{side: tiles[side] for side in ("west", "north", "east", "south")},
+        "land": colors["land"],
+        "areas": [{"color": colors[kind], "polygons": polygons(kind)} for kind in GREENS] + [{"color": colors["roof"], "polygons": polygons("building")}],
+        # Small streets first, for the main ones to go over.
+        "streets": [
+            [{"width": wide, "color": colors[name], "edge": colors[name + "Edge"], "lines": streets[main, wide]} for main, wide in sorted(streets) if main == is_main]
+            for is_main, name in ((False, "street"), (True, "road"))
+        ],
+    }
