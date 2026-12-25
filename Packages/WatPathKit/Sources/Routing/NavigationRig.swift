@@ -16,6 +16,8 @@ public struct NavigationRig: Sendable {
         public var aim: SIMD3<Double>
         /// Which floor to look at in each building along the route.
         public var floors: [FloorPosition]
+        /// Where the walker is, in words.
+        public var place: RoutePlace?
         /// Degrees clockwise from north.
         public var heading: Double
         /// Meters.
@@ -57,6 +59,7 @@ public struct NavigationRig: Sendable {
             walker: track.point(at: distance),
             aim: track.aim(at: distance),
             floors: track.floors(at: distance),
+            place: track.place(at: distance),
             heading: (heading.angle + turned.angle) * 180 / .pi,
             cameraDistance: cameraDistance,
             isOutside: track.isOutside(at: distance),

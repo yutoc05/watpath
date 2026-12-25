@@ -50,6 +50,20 @@ struct SceneRendererTests {
         #expect(Set(colors).count == 1)
     }
 
+    /// Apple draws the apartments on Lester Street half as high again as they are, right at the edge of the map.
+    @Test func applesBuildingsDontStickOutFromBehindOurs() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
+        let projector = projector(distance: 420, heading: 60, pitch: 72, over: SIMD2(780, 40))
+        let pixels = try SceneRenderer(scene: scene, device: device).image(of: .init(camera: SceneCamera(projector), reveal: 0), width: Self.width, height: Self.height)
+        func alpha(at place: SIMD3<Double>) throws -> UInt8 {
+            let point = try #require(projector.project(place))
+            return pixels[4 * (Int(point.y * Double(Self.height) / 844) * Self.width + Int(point.x * Double(Self.width) / 390)) + 3]
+        }
+        #expect(try alpha(at: SIMD3(715, 3, 23)) == 255)
+        // Past it, Apple's own map still shows.
+        #expect(try alpha(at: SIMD3(715, 3, 45)) == 0)
+    }
+
     @Test func aTrainShowsAtTheStation() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
         let renderer = try SceneRenderer(scene: scene, device: device), line = TrainLine(tracks: scene.tracks)

@@ -14,6 +14,7 @@ from shapely.geometry import box
 ORIGIN = {"latitude": 43.47, "longitude": -80.54}
 FRAME = MapFrame(ORIGIN)
 LOOKS_PATH = Path(scene.__file__).parents[2] / "data/campus/looks.json"
+BEYOND = json.loads((LOOKS_PATH.parent / "beyond.json").read_text())
 LOOK = {"style": "punched", "wall": "#B9714F", "trim": "#EADBC8", "glass": "#5E86A6", "bay": 3.6, "storey": 3.9, "window": [0.5, 0.5]}
 INSIDE = {"floor": "#F3E7D0", "floor2": "#E9DABD", "pattern": "tiles", "wall": "#D9B98F", "room": "#75695A", "stairs": "#F08A3C"}
 LOOKS = {
@@ -47,14 +48,14 @@ EDGE = [(-60, -60), (160, -60), (160, 100), (-60, 100)]
 BRIDGE = {"width": 4, "bottom": 3, "bands": [{"up": 3, "wall": "#CC4444"}], "roof": {"up": 0.4, "wall": "#FFFFFF"}, "legs": {"kind": "round", "wall": "#FFFFFF", "at": [0.5]}}
 
 
-def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scenery=None, landscape=()):
+def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scenery=None, landscape=(), beyond=()):
     """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
     levels = [("AA", "2"), ("BB", "2")]
     bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
-    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}}
+    sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}, "beyond": {"colors": BEYOND["colors"], "taller": {}, "features": list(beyond)}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE)}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
@@ -67,7 +68,7 @@ def read(data):
 
 def test_the_file_holds_every_buffer_it_lists():
     header, payload = read(built()[0])
-    assert set(header["meshes"]) == {"ground", "outside", "surroundings", "inside"}
+    assert set(header["meshes"]) == {"ground", "outside", "surroundings", "inside", "covers", "backdrop", "neighbors"}
     for mesh in header["meshes"].values():
         assert mesh["vertices"]["offset"] % 16 == 0 and mesh["indices"]["offset"] % 16 == 0
         assert mesh["vertices"]["length"] == mesh["vertexCount"] * 32

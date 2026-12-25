@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 4
+    public static let supportedVersion: UInt32 = 5
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
     /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
@@ -125,6 +125,11 @@ public struct SceneFile: Sendable {
         public var outside: Mesh
         public var surroundings: Mesh
         public var inside: Mesh
+        /// The space Apple's version of our buildings may take up, near the edge of the map.
+        public var covers: Mesh
+        /// What's past the edge, where those are in the way: the ground, then the buildings on it.
+        public var backdrop: Mesh
+        public var neighbors: Mesh
     }
 
     private struct Directory: Decodable {
@@ -173,7 +178,7 @@ public struct SceneFile: Sendable {
         tracks = directory.tracks
         highest = directory.highest
         payload = data.dropFirst(start)
-        let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside].flatMap { [$0.vertices, $0.indices] }
+        let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside, meshes.covers, meshes.backdrop, meshes.neighbors].flatMap { [$0.vertices, $0.indices] }
         guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }),
               tracks.allSatisfy({ $0.points.count > 1 && $0.points.allSatisfy { $0.count == 2 } }) else { throw LoadError.truncated }
         let runs = buildings.flatMap { b in b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run) } + bridges.map(\.run)

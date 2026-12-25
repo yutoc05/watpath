@@ -6,6 +6,7 @@ Writes, all generated and one feature per line:
 - data/osm/surroundings.geojson  other buildings near campus, which surroundings.json describes
 - data/osm/landscape.geojson  lawns, woods, water, streams, roads, paths, parking, pitches, trees
 - data/osm/rooms.geojson      mapped rooms, halls and stairs inside in-scope buildings
+- data/osm/beyond.geojson     streets, water, greens and buildings just past the edge of the map
 
 Map data © OpenStreetMap contributors, ODbL.
 
@@ -53,6 +54,8 @@ ROADS = {
 RAILS = {"rail", "light_rail"}
 STREAMS = {"stream", "river"}
 ROOMS = {"room", "corridor", "area"}
+# How far past the edge of the map scene_beyond.py may need to see, in meters.
+BEYOND_METERS = 300.0
 
 
 def scene_queries(box: tuple[float, float, float, float]) -> list[str]:
@@ -195,6 +198,30 @@ def build_landscape(elements: list[dict], edge: Edge) -> list[dict]:
     return sorted(found, key=lambda f: (f["properties"]["kind"], f["properties"]["osmId"]))
 
 
+def build_beyond(elements: list[dict], edge: Edge) -> list[dict]:
+    """What's just past the edge of the map, as plainly as a street map has it."""
+    found = []
+    for el in elements:
+        tags, osm_id = el.get("tags", {}), f'{el["type"]}/{el["id"]}'
+        if el["type"] not in ("way", "relation") or tags.get("tunnel") or tags.get("indoor"):
+            continue
+        highway = tags.get("highway")
+        if ROADS.get(highway) in ("road", "service") and el["type"] == "way":
+            points = geometry_points(el["geometry"])
+            if edge.reaches(points, BEYOND_METERS) and not all(contains(edge.ring, p) for p in points):
+                found.append(feature({"kind": ROADS[highway], "osmId": osm_id, "class": highway}, "LineString", rounded(points)))
+            continue
+        is_building = tags.get("building", "no") not in ("no", "roof", "bridge") and tags.get("type") != "building"
+        kind = "building" if is_building else next((kinds[tags[key]] for key, kinds in AREAS if tags.get(key) in kinds), None)
+        if kind not in ("building", "water", "wood", "grass", "pitch"):
+            continue
+        size = {"levels": parse_int(tags.get("building:levels")), "height": parse_height(tags.get("height"))} if is_building else {}
+        for polygon in element_polygons(el):
+            if edge.reaches(polygon[0], BEYOND_METERS) and not all(contains(edge.ring, p) for p in polygon[0]):
+                found.append(feature({"kind": kind, "osmId": osm_id, **size}, "Polygon", [rounded(r) for r in polygon]))
+    return sorted(found, key=lambda f: (f["properties"]["kind"], f["properties"]["osmId"]))
+
+
 def build_rooms(elements: list[dict], outlines: list[dict]) -> list[dict]:
     found = []
     for el in elements:
@@ -233,6 +260,7 @@ def main() -> int:
         "surroundings": build_surroundings(elements, outlines, edge),
         "landscape": build_landscape(elements, edge),
         "rooms": build_rooms(elements, outlines),
+        "beyond": build_beyond(elements, edge),
     }
     for name, features in layers.items():
         write_feature_collection(OUTPUT_DIR / f"{name}.geojson", features)

@@ -99,6 +99,7 @@ public struct RouteTrack: Sendable {
     /// Where each part of the route ends, and the floors it runs between.
     private let levels: [(end: Double, from: WalkGraph.Level?, to: WalkGraph.Level?)]
     private let outdoorStretches: [ClosedRange<Double>]
+    private let places: [(end: Double, place: RoutePlace)]
 
     public init(route: Route, plane: MapPlane, tuning: NavigationTuning = .standard) {
         func place(_ point: RoutePoint) -> SIMD3<Double> {
@@ -106,6 +107,7 @@ public struct RouteTrack: Sendable {
             return SIMD3(ground.x, ground.y, point.height)
         }
         length = route.distance
+        places = RoutePlace.along(route, shortest: tuning.shortestPlace)
         line = MeasuredLine(route.points.map(place))
         cameraPath = Self.rounded(line, spacing: tuning.splineSpacing)
 
@@ -179,6 +181,16 @@ public struct RouteTrack: Sendable {
             nearest[stretch.building] = (gap, stretch)
         }
         return nearest.values.map { position(on: $0.stretch, at: distance) }
+    }
+
+    /// The building and floor there, or whatever is between them. Nil if the route doesn't say.
+    public func place(at distance: Double) -> RoutePlace? {
+        let place = (places.first { distance < $0.end } ?? places.last)?.place
+        // Before the first step and after the last, it's on a floor.
+        if case .stairs(let building, let from, let to) = place, distance <= 0 || distance >= length {
+            return .floor(.init(building: building, floor: distance <= 0 ? from : to))
+        }
+        return place
     }
 
     public func isOutside(at distance: Double) -> Bool {

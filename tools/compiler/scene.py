@@ -14,6 +14,7 @@ import json
 import struct
 
 import numpy as np
+import scene_beyond
 import scene_bridges
 import scene_buildings
 import scene_creek
@@ -28,7 +29,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 MAGIC = b"WPSC"
-VERSION = 4
+VERSION = 5
 STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "zigzag", "patchwork", "strips")
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
 # Floor patterns follow the wall styles in the shader's numbering.
@@ -344,7 +345,14 @@ def build_scene(
         bridges.append({"id": crossing["id"], "z": crossing["z"], "ends": ends, **next(run)})
     trees = scene_ground.plant_trees(sources["landscape"], planted, ground_shapes, patch, unary_union([built, *(b.shape for b in others)]), creek, frame)
 
-    meshes = {"ground": ground, "outside": outside, "surroundings": around, "inside": inside}
+    standing = [(b["code"], frame.polygon([part["outline"], *part["holes"]]), roof) for b, entry in zip(buildings, directory) for part, roof in zip(b["parts"], entry["roofs"])]
+    standing += [(osm_id, shape, max((b.peak for b in others if b.shape.intersects(shape)), default=0.0)) for osm_id, (shape, _) in found.items()]
+    covering = scene_beyond.covering(standing, sources["beyond"]["taller"], patch)
+    covers, backdrop, neighbors = Mesh(), Mesh(), Mesh()
+    scene_beyond.add_covers(covers, covering)
+    scene_beyond.add_beyond(backdrop, neighbors, covering, sources["beyond"]["features"], patch, sources["beyond"]["colors"], frame)
+
+    meshes = {"ground": ground, "outside": outside, "surroundings": around, "inside": inside, "covers": covers, "backdrop": backdrop, "neighbors": neighbors}
     blobs: list[bytes] = []
     offset = 0
     def add(data: bytes) -> dict:

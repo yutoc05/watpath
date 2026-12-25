@@ -41,6 +41,8 @@ public struct NavigationTuning: Sendable {
     /// Outdoor stretches shorter than this, in meters, stay on the Path Map, so it
     /// doesn't flicker on the way from one door to the next.
     public var shortestOutdoorStretch: Double
+    /// Somewhere the route is in for less than this many meters isn't worth naming on the way through.
+    public var shortestPlace: Double
     /// The Street Map sleeps under the Path Map, and wakes this many meters before an
     /// outdoor stretch, so it's ready by the time it has to show.
     public var streetMapLeadMeters: Double
@@ -67,6 +69,7 @@ public struct NavigationTuning: Sendable {
         flickTopSpeed: 150,
         dragGain: 1.5,
         shortestOutdoorStretch: 12,
+        shortestPlace: 4,
         streetMapLeadMeters: 60,
         flightSeconds: 1.1,
         dotSpacing: 3.5

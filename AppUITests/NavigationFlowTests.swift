@@ -88,6 +88,10 @@ final class NavigationFlowTests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
+    /// The building and floor under the progress bar, as VoiceOver reads it.
+    @MainActor
+    private var place: String { app.descendants(matching: .any)["navigationPlace"].label }
+
     @MainActor
     private func save(_ name: String) {
         guard let directory = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] else { return }
@@ -106,6 +110,7 @@ final class NavigationFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["endNavigation"].exists)
         XCTAssertTrue(app.staticTexts["navigationHeadline"].label.hasPrefix("Arrive "), app.staticTexts["navigationHeadline"].label)
         XCTAssertTrue(app.staticTexts["navigationRemaining"].label.contains("min"))
+        XCTAssertTrue(place.contains("Lazaridis Quantum-Nano Centre, floor "), place)
         // Nothing else is left on the screen: no toggle, no route list.
         XCTAssertFalse(app.segmentedControls["mapModePicker"].exists)
         XCTAssertFalse(app.buttons["route-0"].exists)
@@ -118,11 +123,15 @@ final class NavigationFlowTests: XCTestCase {
         openRoutes(to: ("e5", "Engineering 5"), from: ("mc", "Mathematics & Computer"))
         startMostIndoorRoute()
         save("stairs-start")
+        var places = [place]
         for step in 1...12 where progress < 100 {
             drag(from: 0.3, to: 0.62)
             save("stairs-\(step)")
+            places.append(place)
         }
         XCTAssertGreaterThan(progress, 30)
+        XCTAssertTrue(places[0].hasPrefix("Mathematics & Computer, floor "), places[0])
+        XCTAssertGreaterThan(Set(places).count, 2, "\(places)")
     }
 
     @MainActor
@@ -175,6 +184,7 @@ final class NavigationFlowTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["You've arrived"].waitForExistence(timeout: 5))
         XCTAssertEqual(progress, 100)
+        XCTAssertTrue(place.contains("Student Life Centre, floor "), place)
         save("nav-arrived")
 
         // Scrubbing back undoes it.
@@ -265,6 +275,7 @@ final class NavigationFlowTests: XCTestCase {
         drag(from: 0.2, to: 0.75)
         drag(from: 0.2, to: 0.75)
         save("nav-outdoor-1")
+        XCTAssertEqual(place, "Outside")
         flick()
         sleep(2)
         save("nav-outdoor-2")

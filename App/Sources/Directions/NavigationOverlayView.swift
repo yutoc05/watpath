@@ -7,6 +7,8 @@ import UIKit
 /// bar. It sits above both maps, so it looks the same on each and MapKit's 3D buildings
 /// can't dim it, and it never takes touches, so a drag anywhere reaches the map below.
 final class NavigationOverlayView: UIView {
+    /// The bar along the top.
+    static let progressHeight = 44.0
     private static let dotSize = 6.5
     private static let gooseSize = CGSize(width: 58, height: 56)
     /// One more dot is skipped for each time the camera is this many meters farther out.
@@ -47,7 +49,7 @@ final class NavigationOverlayView: UIView {
             progressBar.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 8),
             progressBar.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 16),
             progressBar.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            progressBar.heightAnchor.constraint(equalToConstant: 44),
+            progressBar.heightAnchor.constraint(equalToConstant: Self.progressHeight),
         ])
     }
 

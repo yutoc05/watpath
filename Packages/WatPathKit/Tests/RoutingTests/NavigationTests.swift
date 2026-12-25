@@ -71,6 +71,60 @@ struct RouteTimeTests {
     }
 }
 
+/// Where each stretch of a route is said to be. Every `stretch` is 10 m unless it says otherwise.
+struct RoutePlaceTests {
+    private func stretch(_ kind: WalkGraph.Edge.Kind, _ from: String? = nil, _ to: String? = nil, length: Double = 10) -> Route.Span {
+        func level(_ text: String?) -> WalkGraph.Level? {
+            text.map { WalkGraph.Level(building: String($0.dropLast()), floor: String($0.suffix(1))) }
+        }
+        return Route.Span(kind: kind, points: [], from: level(from), to: level(to ?? from), length: length, seconds: length)
+    }
+
+    private func places(_ spans: [Route.Span]) -> [RoutePlace] {
+        let total = spans.reduce(0) { $0 + $1.length }
+        let route = Route(spans: spans, distance: total, insideLength: total, outsideLength: 0, seconds: total, storeys: 0, buildings: [], edges: [])
+        let places = RoutePlace.along(route, shortest: 4)
+        #expect(places.last?.end == total)
+        return places.map(\.place)
+    }
+
+    @Test func aWalkAcrossCampusSaysWhereItGoes() {
+        #expect(places([stretch(.outdoor), stretch(.door, "MC2", length: 0), stretch(.corridor, "MC2"), stretch(.bridge, "MC2", "QNC1"), stretch(.corridor, "QNC1"), stretch(.tunnel, "QNC1", "B11")])
+            == [.outside, .floor(.init(building: "MC", floor: "2")), .bridge(from: "MC", to: "QNC"), .floor(.init(building: "QNC", floor: "1")), .tunnel(from: "QNC", to: "B1")])
+    }
+
+    @Test func flightsInARowAreOneClimbLandingsAndAll() {
+        #expect(places([stretch(.stairs, "MC1", "MC2"), stretch(.corridor, "MC2", length: 2), stretch(.stairs, "MC2", "MC3"), stretch(.stairs, "MC3", "MC4")]) == [.stairs(building: "MC", from: "1", to: "4")])
+    }
+
+    @Test func aStepOutsideBetweenDoorsIsntWorthSaying() {
+        #expect(places([stretch(.corridor, "MC1"), stretch(.outdoor, length: 2), stretch(.corridor, "MC1")]) == [.floor(.init(building: "MC", floor: "1"))])
+    }
+
+    @Test func aBridgeWithinABuildingIsStillThatFloor() {
+        #expect(places([stretch(.corridor, "DC2"), stretch(.bridge, "DC2"), stretch(.corridor, "DC2")]) == [.floor(.init(building: "DC", floor: "2"))])
+    }
+
+    @Test func whereItStartsAndEndsIsAlwaysSaid() {
+        #expect(places([stretch(.corridor, "MC1", length: 1), stretch(.stairs, "MC1", "MC2"), stretch(.corridor, "MC2", length: 1)])
+            == [.floor(.init(building: "MC", floor: "1")), .stairs(building: "MC", from: "1", to: "2"), .floor(.init(building: "MC", floor: "2"))])
+    }
+
+    @Test func aRouteThatEndsOnTheStairsArrivesOnAFloor() {
+        var climb = upstairs
+        climb.spans = [climb.spans[1]]
+        climb.distance = climb.spans[0].length
+        let track = RouteTrack(route: climb, plane: plane)
+        #expect(track.place(at: 0) == .floor(.init(building: "A", floor: "1")))
+        #expect(track.place(at: climb.distance / 2) == .stairs(building: "A", from: "1", to: "2"))
+        #expect(track.place(at: climb.distance) == .floor(.init(building: "A", floor: "2")))
+    }
+
+    @Test func aVeryShortWalkStillSaysWhereItIs() {
+        #expect(places([stretch(.corridor, "MC1", length: 1)]) == [.floor(.init(building: "MC", floor: "1"))])
+    }
+}
+
 struct RouteTrackTests {
     private let track = RouteTrack(route: corner, plane: plane)
 
@@ -225,6 +279,14 @@ struct RouteTrackTests {
             let landing = try floor(distance)
             #expect(landing.from == "1" && landing.to == "2" && abs(landing.share - 0.5) < 0.01)
         }
+    }
+
+    @Test func knowsTheBuildingAndFloorAllTheWay() {
+        let track = RouteTrack(route: upstairs, plane: plane)
+        #expect(track.place(at: 0) == .floor(.init(building: "A", floor: "1")))
+        #expect(track.place(at: 55) == .stairs(building: "A", from: "1", to: "2"))
+        #expect(track.place(at: 65) == .floor(.init(building: "A", floor: "2")))
+        #expect(track.place(at: track.length) == .floor(.init(building: "A", floor: "2")))
     }
 
     @Test func aBuildingAheadShowsTheFloorItsEnteredOn() throws {

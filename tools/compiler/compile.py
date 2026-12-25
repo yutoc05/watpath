@@ -21,6 +21,7 @@ import floors as floors_module
 import heights as heights_module
 import lines as lines_module
 import plans as plans_module
+import scene_beyond
 import scene_bridges
 import scene_creek
 import surroundings
@@ -286,6 +287,7 @@ def main() -> int:
         "exteriors": load_json(REPO / "data/campus/exteriors.json")["buildings"],
         "bridges": load_json(REPO / "data/campus/bridges.json")["bridges"],
         **{name: load_json(REPO / f"data/osm/{name}.geojson")["features"] for name in ("parts", "surroundings", "landscape", "rooms")},
+        "beyond": {**load_json(REPO / "data/campus/beyond.json"), "features": load_json(REPO / "data/osm/beyond.geojson")["features"]},
         "scenery": scenery,
         "creek": load_json(REPO / "data/campus/creek.json"),
         "train": load_json(REPO / "data/campus/train.json")["tracks"],
@@ -296,6 +298,8 @@ def main() -> int:
     codes = {entry["code"] for entry in inventory}
     issues += validate_looks(scene_sources["looks"], scene_sources["exteriors"], [*scene_sources["parts"], *features], codes)
     issues += [Issue("error", f"surroundings.json: {problem}") for problem in surroundings.validate(scenery, scene_sources["surroundings"], scene_sources["looks"])]
+    others = {f["properties"]["osmId"] for f in scene_sources["surroundings"]}
+    issues += [Issue("error", f"beyond.json: {problem}") for problem in scene_beyond.validate(scene_sources["beyond"], codes | others)]
     issues += [Issue("error", f"creek.json: {problem}") for problem in scene_creek.validate(scene_sources["creek"], scene_sources["landscape"])]
     buildings = build_buildings(inventory, features)
     doors = apply_overrides(base_doors(entrances), door_overrides, codes, issues)

@@ -21,6 +21,12 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private static let snapInset = 3.0
     /// How far the map leans back at first, in degrees, so buildings stand up from it.
     static let tilt = 45.0
+    /// What Apple labels around the campus. Everything else, which has no category or is a university's,
+    /// is mostly our own buildings, whose labels would stick out from behind ours.
+    private static let neighborhood: [MKPointOfInterestCategory] = [
+        .atm, .bakery, .bank, .beauty, .brewery, .cafe, .evCharger, .fitnessCenter, .foodMarket, .gasStation, .hospital, .hotel, .laundry,
+        .library, .movieTheater, .museum, .nightlife, .park, .pharmacy, .postOffice, .publicTransport, .restaurant, .store, .theater,
+    ]
     /// Picking a spot indoors means seeing the lines, so the map comes in at least this close.
     private static let pickingDistance = 700.0
     /// How close to look at a place that the pin starts on.
@@ -182,7 +188,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
 
         mapView.delegate = self
         // Flat, because the campus drawn over it is, and light, because the campus is in daylight.
-        mapView.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat)
+        let configuration = MKStandardMapConfiguration(elevationStyle: .flat)
+        configuration.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.neighborhood)
+        mapView.preferredConfiguration = configuration
         mapView.overrideUserInterfaceStyle = .light
         mapView.showsUserLocation = true
         mapView.camera = MKMapCamera(lookingAtCenter: Self.campusCenter(campus).clCoordinate, fromDistance: 2_400, pitch: Self.tilt, heading: 0)
@@ -620,9 +628,10 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         MKMapCamera(lookingAtCenter: state.center.clCoordinate, fromDistance: state.distance, pitch: state.pitch, heading: state.heading)
     }
 
-    /// Tells the app only when the card would change, since a report redraws it.
+    /// Tells the app only when what it shows would change, since a report redraws it.
     private func reportNavigation(_ pose: NavigationRig.Pose, isAtEnd: Bool) {
         let status = AppModel.NavigationStatus(
+            place: pose.place,
             distanceRemaining: (pose.distanceRemaining / 10).rounded() * 10,
             secondsRemaining: (pose.secondsRemaining / 15).rounded() * 15
         )

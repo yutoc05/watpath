@@ -1,5 +1,5 @@
 from import_osm import Edge
-from import_scene import build_landscape, build_parts, build_rooms, build_surroundings
+from import_scene import build_beyond, build_landscape, build_parts, build_rooms, build_surroundings
 
 
 def way(ident, ring, **tags):
@@ -54,6 +54,18 @@ def test_the_ground_has_streams_and_the_bridges_over_them():
         "way/1": {"kind": "stream", "osmId": "way/1", "name": "Laurel Creek"},
         "way/4": {"kind": "bridge", "osmId": "way/4", "class": "footway"},
     }
+
+
+def test_beyond_is_only_what_lies_just_past_the_edge():
+    edge, step = Edge([[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]]), 0.0005  # about 55 m
+    elements = [
+        way(1, square(0.004, 0.004, step), building="yes"), way(2, square(0.01 + step, 0.004, step), building="yes", building__levels="6"), way(3, square(0.02, 0.004, step), building="yes"),
+        way(4, [(0.009, 0.002), (0.012, 0.002)], highway="residential"), way(5, [(0.009, 0.003), (0.012, 0.003)], highway="footway"), way(6, [(0.009, 0.005), (0.012, 0.005)], highway="service", tunnel="yes"),
+        way(7, square(0.01 + step, 0.006, step), leisure="park"),
+    ]
+    assert [f["properties"] for f in build_beyond(elements, edge)] == [
+        {"kind": "building", "osmId": "way/2", "levels": 6}, {"kind": "grass", "osmId": "way/7"}, {"kind": "road", "osmId": "way/4", "class": "residential"},
+    ]
 
 
 def test_what_is_past_the_edge_of_the_map_is_left_out():

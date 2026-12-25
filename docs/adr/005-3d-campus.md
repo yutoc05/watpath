@@ -44,6 +44,7 @@ wrong way.
 | The other buildings around them | `data/campus/surroundings.json`, the same way, on OpenStreetMap's outlines. Whatever isn't on the map brings its own |
 | Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away. Where it has few trees or no lots, they're added by eye (`grounds`, also in `surroundings.json`) |
 | Laurel Creek and its bridges | `data/campus/creek.json`: which of OpenStreetMap's streams are drawn and how wide, and what each bridge over them looks like, by eye. Where they run comes from OpenStreetMap |
+| What shows past the edge, behind tall buildings | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, and which buildings Apple draws taller than they are |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
@@ -108,6 +109,15 @@ as they're no use without the plans.
   map does, so the scene sits inside the map view, just under them. Once the buildings are
   fully open it covers everything, and moves above the map so navigation can hide MapKit
   ([ADR-004](004-navigation.md)).
+- **Apple's buildings are kept from sticking out behind ours.** Our ground hides Apple's gray version
+  of the campus, but one that's tall, or that Apple draws taller than it is, reached past where our
+  ground ends. MapKit can't leave them out: `showsBuildings` does nothing on a tilted map, and a tile
+  overlay that replaces the map does it only in squares of 444 m. So a mask covers the pixels Apple's
+  version of a building near the edge could take up, and there we draw what's really behind it: the
+  streets and buildings within 300 m of the map, from OpenStreetMap, in Apple's colors
+  (`scene_beyond.py`). The mask is whole pixels in a texture of its own, since a pixel covered in part
+  comes out too bright. Apple's labels are limited to shops, parks and the like, which leaves out its
+  names for our own buildings.
 - **Water lies a meter below the lawns.** The ground is painted flat, in layers that hide nothing, so
   a creek under it would show through. Instead, the lawn has a gap where the water and its banks
   are, and both are painted first. A bridge's deck comes last. The sides of a bridge or a culvert

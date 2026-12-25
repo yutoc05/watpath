@@ -31,8 +31,9 @@ final class AppModel {
         case navigating
     }
 
-    /// What's left of the route, as the navigation card shows it.
+    /// Where the walker is, and what's left of the route.
     struct NavigationStatus: Equatable {
+        var place: RoutePlace?
         /// Meters.
         var distanceRemaining: Double
         var secondsRemaining: Double

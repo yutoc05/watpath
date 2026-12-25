@@ -96,7 +96,13 @@ struct HomeView: View {
                 case .browsing: SearchField { model.beginSearch() }
                 case .pickingLocation: LocationPickerBar(model: model, stop: model.directions.stopBeingChosen)
                 case .directions: DirectionsPanel(model: model)
-                case .searching, .navigating: EmptyView()
+                case .navigating:
+                    NavigationPlaceLabel(model: model)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, NavigationOverlayView.progressHeight + Self.barMargin)
+                        // A drag that starts here still walks.
+                        .allowsHitTesting(false)
+                case .searching: EmptyView()
                 }
             }
             .onGeometryChange(for: Double.self) { $0.size.height } action: { model.topClearance = $0 + 2 * Self.barMargin }
