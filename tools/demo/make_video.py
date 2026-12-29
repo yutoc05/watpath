@@ -217,10 +217,10 @@ def finish(intro, main, outro, out):
 
 
 def make_gif(video, gif):
-    """A 12 fps, 960-wide copy that plays inline in the README."""
+    """A 10 fps copy at the width the README shows it, to keep it small enough to load there."""
     gif.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg("-i", video, "-vf", "fps=12,scale=960:-1:flags=lanczos,split[a][b];"
-           "[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
+    ffmpeg("-i", video, "-vf", "fps=10,scale=860:-1:flags=lanczos,split[a][b];"
+           "[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
            "-loop", "0", gif)
 
 

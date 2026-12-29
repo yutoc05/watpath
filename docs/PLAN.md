@@ -5,7 +5,7 @@
 WatPath is an iPhone app for getting around the University of Waterloo main campus while staying indoors. It's closely modeled on *Toronto PATH Navigation* (Area 43 Labs). It has two map modes that share one camera, so switching between them feels like x-ray vision:
 
 - **Street Map**: an illustrated 3D campus over Apple Maps, plus clickable building doors with photos.
-- **Path Map**: the same campus cut open, one floor of each building at a time, showing the halls, stairs, bridges (blue) and tunnels (red) you can walk through.
+- **Path Map**: the same campus cut open, one floor of each building at a time, showing the halls, stairs, bridges (gold) and tunnels (pale gray) you can walk through.
 
 On top of the maps, the app finds several routes that trade speed against time outside. Navigation is a drag-to-scrub walkthrough of the chosen route.
 
@@ -71,7 +71,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 ### 3.2 Path Map
 - [x] **The same 3D campus, cut open** ([ADR-005](adr/005-3d-campus.md)): a cut comes down through the buildings and leaves their halls, stairs and bridges on show, at their real heights. Everything that isn't on the way anywhere, like classrooms, stays closed.
 - [x] **Floors.** Each building is cut open at one floor, at first the one most people walk through. Zooming in on a building or selecting it brings up a small picker with the rest of its floors. Stairs rise past the cut to the floor above, and go down through the one below.
-- [x] Halls have floors and walls in their building's own style. Bridges are blue and tunnels red, outside buildings only.
+- [x] Halls have floors and walls in a soft shade of their building's faculty color. Bridges are gold and tunnels pale gray, outside buildings only.
   - **A hall exists only where a route is mapped**, in `plans.geojson`, traced from UW's floor plans. A building with no plan would show OSM's indoor rooms and the corridors in `lines.geojson` instead, on one floor. A connection with no mapped route isn't drawn. `docs/coverage.md` lists those, and where each building's inside comes from.
   - Widths are real in every building. Without a plan, a corridor is assumed to be 3.2 m wide.
   - Corridors stay inside buildings: the compiler rejects one that doesn't. Every corridor leads to a bridge, a tunnel, a door or an adjoining building.
@@ -119,8 +119,8 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 ### 3.7 Look and demo
 - [x] The app icon is a hallway that turns three corners, which makes a W, and ends in the head of a Canada goose, in white and the University's gold on black. Its source is `design/app-icon.svg`. It was picked on 2026-12-29. The wordmark is in Quicksand.
 - [x] The University of Waterloo's [own colors](https://uwaterloo.ca/brand/how-express-our-brand/colour). Gold and black mark the way: the picked route, the main buttons, the progress bar, doors, bridges and stairs. Each building's floors on the Path Map are in its faculty's or college's colors, toned down to a quarter of their vibrancy (`vibrancy` in `looks.json`) so the route stands out, and so are its icons in lists, its floor picker and its label while navigating. What the whole university shares is gold and gray, tunnels are pale gray, and the pin, the End button and your location keep the colors iOS gives them.
-- [x] A one-minute demo video in the README, shown as a GIF that links to the MP4. A UI test (`AppUITests/DemoTour.swift`) plays the tour while the Simulator records, and `tools/demo` cuts it, trims the waits and adds the intro and captions (`make demo`). Debug builds draw a circle under each finger when launched with `-showTouches`, so the recording shows the gestures.
-- [x] README clips and images (`make readme-media`), in `docs/media/readme`. A second tour (`DemoTour.testFeatures`) records the x-ray switch in 3D, a search with a typo, the four routes from SLC to E5 and a walk with an outdoor stretch. `tools/demo/make_readme_media.py` cuts one GIF per feature, each beside its steps on a stage, and renders the designed images from `design/readme`: the hero, the whole network, the route choices, an annotated navigation screen, the build pipeline and the measured numbers. The network and the routes are drawn from the compiled bundle and the real router (`RoutingTests/ReadmeRoutes`), so rerunning it keeps them true.
+- [x] A short demo video in the README, shown as a GIF that links to the MP4. A UI test (`AppUITests/DemoTour.swift`) plays the tour while the Simulator records, and `tools/demo` cuts it, trims the waits and adds the intro and captions (`make demo`). Debug builds draw a circle under each finger when launched with `-showTouches`, so the recording shows the gestures.
+- [x] README clips and images (`make readme-media`), in `docs/media/readme`. A second tour (`DemoTour.testFeatures`) records the x-ray switch in 3D, a search with a typo, the three routes from SLC to E5 and a walk with an outdoor stretch. `tools/demo/make_readme_media.py` cuts one GIF per feature, each beside its steps on a stage, and renders the designed images from `design/readme`: the hero, the whole network, the route choices, an annotated navigation screen, the build pipeline and the measured numbers. The network and the routes are drawn from the compiled bundle and the real router (`RoutingTests/ReadmeRoutes`), so rerunning it keeps them true.
 
 ## 4. Architecture
 

@@ -32,12 +32,15 @@ window.WP = (() => {
 
   /** The Path Map: footprints, corridors, bridges and tunnels, as the app draws them. */
   function drawCampus(svg, f, options = {}) {
-    const { corridor = 1, link = 1.7, glow = true, doors = false, buildingFill = 'var(--building)' } = options;
+    const { corridor = 1, link = 1.7, glow = true, doors = false, tinted = false, buildingFill = 'var(--building)' } = options;
     const g = el('g', {}, svg);
     const footprints = el('path', {
       d: data.buildings.map(b => b.rings.map(r => d(r, f, true)).join('') + b.holes.map(h => d(h, f, true)).join('')).join(''),
       fill: buildingFill, 'fill-rule': 'evenodd', stroke: 'var(--building-edge)', 'stroke-width': 0.6,
     }, g);
+    if (tinted) for (const b of data.buildings.filter(b => b.color)) {
+      el('path', { d: b.rings.map(r => d(r, f, true)).join('') + b.holes.map(h => d(h, f, true)).join(''), fill: b.color, 'fill-rule': 'evenodd' }, g);
+    }
     const lines = el('g', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
     el('path', { d: data.corridors.map(c => d(c, f)).join(''), stroke: '#fff', 'stroke-width': corridor, opacity: .92 }, lines);
     for (const kind of ['bridge', 'tunnel']) {
@@ -46,7 +49,7 @@ window.WP = (() => {
       el('path', { d: path, stroke: `var(--${kind})`, 'stroke-width': link }, lines);
     }
     if (doors) {
-      const dots = el('g', { fill: 'var(--honey)', opacity: .55 }, g);
+      const dots = el('g', { fill: 'var(--cream)', opacity: .5 }, g);
       for (const p of data.doors) {
         const [x, y] = f(p);
         el('circle', { cx: x, cy: y, r: doors }, dots);

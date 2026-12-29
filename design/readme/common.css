@@ -1,4 +1,4 @@
-/* The README's banners share this look: warm night, the Path Map's lines, honey accents.
+/* The README's banners share this look: warm night, the Path Map's lines, gold accents.
    Each page sets --w and --h to its size in CSS pixels; render.mjs draws it at twice that. */
 @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Geist+Mono:wght@400..600&family=Quicksand:wght@600;700&display=block');
 
@@ -13,11 +13,11 @@
   --text: #F2ECE1;
   --muted: #A69D8F;
   --faint: #6F685E;
-  --honey: #F3B33D;
-  --honey-deep: #B97300;
+  --gold: #FED34C;
+  --gold-deep: #EAAB00;
   --sand: #CCAD7A;
-  --bridge: #3380FF;
-  --tunnel: #FF453B;
+  --bridge: #FED34C;
+  --tunnel: #9A9A9A;
   --building: #302C28;
   --building-edge: rgb(255 246 227 / .09);
   --mono: 'Geist Mono', ui-monospace, monospace;
@@ -44,12 +44,12 @@ body {
 }
 .backdrop::after {
   content: ""; position: absolute; inset: 0;
-  background: radial-gradient(ellipse 55% 60% at var(--glx, 72%) var(--gly, 40%), rgb(243 179 61 / .10), transparent 70%);
+  background: radial-gradient(ellipse 55% 60% at var(--glx, 72%) var(--gly, 40%), rgb(254 211 76 / .10), transparent 70%);
 }
 
 .eyebrow {
   display: inline-flex; align-items: center; gap: 8px;
-  font: 500 10.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--honey);
+  font: 500 10.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--gold);
 }
 .eyebrow::before { content: ""; width: 14px; height: 1px; background: currentColor; opacity: .8; }
 
@@ -74,7 +74,7 @@ p.lede { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; let
 /* The brand in a corner of a banner. */
 .brand { position: absolute; display: flex; align-items: center; gap: 8px; }
 .brand img { width: 22px; height: 22px; border-radius: 5.5px; }
-.brand span { font: 700 15px/1 Quicksand, var(--sans); color: var(--honey); letter-spacing: -.2px; }
+.brand span { font: 700 15px/1 Quicksand, var(--sans); color: var(--gold); letter-spacing: -.2px; }
 
 /* A phone, drawn around a screenshot. */
 .phone {

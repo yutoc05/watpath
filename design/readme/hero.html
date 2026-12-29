@@ -10,11 +10,11 @@
 <style>
 body { --w: 860px; --h: 500px; }
 .backdrop { --gx: 72%; --gy: 40%; --glx: 70%; --gly: 46%; }
-.backdrop::after { background: radial-gradient(ellipse 50% 70% at 70% 50%, rgb(243 179 61 / .16), transparent 70%); }
+.backdrop::after { background: radial-gradient(ellipse 50% 70% at 70% 50%, rgb(254 211 76 / .16), transparent 70%); }
 .copy { position: absolute; left: 52px; top: 0; bottom: 0; width: 380px; display: flex; flex-direction: column; justify-content: center; }
 .lockup { display: flex; align-items: center; gap: 12px; margin-bottom: 30px; }
-.lockup img { width: 46px; height: 46px; border-radius: 11px; box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 10px 30px -8px rgb(236 165 44 / .5); }
-.lockup span { font: 700 27px/1 Quicksand, var(--sans); color: var(--honey); letter-spacing: -.4px; }
+.lockup img { width: 46px; height: 46px; border-radius: 11px; box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 10px 30px -8px rgb(234 171 0 / .5); }
+.lockup span { font: 700 27px/1 Quicksand, var(--sans); color: var(--gold-deep); letter-spacing: -.4px; }
 h1 { font-size: 52px; line-height: .98; letter-spacing: -.045em; }
 .copy p.lede { margin-top: 20px; font-size: 15px; max-width: 362px; }
 .legend { margin-top: 28px; display: flex; gap: 8px; flex-wrap: wrap; }
@@ -23,7 +23,7 @@ h1 { font-size: 52px; line-height: .98; letter-spacing: -.045em; }
 .phone.back { left: 664px; top: 96px; width: 204px; height: 432px; --radius: 36px; --bezel: 6px; z-index: 1; filter: brightness(.72) saturate(.9); }
 /* The Path Map lies over the Street Map, cut on a diagonal; the shadow follows the cut. */
 .split-shadow { position: absolute; inset: 0; filter: drop-shadow(-6px 0 10px rgb(0 0 0 / .5)); }
-.split { position: absolute; inset: 0; clip-path: polygon(62% 0, 100% 0, 100% 100%, 30% 100%); }
+.split { position: absolute; inset: 0; clip-path: polygon(54% 0, 100% 0, 100% 100%, 22% 100%); }
 .tag {
   position: absolute; z-index: 5; display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px; border-radius: 999px;
   background: rgb(27 25 23 / .88); border: 1px solid var(--hair-2); backdrop-filter: blur(10px);
@@ -38,7 +38,7 @@ h1 { font-size: 52px; line-height: .98; letter-spacing: -.045em; }
 <div class="copy">
   <div class="lockup"><img src="../app-icon.svg" alt=""><span>WatPath</span></div>
   <h1>Every bridge.<br>Every tunnel.</h1>
-  <p class="lede">An iPhone map of the corridors, bridges and tunnels that join 38 University of Waterloo buildings, with directions that keep you out of the cold.</p>
+  <p class="lede">An iPhone map of the corridors, bridges and tunnels that join 45 University of Waterloo buildings, with directions that keep you out of the cold.</p>
   <div class="legend">
     <span class="chip"><span class="swatch" style="background:#fff"></span>Corridors</span>
     <span class="chip"><span class="swatch" style="background:var(--bridge)"></span>Bridges</span>
@@ -54,7 +54,7 @@ h1 { font-size: 52px; line-height: .98; letter-spacing: -.045em; }
   </div>
 </div>
 <div class="tag" style="left: 430px; top: 150px"><i style="background:#E9E4D6"></i>Street Map</div>
-<div class="tag" style="left: 640px; top: 392px"><i style="background:var(--honey)"></i>Path Map</div>
+<div class="tag" style="left: 640px; top: 392px"><i style="background:var(--gold)"></i>Path Map</div>
 <script src="common.js"></script>
 <script>window.ready = WP.ready();</script>
 </body>

@@ -312,11 +312,11 @@ final class DirectionsFlowTests: XCTestCase {
         openBuilding("hh", named: "J.G. Hagey Hall of the Humanities")
         tap("directionsButton")
         set("originField", to: "davis", named: "William G. Davis Computer Research Centre")
-        let last = app.buttons["route-3"]
+        let last = app.buttons["route-2"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
         sleep(1)
         let title = app.staticTexts["routesTitle"]
-        XCTAssertEqual(title.label, "4 routes")
+        XCTAssertEqual(title.label, "3 routes")
         let cardTop = title.frame.minY
         let before = last.frame.minY
         app.buttons["route-0"].swipeUp()

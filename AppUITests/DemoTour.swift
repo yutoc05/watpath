@@ -65,9 +65,8 @@ final class DemoTour: XCTestCase {
         choose("Choose on map")
         XCTAssertTrue(app.staticTexts["pickerCoordinate"].waitForExistence(timeout: 5))
         pause(1.5)
-        let drag = pinDrag()
-        slowDrag(from: drag.from, to: drag.to)
-        pause(2)
+        steerPin(latitude: 43.47175, longitude: -80.54534)  // inside SLC
+        pause(1)
         mark("pinPlaced")
         app.buttons["Set Location"].tap()
         XCTAssertTrue(app.buttons["route-0"].waitForExistence(timeout: 5))
@@ -109,7 +108,7 @@ final class DemoTour: XCTestCase {
     }
 
     /// The README's feature clips, one after another: the x-ray switch in 3D, a search with a
-    /// typo, the four routes from SLC to E5, and walking one with an outdoor stretch.
+    /// typo, the three routes from SLC to E5, and walking one with an outdoor stretch.
     @MainActor
     func testFeatures() throws {
         scenesFile = "features.json"
@@ -164,15 +163,16 @@ final class DemoTour: XCTestCase {
         type("slc")
         pause(0.8)
         choose("Student Life Centre")
-        XCTAssertTrue(app.buttons["route-3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["route-2"].waitForExistence(timeout: 5))
         pause(2.5)
-        for index in [1, 2, 3, 1] {
+        for index in [1, 2, 1] {
             app.buttons["route-\(index)"].tap()
             pause(2)
         }
         mark("routesEnd")
 
-        // Balanced: a bridge, a tunnel and another bridge, then 143 m outside to E5.
+        // Balanced: the bridge to MC and down its stairs, then 320 m outside to E5. Outside
+        // starts 37% of the way.
         mark("navigate")
         tap("start-1")
         let progress = app.descendants(matching: .any)["navigationProgress"]
@@ -182,7 +182,7 @@ final class DemoTour: XCTestCase {
         pause(0.6)
         slowDrag(from: CGVector(dx: 0.82, dy: 0.42), to: CGVector(dx: 0.3, dy: 0.42))
         pause(2)
-        for _ in 0..<20 where percent(progress) < 64 {
+        for _ in 0..<20 where percent(progress) < 36 {
             flick()
             pause(1.5)
         }
@@ -215,13 +215,26 @@ final class DemoTour: XCTestCase {
         Int((progress.value as? String ?? "").dropLast()) ?? 0
     }
 
-    /// Where to drag the map so the pin, which starts on DC, lands inside MC. Set
-    /// DEMO_PIN_DRAG to "fromX,fromY,toX,toY" in shares of the screen to try another.
+    /// Drags the map until the pin is within 15 m of a place, reading where it is after each
+    /// drag, so the tour finds the same building even if the camera starts somewhere else.
     @MainActor
-    private func pinDrag() -> (from: CGVector, to: CGVector) {
-        let values = (ProcessInfo.processInfo.environment["DEMO_PIN_DRAG"] ?? "0.08,0.5,0.91,0.45")
-            .split(separator: ",").compactMap { Double($0) }
-        return (CGVector(dx: values[0], dy: values[1]), CGVector(dx: values[2], dy: values[3]))
+    private func steerPin(latitude: Double, longitude: Double) {
+        // About how far a drag across the whole screen moves the pin, at this zoom and tilt.
+        let metersAcross = 166.0, metersDown = 510.0
+        for _ in 0..<5 {
+            let pin = app.staticTexts["pickerCoordinate"].label.split(separator: ",")
+                .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard pin.count == 2 else { return XCTFail("The pin has no coordinate") }
+            let north = (latitude - pin[0]) * 111_000
+            let east = (longitude - pin[1]) * 80_800
+            if hypot(north, east) < 15 { return }
+            let dx = min(max(-east / metersAcross, -0.8), 0.8)
+            let dy = min(max(north / metersDown, -0.2), 0.2)
+            // Below the floor picker and above the button.
+            slowDrag(from: CGVector(dx: 0.5 - dx / 2, dy: 0.66 - dy / 2), to: CGVector(dx: 0.5 + dx / 2, dy: 0.66 + dy / 2))
+            pause(0.8)
+        }
+        XCTFail("The pin never reached the place")
     }
 
     @MainActor

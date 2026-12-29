@@ -54,29 +54,39 @@ def campus_data():
     def line(points):
         return [xy(p) for p in points]
 
+    # The buildings whose halls are drawn; the rest, like the residences, stay closed in the app.
+    halls = {c["building"] for c in bundle["corridors"]}
     buildings = []
     for building in bundle["buildings"]:
+        if building["code"] not in halls:
+            continue
         rings = [line(part["outline"]) for part in building["parts"]]
         holes = [line(hole) for part in building["parts"] for hole in part.get("holes", [])]
         outline = max(rings, key=len)
         center = xy(labels[building["code"]]) if building["code"] in labels else [
             round(sum(p[0] for p in outline) / len(outline), 1), round(sum(p[1] for p in outline) / len(outline), 1)]
-        buildings.append({"code": building["code"], "name": building["name"], "rings": rings, "holes": holes, "label": center})
+        buildings.append({"code": building["code"], "name": building["name"], "rings": rings, "holes": holes, "label": center,
+                          "color": building.get("color")})
     connections = [
         {"kind": c["kind"], "name": c["name"], "paths": [line(p["points"]) for p in c["paths"]]}
         for c in bundle["connections"] if c["kind"] in ("bridge", "tunnel")
     ]
-    corridors = [line(c) for c in bundle["corridors"]]
-    doors = [xy(d["coordinate"]) for d in bundle["doors"]]
+    # The map shows each building on the floor it opens on; the length counts every floor.
+    shown = {b["code"]: b["shown"] for b in bundle["buildings"]}
+    corridors = [line(c["points"]) for c in bundle["corridors"] if c["floor"] == shown[c["building"]]]
+    walked = [line(c["points"]) for c in bundle["corridors"]]
+    doors = [xy(d["coordinate"]) for d in bundle["doors"] if d["building"] in halls]
     stats = {
-        "buildings": len(bundle["buildings"]),
-        "doors": len(bundle["doors"]),
+        "buildings": len(buildings),
+        "doors": len(doors),
         "bridges": sum(c["kind"] == "bridge" for c in bundle["connections"]),
         "tunnels": sum(c["kind"] == "tunnel" for c in bundle["connections"]),
-        "corridorMeters": round(sum(math.dist(a, b) for c in corridors for a, b in zip(c, c[1:]))),
+        "corridorMeters": round(sum(math.dist(a, b) for c in walked for a, b in zip(c, c[1:]))),
     }
     graph = json.loads((REPO / "build/CampusBundle/graph.json").read_text())
-    stats["nodes"], stats["edges"] = len(graph["nodes"]), len(graph["edges"])
+    stats["nodes"], stats["edges"], stats["floors"] = len(graph["nodes"]), len(graph["edges"]), len(graph["levels"])
+    # Everything in the bundle, with the buildings that stay closed.
+    stats["allBuildings"], stats["allDoors"] = len(bundle["buildings"]), len(bundle["doors"])
     return {"buildings": buildings, "corridors": corridors, "connections": connections, "doors": doors,
             "stats": stats, "project": {"origin": origin, "scale": scale}}
 
@@ -97,7 +107,7 @@ def write_data():
     for route in routes:
         for span in route["spans"]:
             span["points"] = [[round((lon - origin["longitude"]) * 111_320 * scale, 1), round((origin["latitude"] - lat) * 110_540, 1)]
-                              for lon, lat in span["points"]]
+                              for lon, lat, _ in span["points"]]
     campus["routes"] = routes
     (WORK / "data.js").write_text("window.WATPATH = " + json.dumps(campus, separators=(",", ":")) + ";\n")
     print(f"{WORK / 'data.js'}: {campus['stats']}")
@@ -108,7 +118,7 @@ def write_data():
 # Where the recording goes on clip.html's stage (its .phone, inside the bezel).
 SCREEN = dict(x=72, y=28, width=260, height=564, radius=37)
 STAGE = (860, 620)
-CLIP_FPS = 15
+CLIP_FPS = 12
 STEP_FADE = 0.25
 
 # Each clip is a list of pieces of the recording, (from scene, seconds after it, to scene,
@@ -129,8 +139,9 @@ CLIPS = {
         "steps": [("routes", 0, 0), ("routes", 12.0, 1), ("routes", 16.0, 2)],
     },
     "navigation": {
-        "pieces": [("navigate", 1.55, "navigate", 10.4, 1.25), ("navigate", 10.4, "outdoors", 1.4, 2.5), ("outdoors", 1.4, "arrived", 1.0, 1.4)],
-        "steps": [("navigate", 0, 0), ("navigate", 5.8, 1), ("navigate", 10.4, 0), ("outdoors", 1.4, 2)],
+        "pieces": [("navigate", 1.55, "navigate", 10.4, 1.25), ("navigate", 10.4, "outdoors", -2.6, 1.8),
+                   ("outdoors", -2.6, "outdoors", 0.7, 1.4), ("outdoors", 0.7, "outdoors", 8.3, 2.5), ("outdoors", 8.3, "arrived", -1.0, 1.5)],
+        "steps": [("navigate", 0, 0), ("navigate", 7.7, 1), ("navigate", 10.2, 0), ("outdoors", -2.4, 2)],
     },
 }
 
@@ -218,8 +229,8 @@ def make_clip(name, spec, clip, mask, times):
         graph.append(f"[{last}][st{i}]overlay=0:0:enable='between(t,{start:.3f},{end:.3f})'[bg{i}]")
         last = f"bg{i}"
     graph.append(f"[{last}][screen]overlay={SCREEN['x']}:{SCREEN['y']}:shortest=1,fps={CLIP_FPS},split[a][b]")
-    graph.append("[a]palettegen=max_colors=256:stats_mode=full[p]")
-    graph.append("[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle[out]")
+    graph.append("[a]palettegen=max_colors=192:stats_mode=full[p]")
+    graph.append("[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[out]")
     gif = MEDIA / f"{name}.gif"
     gif.parent.mkdir(parents=True, exist_ok=True)
     # -t: the looped stills would otherwise run on past the end of the recording.
@@ -273,7 +284,7 @@ BANNERS = {
     "network": ("network.html", 860, 540),
     "route-choices": ("route-choices.html", 860, 560),
     "navigation-guide": ("navigation-guide.html", 860, 560),
-    "pipeline": ("pipeline.html", 860, 540),
+    "pipeline": ("pipeline.html", 860, 580),
     "performance": ("performance.html", 860, 310),
 }
 

@@ -11,13 +11,13 @@
   <a href="https://github.com/yutoc05/watpath/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/yutoc05/watpath/ci.yml?branch=main&label=CI&labelColor=1B1917" alt="CI"></a>
   <img src="https://img.shields.io/badge/iOS-26%2B-EAAB00?labelColor=000000&logo=apple&logoColor=white" alt="iOS 26 or later">
   <img src="https://img.shields.io/badge/Swift-6-EAAB00?labelColor=000000&logo=swift&logoColor=white" alt="Swift 6">
-  <img src="https://img.shields.io/badge/maps-MapKit%20%C2%B7%20Core%20Animation-EAAB00?labelColor=000000" alt="MapKit and Core Animation">
+  <img src="https://img.shields.io/badge/maps-MapKit%20%C2%B7%20Metal-EAAB00?labelColor=000000" alt="MapKit and Metal">
   <img src="https://img.shields.io/badge/campus%20data-on%20device-EAAB00?labelColor=000000" alt="Campus data on the device">
 </p>
 
 <p align="center">
-  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="860" alt="A one-minute tour of WatPath: search, the Street and Path maps, directions from a pin inside MC, and walking the route to DC"></a><br>
-  <sub>A one-minute tour, recorded in the Simulator. Click it for the <a href="docs/media/demo.mp4">full-quality video</a>.</sub>
+  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="860" alt="A tour of WatPath: search, the Street and Path maps, directions from a pin inside the SLC, and walking the indoor route to DC"></a><br>
+  <sub>A short tour, recorded in the Simulator. Click it for the <a href="docs/media/demo.mp4">full-quality video</a>.</sub>
 </p>
 
 ## Waterloo, in January
@@ -41,7 +41,7 @@ The two share one camera, so switching is like x-ray vision: a cut comes down th
 ## The whole network
 
 <p align="center">
-  <img src="docs/media/readme/network.png" width="860" alt="The Path Map of the whole campus: 38 buildings, 15 bridges, 8 tunnels, 3.1 km of corridors and 178 doors">
+  <img src="docs/media/readme/network.png" width="860" alt="The Path Map of the whole campus: 45 buildings in soft shades of their faculties' colors, 14 bridges, 8 tunnels, 36 km of halls over every floor and 258 doors">
 </p>
 
 The map is compiled from OpenStreetMap and hand-curated lines. A hall is drawn only where its route is mapped, and a corridor never leaves its building: the compiler refuses one that does.
@@ -57,13 +57,13 @@ Search covers every building and entrance on campus. It ranks by prefix, word an
 ## Directions that let you choose
 
 <p align="center">
-  <img src="docs/media/readme/directions.gif" width="860" alt="Directions to E5 from the Student Life Centre: four routes, each previewed on the map">
+  <img src="docs/media/readme/directions.gif" width="860" alt="Directions to E5 from the Student Life Centre: three routes, each previewed on the map">
 </p>
 
 Every place card has **Directions**. It starts from where you are, and you can change either end: search for it, pick a recent place, or drop a pin on the map. In the Path Map, a pin slides to the nearest spot you can walk. You get up to four routes, each named for what it trades: Fastest, Balanced, Less outside and Most indoor. Each shows its time, its distance, how much of it is indoors, the buildings it passes through and the floors it climbs. Tap one to see it on the map.
 
 <p align="center">
-  <img src="docs/media/readme/route-choices.png" width="860" alt="The four routes from SLC to E5: Fastest, 6 minutes and 12% inside; Balanced, 8 minutes and 75%; Less outside, 9 minutes and 92%; Most indoor, 10 minutes and 100%">
+  <img src="docs/media/readme/route-choices.png" width="860" alt="The three routes from SLC to E5: Fastest, 8 minutes and 26% inside; Balanced, 8 minutes and 48%; Most indoor, 11 minutes and 100%">
 </p>
 
 Every floor is its own part of the graph, joined by stairs, so a route knows where it climbs and counts the time it takes. Each route it offers is the best one for some trade between minutes and minutes outside, so no route on the list is beaten on both.
@@ -94,7 +94,7 @@ Indoors, GPS is often 10 to 30 m out and can't tell one floor from another, so t
 - **Navigation that lets MapKit rest.** All motion lives in a rig of plain values with its own tests. While the Path Map covers the screen, MapKit is hidden and left alone, and it wakes 60 m before a stretch outside. That turned hitches of up to 383 ms into a few single dropped frames ([ADR-004](docs/adr/004-navigation.md)).
 
 <p align="center">
-  <img src="docs/media/readme/performance.png" width="860" alt="Measured on an iPhone 12: camera error 0.00003 pt, 22 ms to find a route list, 0 of 1,440 Path Map frames late, 2.5 ms of hitches per second while navigating">
+  <img src="docs/media/readme/performance.png" width="860" alt="Measured on an iPhone 12: camera error 0.00003 pt, 0.4 pt between the 3D campus and Apple's map in a fast pan, 8.7 ms of GPU time a frame, 1 ms of the app's own work a frame">
 </p>
 
 ## Running it yourself
