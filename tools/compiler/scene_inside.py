@@ -335,11 +335,11 @@ def colors(code: str, looks: dict) -> tuple[str, dict]:
     return name, looks["interiors"].get(name, looks["interiors"]["default"])
 
 
-def add_stair(mesh: Mesh, stair: Stair, code: str, index: int, looks: dict, up: bool = False) -> None:
+def add_stair(mesh: Mesh, stair: Stair, index: int, looks: dict, up: bool = False) -> None:
     """Every step down to the floor below. Which ones are drawn depends on the floor shown, so
     each vertex says how high its step is (STEP, in Campus.msl). Only seen from its foot, going
     `up`, a stair that turns ends at its landing."""
-    color = rgb(colors(code, looks)[1]["stairs"])
+    color = rgb(looks["stairs"])
     before = stair.low
     for count, (step, top) in enumerate(stair.steps()):
         if up and stair.climb(step) < 0:
@@ -610,7 +610,7 @@ def on_walls(lines: list[LineString], walk) -> list[LineString]:
 def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, int]) -> str:
     """One floor, cut open. Returns what it was made from."""
     name, inside = colors(storey.code, looks)
-    floor, wall, fill, stair_color = (rgb(inside[k]) for k in ("floor", "wall", "room", "stairs"))
+    floor, wall, fill, stair_color = *(rgb(inside[k]) for k in ("floor", "wall", "room")), rgb(looks["stairs"])
     floor_style = {"look": look_index[f"floor:{name}"], "building": storey.index}
     plain = {"look": 0, "building": storey.index}
     outline, body, z = storey.outline, storey.body, storey.z

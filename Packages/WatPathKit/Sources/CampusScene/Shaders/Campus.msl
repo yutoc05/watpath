@@ -56,7 +56,7 @@ constant float3 SKY = float3(0.62, 0.74, 0.98);
 constant float3 BOUNCE = float3(0.74, 0.69, 0.60);
 constant float3 SUN = float3(1.0, 0.93, 0.80);
 constant float3 NIGHT = float3(0.0105, 0.0110, 0.0190);
-constant float3 HONEY = float3(0.90, 0.45, 0.033);
+constant float3 GOLD = float3(0.991, 0.651, 0.073);  // the university's, #FED34C
 
 static float3 linear(float3 c) { return pow(c, 2.2); }
 static float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -298,10 +298,10 @@ fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[
     float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, night);
     float grounded = 0.80 + 0.20 * saturate(in.world.z / 5.0);
     float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map), u.sun.xyz) * grounded * in.shade;
-    if (float(in.building) == u.options.z) c = mix(c, HONEY * (0.6 + 0.6 * saturate(dot(n, u.sun.xyz))), 0.42);
+    if (float(in.building) == u.options.z) c = mix(c, GOLD * (0.6 + 0.6 * saturate(dot(n, u.sun.xyz))), 0.42);
     // The slice glows as it comes down through the building.
     float edge = smoothstep(0.9, 0.0, cut - in.world.z) * step(n.z, 0.5) * smoothstep(0.0, 0.05, night) * smoothstep(1.0, 0.85, night);
-    return float4(mix(c, HONEY * 1.5, edge), 1);
+    return float4(mix(c, GOLD * 1.5, edge), 1);
 }
 
 fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
@@ -415,19 +415,18 @@ fragment float4 insideFragment(Varying in [[stage_in]], constant Uniforms &u [[b
     float3 n = normalize(in.normal);
     Look look = looks[in.look];
     float sunlight = shadow(in.world, n, u.sunInside, map);
-    bool isSelected = float(in.building) == u.options.z;
+    // The colors say whose building it is, so the picked one keeps its own and the others step back.
+    float presence = u.options.z < 0 || float(in.building) == u.options.z ? 1 : 0.45;
     if (in.kind == FACADE) {
         // The closed storeys below step back, so the floor that's open is what stands out.
         float3 c = lit(facade(look, in.color.rgb, in.uv, n, in.building, 0), n, mix(0.3, 1.0, sunlight), u.sun.xyz) * 0.30;
-        float3 night = c * float3(0.72, 0.80, 1.12);
-        return float4(isSelected ? mix(night, HONEY * 0.5, 0.35) : night, 1);
+        return float4(c * float3(0.72, 0.80, 1.12) * presence, 1);
     }
     float3 albedo = look.shape.z >= 16 ? floorPattern(look, in.world.xy) : in.color.rgb;
     float3 c = lit(albedo, n, mix(0.45, 1.0, sunlight), u.sun.xyz) * in.shade * 0.96;
     // Down a stairwell it gets darker.
     c *= mix(0.30, 1.0, saturate(1 + (in.world.z - slice.base) / 4.2));
-    if (isSelected) c = mix(c, HONEY * 1.1, look.shape.z >= 16 ? 0.25 : 0.40);
-    return float4(c * in.color.a, in.color.a);
+    return float4(c * presence * in.color.a, in.color.a);
 }
 
 // Trees
@@ -638,5 +637,5 @@ fragment float4 trainShadeFragment(TrainVarying in [[stage_in]], constant Unifor
     float2 out = max(float2(in.kind == 0 ? in.local.x - 2.4 : 0, abs(in.local.y) - 1.1), 0);
     float strength = smoothstep(1.5, 0.0, length(out)) * onMap(in);
     float night = u.options.x;
-    return float4(mix(float3(0.010, 0.012, 0.035), HONEY * 0.5, night), 1) * strength * mix(0.42, 0.30, night);
+    return float4(mix(float3(0.010, 0.012, 0.035), GOLD * 0.5, night), 1) * strength * mix(0.42, 0.30, night);
 }

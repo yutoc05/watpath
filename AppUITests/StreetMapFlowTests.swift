@@ -10,9 +10,9 @@ final class StreetMapFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func launch() {
+    private func launch(_ arguments: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments = ["-resetRecents"]
+        app.launchArguments = ["-resetRecents"] + arguments
         app.launch()
         dismissLocationPromptIfShown()
     }
@@ -285,6 +285,32 @@ final class StreetMapFlowTests: XCTestCase {
 
         app.buttons["Close"].tap()
         XCTAssertFalse(app.staticTexts["placeTitle"].waitForExistence(timeout: 1))
+    }
+
+    /// A place low on the screen slides up into view when it's tapped. This one takes its time, and a
+    /// drag on the way there has the map from then on.
+    @MainActor
+    func testADragTakesOverFromTheMapMovingByItself() {
+        for mode in ["Street", "Path"] {
+            launch(["-glideSeconds", "20"])
+            app.segmentedControls["mapModePicker"].buttons[mode].tap()
+            let label = app.staticTexts["pathLabel-PAS"]
+            XCTAssertTrue(label.waitForExistence(timeout: 10))
+            sleep(1)
+            let start = label.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: start.midX, dy: start.midY)).tap()
+            sleep(1)
+            let moving = label.frame
+            XCTAssertLessThan(moving.minY, start.minY - 4, "\(mode): the map didn't set off")
+
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            let dragged = label.frame
+            sleep(1)
+            XCTAssertGreaterThan(dragged.minY, moving.minY, "\(mode): the map didn't follow the finger")
+            XCTAssertEqual(label.frame.minY, dragged.minY, accuracy: 1, "\(mode): the map went on by itself")
+            app.terminate()
+        }
     }
 
     /// Needs Apple's search to answer, so it steps aside when there's no network.

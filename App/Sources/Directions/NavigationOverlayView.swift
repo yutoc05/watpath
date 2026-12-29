@@ -9,11 +9,12 @@ import UIKit
 final class NavigationOverlayView: UIView {
     /// The bar along the top.
     static let progressHeight = 44.0
-    private static let dotSize = 6.5
+    private static let dotSize = 6.5, dotEdgeSize = 9.5
     private static let gooseSize = CGSize(width: 58, height: 56)
     /// One more dot is skipped for each time the camera is this many meters farther out.
     private static let metersPerDotSkipped = 130.0
 
+    private let edges = CAShapeLayer()
     private let upcoming = CAShapeLayer()
     private let passed = CAShapeLayer()
     private let walker = UIImageView(image: UIImage(named: "Goose"))
@@ -26,14 +27,17 @@ final class NavigationOverlayView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         isHidden = true
-        for (layer, color) in [(passed, CampusOverlayView.alternativeRouteColor), (upcoming, CampusOverlayView.routeColor)] {
+        for (layer, color, size) in [
+            (edges, CampusOverlayView.routeEdgeColor, Self.dotEdgeSize), (passed, Palette.lightGray, Self.dotSize), (upcoming, CampusOverlayView.routeColor, Self.dotSize),
+        ] {
             layer.strokeColor = color.cgColor
             layer.fillColor = nil
-            layer.lineWidth = Self.dotSize
+            layer.lineWidth = size
             layer.lineCap = .round
             self.layer.addSublayer(layer)
         }
-        flag.tintColor = .systemGreen
+        // Red, like the pin a destination has everywhere else.
+        flag.tintColor = .systemRed
         // The foot of the flag's pole marks the spot.
         flag.layer.anchorPoint = CGPoint(x: 0.1, y: 0.95)
         addSubview(flag)
@@ -76,7 +80,7 @@ final class NavigationOverlayView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        let ahead = CGMutablePath(), behind = CGMutablePath()
+        let all = CGMutablePath(), ahead = CGMutablePath(), behind = CGMutablePath()
         let visible = bounds.insetBy(dx: -Self.dotSize, dy: -Self.dotSize)
         for index in stride(from: 0, to: dots.count, by: max(1, Int(pose.cameraDistance / Self.metersPerDotSkipped))) {
             let dot = dots[index]
@@ -88,10 +92,12 @@ final class NavigationOverlayView: UIView {
             let point = CGPoint(x: screen.x, y: screen.y)
             guard visible.contains(point) else { continue }
             // A line of no length with round caps is a dot, and strokes faster than ellipses.
-            let path = dot.distance < pose.distance ? behind : ahead
-            path.move(to: point)
-            path.addLine(to: point)
+            for path in [all, dot.distance < pose.distance ? behind : ahead] {
+                path.move(to: point)
+                path.addLine(to: point)
+            }
         }
+        edges.path = all
         upcoming.path = ahead
         passed.path = behind
 
@@ -111,7 +117,7 @@ final class NavigationOverlayView: UIView {
     }
 }
 
-/// A goose moving along a track toward a green flag.
+/// A goose moving along a track toward a flag.
 private final class NavigationProgressBar: UIView {
     private static let inset = 20.0
     /// The figure stops this far short of the flag, rather than standing on it.
@@ -134,13 +140,13 @@ private final class NavigationProgressBar: UIView {
         background.layer.cornerRadius = 22
         background.clipsToBounds = true
         addSubview(background)
-        track.backgroundColor = UIColor.systemGray3.cgColor
+        track.backgroundColor = Palette.gray.cgColor
         track.cornerRadius = 2
         fill.backgroundColor = CampusOverlayView.routeColor.cgColor
         fill.cornerRadius = 2
         layer.addSublayer(track)
         layer.addSublayer(fill)
-        flag.tintColor = .systemGreen
+        flag.tintColor = .systemRed
         figure.bounds.size = Self.gooseSize
         figure.contentMode = .scaleAspectFit
         addSubview(flag)

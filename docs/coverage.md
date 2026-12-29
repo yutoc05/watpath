@@ -21,7 +21,7 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 | 3 | CGR | Conrad Grebel University College | college | 0 | 1–3 (estimated) | 1 (0) | 0 (0) | closed | 0 |
 | 3 | CLN | Columbia Lake Village North | residence | 0 | 1–2 (estimated) | 0 (0) | 0 (0) | closed | 0 |
 | 3 | CLV | Columbia Lake Village | residence | 0 | 1–2 (estimated) | 0 (0) | 0 (0) | closed | 0 |
-| 3 | CMH | Claudette Millar Hall | residence | 0 | 1–12 (estimated) | 2 (0) | 0 (0) | closed | 1 |
+| 3 | CMH | Claudette Millar Hall | residence | 0 | 1–12 (estimated) | 2 (0) | 0 (0) | closed | 0 |
 | 3 | DP | Dana Porter Library | core | 0 | Basement, 1–10, Penthouse | 3 (0) | 0 (0) | traced from a plan | 1 |
 | 3 | MKV | William Lyon Mackenzie King Village | residence | 0 | 1–5 (estimated) | 2 (0) | 0 (0) | closed | 0 |
 | 3 | PAC | Physical Activities Complex | core | 0 | Basement, 1–3 | 8 (0) | 2 (1) | traced from a plan | 0 |
@@ -45,7 +45,7 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 | 4 | TC | Tatham Centre | core | 0 | Basement, 1–3 | 6 (0) | 2 (2) | traced from a plan | 2 |
 | 5 | B1 | Biology 1 | core | 0 | Basement, 1–3 | 3 (0) | 2 (2) | traced from a plan | 0 |
 | 5 | B2 | Biology 2 | core | 0 | Basement, 1–3 | 2 (0) | 3 (3) | traced from a plan | 0 |
-| 5 | C2 | Chemistry 2 | core | 0 | Basement, 1–4 | 4 (0) | 3 (3) | traced from a plan | 2 |
+| 5 | C2 | Chemistry 2 | core | 0 | Basement, 1–4 | 4 (0) | 3 (3) | traced from a plan | 1 |
 | 5 | ECH | East Campus Hall | core | 0 | 1–2 | 6 (0) | 0 (0) | traced from a plan | 2 |
 | 5 | EIT | Centre for Environmental and Information Technology | core | 0 | Lower level, 1–7 | 4 (0) | 4 (4) | traced from a plan | 1 |
 | 5 | ESC | Earth Sciences & Chemistry | core | 0 | Basement, 1–4 | 3 (0) | 4 (4) | traced from a plan | 0 |
@@ -65,7 +65,7 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 | 6 | ERC | Energy Research Centre | core | 0 | 1–3 | 3 (0) | 0 (0) | traced from a plan | 1 |
 | 6 | EXP | Health Expansion | core | 0 | Basement, 1–4 | 8 (0) | 2 (2) | traced from a plan | 1 |
 | 6 | LHI | Lyle S. Hallman Institute for Health Promotion | core | 0 | Basement, 1–4 | 2 (0) | 2 (2) | traced from a plan | 0 |
-| 6 | M3 | Mathematics 3 | core | 0 | Basement, 1–4 | 6 (0) | 0 (0) | traced from a plan | 1 |
+| 6 | M3 | Mathematics 3 | core | 0 | Basement, 1–4 | 6 (0) | 0 (0) | traced from a plan | 0 |
 | 6 | NH | Ira G. Needles Hall | core | 0 | Basement, 1–4 | 6 (0) | 1 (1) | traced from a plan | 1 |
 | 6 | OPT | School of Optometry & Vision Science | core | 0 | 1–4 | 5 (0) | 0 (0) | traced from a plan | 0 |
 | 6 | TH | Tutors' Houses | residence | 0 | 1–3 (estimated) | 5 (0) | 0 (0) | closed | 0 |

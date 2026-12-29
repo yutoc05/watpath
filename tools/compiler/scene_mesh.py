@@ -14,6 +14,10 @@ from arms import polygons
 from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 
+# From linear sRGB to OKLab, by way of what the eye's cones see.
+OKLAB_CONES = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]])
+OKLAB = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099], [0.0259040371, 0.7827717662, -0.8086757660]])
+
 EARTH_RADIUS = 6_378_137.0
 # A wall turning by less than this at a corner is one curved wall, shaded smoothly and with
 # its windows evenly spaced along the whole curve.
@@ -59,6 +63,16 @@ class MapFrame:
 
 def rgb(color: str) -> tuple[int, int, int]:
     return tuple(int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def toned(color: str, vibrancy: float) -> str:
+    """The same hue and lightness with only a share of the vibrancy, as OKLab measures it."""
+    channels = np.array(rgb(color)) / 255
+    light = np.where(channels <= 0.04045, channels / 12.92, ((channels + 0.055) / 1.055) ** 2.4)
+    lab = OKLAB @ np.cbrt(OKLAB_CONES @ light) * (1, vibrancy, vibrancy)
+    light = np.clip(np.linalg.inv(OKLAB_CONES) @ (np.linalg.inv(OKLAB) @ lab) ** 3, 0, 1)
+    channels = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+    return "#" + "".join(f"{round(c * 255):02X}" for c in channels)
 
 
 def mix(a, b, amount: float) -> tuple[int, int, int]:

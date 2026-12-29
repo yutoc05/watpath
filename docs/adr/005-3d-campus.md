@@ -48,7 +48,7 @@ wrong way.
 | The city around campus | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, the ION stops, and the map tiles it covers |
 | Where geese can be | Worked out by `scene_geese.py`, from the roofs, the lawns and the water |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
-| Materials and colors | `data/campus/looks.json`, the same way |
+| Materials and colors | `data/campus/looks.json`, the same way. The insides are in the colors of the faculty each building belongs to, toned down, from the [University's brand guide](https://uwaterloo.ca/brand/how-express-our-brand/colour) |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
 | Halls, doors and stairs, on 165 floors in 45 buildings | `data/campus/plans.geojson`, traced from UW's floor plans by `tools/floor_plans` |
 | A building with no plan, if one is added | OpenStreetMap's indoor rooms, and the corridors in `lines.geojson`, at an assumed width of 3.2 m |
@@ -164,7 +164,7 @@ as they're no use without the plans.
   standing past its outline takes that much from the floor next door (`settle` in `scene.py`).
 - **A bridge ends at the walls it meets** (`scene_bridges.py`), whatever angle they're at, or where a
   curved roof is as high as it is. The compiler rejects one that runs through a building, or has no
-  design. In the Path Map its floor is blue, and its sides take the color they have outside.
+  design. In the Path Map its floor is pale gold, and its sides take the color they have outside.
 - **A building is as big in one map as in the other.** Where a floor truly stops short, like TC's
   basement, the rest of the building stands beside it, closed and gray. A block that's `open`
   underneath, like ESC's link to B1, stands on its piers in both.

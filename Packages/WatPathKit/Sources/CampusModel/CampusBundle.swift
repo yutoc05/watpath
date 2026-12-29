@@ -2,7 +2,7 @@ import CampusGeo
 import Foundation
 
 /// The compiled map data the app ships with (build/CampusBundle, produced by
-/// tools/compiler). Schema v11: Tier 0 building shells with every floor they have and how
+/// tools/compiler). Schema v12: Tier 0 building shells with every floor they have and how
 /// high it is, where people walk on each, the dividers between buildings that touch, doors,
 /// building-to-building connections with the floor at each end, and Popular places.
 public struct CampusBundle: Sendable, Decodable {
@@ -144,11 +144,13 @@ public struct Building: Sendable, Decodable, Identifiable {
     /// Where the Path Map puts the building's label, when the data places it by
     /// hand; otherwise the app picks the widest point inside.
     public var label: GeoCoordinate?
+    /// Its faculty's or college's color, like "#5D0096". Nil if it isn't one faculty's.
+    public var color: String?
 
     public var id: String { code }
 
     private enum CodingKeys: String, CodingKey {
-        case code, name, aliases, group, priority, levelsEstimated, floors, shown, parts, label
+        case code, name, aliases, group, priority, levelsEstimated, floors, shown, parts, label, color
     }
 
     public init(from decoder: Decoder) throws {
@@ -162,6 +164,7 @@ public struct Building: Sendable, Decodable, Identifiable {
         floors = try container.decode([Floor].self, forKey: .floors)
         shown = try container.decode(String.self, forKey: .shown)
         parts = try container.decode([BuildingPart].self, forKey: .parts)
+        color = try container.decodeIfPresent(String.self, forKey: .color)
         label = try container.decodeIfPresent([Double].self, forKey: .label).map {
             try GeoCoordinate.point($0, at: [CodingKeys.label])
         }

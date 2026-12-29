@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile map source data (data/) into the bundle the app loads (build/CampusBundle).
 
-Schema v11. campus.json: building shells (Tier 0) with every floor they have and how high
+Schema v12. campus.json: building shells (Tier 0) with every floor they have and how high
 it is, the dividers between buildings that touch, doors, building-to-building connections
 with the floor at each end, and Popular places. graph.json: the walking graph routes are
 found on (graph.py). scene.bin: the 3D campus (scene.py).
@@ -24,13 +24,14 @@ import plans as plans_module
 import scene_beyond
 import scene_bridges
 import scene_creek
+import scene_inside
 import surroundings
 from arms import LocalFrame, remove_bridge_arms
 from dividers import dividers
 from doors import apply_overrides, assign_names, attach_photos, base_doors, named_parts
 from graph import build_graph, crossings
 from issues import Issue
-from scene import build_scene
+from scene import build_scene, toned_looks
 from scene import validate as validate_looks
 from shapely.geometry import Point, Polygon
 
@@ -285,7 +286,7 @@ def main() -> int:
     plans = load_json(REPO / plans_module.PATH)
 
     scene_sources = {
-        "looks": load_json(REPO / "data/campus/looks.json"),
+        "looks": toned_looks(load_json(REPO / "data/campus/looks.json")),
         "exteriors": load_json(REPO / "data/campus/exteriors.json")["buildings"],
         "bridges": load_json(REPO / "data/campus/bridges.json")["bridges"],
         **{name: load_json(REPO / f"data/osm/{name}.geojson")["features"] for name in ("parts", "surroundings", "landscape", "rooms")},
@@ -338,6 +339,8 @@ def main() -> int:
     OUTPUT_DIR.mkdir(parents=True)
     for b in buildings:
         b.pop("ground", None)
+        if color := scene_inside.colors(b["code"], scene_sources["looks"])[1].get("color"):
+            b["color"] = color
         for floor in b["floors"]:
             floor["height"] = heights[b["code"], floor["name"]]
             # Whether there's anything to see on it.

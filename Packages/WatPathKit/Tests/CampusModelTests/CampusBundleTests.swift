@@ -7,7 +7,7 @@ struct CampusBundleTests {
     let json = """
     {"schemaVersion":12,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
      "buildings":[{"code":"MC","name":"Mathematics & Computer","aliases":["Math & Computer"],"group":"core","priority":1,
-       "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],
+       "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],"color":"#A2006E",
        "floors":[{"name":"B","title":"Basement","height":-9.0,"drawn":false},{"name":"1","title":"Floor 1","height":-4.8,"drawn":true},{"name":"2","title":"Floor 2","height":-0.6,"drawn":false},{"name":"3","title":"Floor 3","height":3.5,"drawn":true}],
        "parts":[{"osmId":"way/1","outline":[[-80.544,43.472],[-80.543,43.472],[-80.543,43.473],[-80.544,43.472]],"holes":[]}]}],
      "corridors":[{"building":"MC","floor":"3","points":[[-80.5436,43.4723],[-80.5435,43.4723],[-80.5435,43.4724]]},{"points":[[-80.5436,43.4723],[-80.5435,43.4723]]}],
@@ -30,6 +30,7 @@ struct CampusBundleTests {
         #expect(mc.group == .core)
         #expect(mc.parts[0].outline[1] == .init(latitude: 43.472, longitude: -80.543))
         #expect(mc.label == .init(latitude: 43.4723, longitude: -80.5436))
+        #expect(mc.color == "#A2006E")
     }
 
     @Test func decodesFloorsBottomToTop() throws {

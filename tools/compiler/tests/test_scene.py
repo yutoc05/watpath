@@ -17,7 +17,7 @@ FRAME = MapFrame(ORIGIN)
 LOOKS_PATH = Path(scene.__file__).parents[2] / "data/campus/looks.json"
 BEYOND = json.loads((LOOKS_PATH.parent / "beyond.json").read_text())
 LOOK = {"style": "punched", "wall": "#B9714F", "trim": "#EADBC8", "glass": "#5E86A6", "bay": 3.6, "storey": 3.9, "window": [0.5, 0.5]}
-INSIDE = {"floor": "#F3E7D0", "floor2": "#E9DABD", "pattern": "tiles", "wall": "#D9B98F", "room": "#75695A", "stairs": "#F08A3C"}
+INSIDE = {"floor": "#F3E7D0", "floor2": "#E9DABD", "pattern": "tiles", "wall": "#D9B98F", "room": "#75695A"}
 LOOKS = {
     **{k: v for k, v in json.loads(LOOKS_PATH.read_text()).items() if k not in ("looks", "interiors", "buildings")},
     "looks": {"brick": LOOK, "curtain": {**LOOK, "style": "curtain"}, "plain": {**LOOK, "style": "plain"}},
@@ -171,3 +171,13 @@ def test_a_floor_widened_around_its_stairs_takes_that_ground_from_the_one_next_d
     assert scene.settle(outlines, floors) == {("BB", "1")}
     assert floors["AA"]["1"].outline.area == pytest.approx(42 * 40) and floors["BB"]["1"].outline.bounds[0] == pytest.approx(42, abs=0.02)
     assert floors["BB"]["2"].outline.area == pytest.approx(40 * 40)
+
+
+def test_interiors_keep_their_hue_and_lightness_when_toned_down():
+    looks = {**LOOKS, "vibrancy": 0.25, "interiors": {"default": {**INSIDE, "room": "#5D0096"}}}
+    toned = scene.toned_looks(looks)
+    red, green, blue = scene.rgb(toned["interiors"]["default"]["room"])
+    assert blue > red > green and blue - green < 0.25 * 0x96
+    assert toned["interiors"]["default"]["pattern"] == "tiles"
+    assert toned["stairs"] == looks["stairs"]
+    assert scene.toned_looks({**looks, "vibrancy": 1})["interiors"] == looks["interiors"]

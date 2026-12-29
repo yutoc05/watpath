@@ -20,7 +20,7 @@ struct LocationPickerOverlay: View {
                 Button { model.finishPickingLocation() } label: {
                     Text("Set Location").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .mainButton()
                 .controlSize(.large)
                 .disabled(model.pickerCoordinate == nil)
                 .padding(.horizontal, 16)

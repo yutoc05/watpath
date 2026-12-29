@@ -25,7 +25,7 @@ import scene_train
 import surroundings
 from issues import Issue
 from plans import Floor, Plans
-from scene_mesh import MapFrame, Mesh, rgb
+from scene_mesh import MapFrame, Mesh, rgb, toned
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
@@ -59,6 +59,12 @@ def validate(looks: dict, exteriors: dict, parts: list[dict], codes: set[str]) -
         if dress.get("interior", "default") not in looks["interiors"]:
             issues.append(Issue("error", f"looks.json: {code} has unknown interior {dress['interior']!r}"))
     return issues
+
+
+def toned_looks(looks: dict) -> dict:
+    """The interiors' official colors, toned down to the vibrancy they're shown at."""
+    tone = lambda value: toned(value, looks["vibrancy"]) if value.startswith("#") else value
+    return {**looks, "interiors": {name: {k: tone(v) for k, v in inside.items()} for name, inside in looks["interiors"].items()}}
 
 
 def look_table(looks: dict) -> tuple[list[dict], dict[str, int]]:
@@ -296,13 +302,13 @@ def build_scene(
             scene_inside.add_rest(inside, storey, own, unary_union([next_door, *lower]), exterior, looks)
             for stair in (*storey.up, *storey.down):
                 if stair.apart:
-                    scene_inside.add_stair(inside, stair, code, index, looks, up=stair in storey.up)
+                    scene_inside.add_stair(inside, stair, index, looks, up=stair in storey.up)
             floors.append({"name": name, "z": storey.z, "own": next(run), "under": {"start": body["start"], "count": bodies[order] - body["start"]}})
         stairs = []
         for name, storey in storeys.items():
             shared = [stair for stair in storey.up if not stair.apart]
             for stair in shared:
-                scene_inside.add_stair(inside, stair, code, index, looks)
+                scene_inside.add_stair(inside, stair, index, looks)
             if shared:
                 stairs.append({"from": names.index(name), **next(run)})
         directory.append({"code": code, "height": round(height, 2), "roofs": roofs(b["parts"], own, height, frame), "shown": names.index(b["shown"]), "floors": floors, "stairs": stairs})

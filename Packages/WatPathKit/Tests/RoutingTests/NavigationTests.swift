@@ -646,6 +646,15 @@ struct CameraFlightTests {
         #expect(abs(flight.state(toward: target).distance - (2_400.0 * 130).squareRoot()) < 1e-6)
     }
 
+    @Test func easingOutIsMostOfTheWayThereByHalfTime() {
+        var flight = CameraFlight(from: start, seconds: 1, curve: .easeOut)
+        #expect(flight.state(toward: target).pitch == start.pitch)
+        flight.advance(seconds: 0.5)
+        #expect(abs(flight.state(toward: target).pitch - 50 * 0.875) < 1e-6)
+        flight.advance(seconds: 0.5)
+        #expect(flight.state(toward: target) == target)
+    }
+
     @Test func aFlightWithNoTimeJustArrives() {
         #expect(CameraFlight(from: start, seconds: 0).state(toward: target) == target)
     }

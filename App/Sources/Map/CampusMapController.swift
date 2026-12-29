@@ -34,6 +34,14 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private static let underPinDistance = 400.0
     /// A finger held still this many seconds before lifting doesn't flick.
     private static let flickPause = 0.1
+    /// How long the map takes to move to something picked, and how much longer for each time that
+    /// doubles or halves its distance. `-glideSeconds` slows it down, so that a test has the time to
+    /// touch the map on the way.
+    private static let glideSeconds = UserDefaults.standard.object(forKey: "glideSeconds").map { _ in UserDefaults.standard.double(forKey: "glideSeconds") } ?? 0.25
+    private static let glideSecondsPerDoubling = 0.07
+    /// The most a glide moves on in a frame. The card coming up can hold one back, and the map
+    /// would otherwise jump most of the way.
+    private static let glideStep = 1.0 / 30
     /// How far to look down on the destination when navigation ends.
     private static let arrivalDistance = 400.0
     private static let controlsGap = 6.0
@@ -135,11 +143,15 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private var navigationCamera: MapCameraState?
     /// The camera's trip to the start of the route.
     private var flight: CameraFlight?
+    /// The map on its way to something picked, and the camera it ends at.
+    private var glide: (flight: CameraFlight, target: MapCameraState)?
+    /// Whether the touch that's down now caught the map on its way somewhere.
+    private var touchStoppedGlide = false
     private var reportedStatus: AppModel.NavigationStatus?
     private var reportedAtEnd = false
     private let scrubPan = UIPanGestureRecognizer()
-    /// A touch coming down, which catches a flick before any drag has started.
-    private let scrubHold = UILongPressGestureRecognizer()
+    /// Fingers coming down, which stop whatever moves before any drag has started.
+    private let touchDown = TouchDownRecognizer()
     private let scrubPinch = UIPinchGestureRecognizer()
     /// What the drag under way does, settled by which way it first moved, so a walk
     /// doesn't wander into a turn when the finger drifts.
@@ -216,8 +228,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
 
         // Single taps select buildings. Our own double-tap recognizer makes single taps
         // wait for it to fail, so MapKit's double-tap zoom doesn't also select.
-        let doubleTap = UITapGestureRecognizer(target: nil, action: nil)
-        doubleTap.numberOfTapsRequired = 2
+        let doubleTap = QuickDoubleTapRecognizer(target: nil, action: nil)
         doubleTap.cancelsTouchesInView = false
         doubleTap.delegate = self
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
@@ -243,12 +254,10 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         scrubPinch.isEnabled = false
         scrubPinch.delegate = self
         addGestureRecognizer(scrubPinch)
-        scrubHold.addTarget(self, action: #selector(handleScrubHold))
-        scrubHold.minimumPressDuration = 0
-        scrubHold.cancelsTouchesInView = false
-        scrubHold.isEnabled = false
-        scrubHold.delegate = self
-        addGestureRecognizer(scrubHold)
+        touchDown.addTarget(self, action: #selector(handleTouchDown))
+        touchDown.cancelsTouchesInView = false
+        touchDown.delegate = self
+        addGestureRecognizer(touchDown)
     }
 
     @available(*, unavailable)
@@ -345,7 +354,6 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         mapView.isPitchEnabled = !navigating
         pathPan.isEnabled = !navigating && mode == .path
         scrubPan.isEnabled = navigating
-        scrubHold.isEnabled = navigating
         scrubPinch.isEnabled = navigating
     }
 
@@ -354,15 +362,17 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         appliedCameraRequest = cameraRequest.id
         guard let summary = cameraRequest.place.summary(in: campus) else { return }
         if cameraRequest.isUnderPin {
-            let camera = MKMapCamera(lookingAtCenter: summary.coordinate.clCoordinate, fromDistance: Self.underPinDistance, pitch: mapView.camera.pitch, heading: mapView.camera.heading)
-            return mapView.setCamera(camera, animated: true)
+            var camera = settledCamera
+            camera.center = summary.coordinate
+            camera.distance = Self.underPinDistance
+            return glide(to: camera)
         }
         let camera = switch cameraRequest.place {
         case .campus(.building(let code)): camera(showing: summary.coordinate, distance: campus.building(code: code).map(framingDistance) ?? 400)
         case .campus(.door): camera(showing: summary.coordinate, distance: 280)
         case .mapItem, .droppedPin, .currentLocation: camera(showing: summary.coordinate, distance: 700)
         }
-        mapView.setCamera(camera, animated: true)
+        glide(to: camera)
     }
 
     /// Shows routes on both maps, or clears them with nil, and frames the picked one.
@@ -383,7 +393,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         guard band.height > 40, bounds.height > 0 else { return }
 
         // The route's extent along the screen's axes, which the heading turns.
-        let heading = mapView.camera.heading * .pi / 180
+        let heading = settledCamera.heading * .pi / 180
         let right = SIMD2(cos(heading), -sin(heading)), up = SIMD2(sin(heading), cos(heading))
         let points = route.points.map { plane.planar($0.coordinate) }
         let across = points.map { ($0 * right).sum() }, along = points.map { ($0 * up).sum() }
@@ -395,7 +405,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let metersPerPoint = max((east - west) / Double(band.width), (north - south) / Double(band.height))
         let distance = metersPerPoint * Double(bounds.height) / (2 * model.altitudeScale * tan(model.verticalFieldOfView * .pi / 360))
         let clamped = min(max(distance, Self.routeDistances.lowerBound), Self.routeDistances.upperBound)
-        mapView.setCamera(camera(showing: plane.coordinate(fromPlanar: middle), distance: clamped, pitch: 0), animated: true)
+        glide(to: camera(showing: plane.coordinate(fromPlanar: middle), distance: clamped, pitch: 0))
     }
 
     // MARK: Path Map
@@ -405,6 +415,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let seconds = lastFrame.map { min(link.timestamp - $0, 0.1) } ?? 0
         lastFrame = link.timestamp
         if rig != nil { advanceNavigation(seconds: seconds) }
+        advanceGlide(seconds: seconds)
         let step = seconds / Self.revealSeconds
         openness = isOpen ? min(openness + step, 1) : max(openness - step, 0)
         moveFloors(seconds: UIAccessibility.isReduceMotionEnabled ? .infinity : seconds)
@@ -506,7 +517,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let projector = projector(for: state)
         // Close up, a highlighted destination would fill the screen. The flag marks it.
         let selection = rig == nil ? appliedSelection : nil
-        let building: String? = if case .campus(.building(let code)) = selection { code } else { nil }
+        var building: String? = if case .campus(.building(let code)) = selection { code } else { nil }
+        // Inside, that dims the others, and a route may go through those.
+        if reveal > 0, appliedRoutePreview != nil { building = nil }
         layerScene(underLogo: openness < 1)
         let camera = SceneCamera(projector)
         campusScene.update(SceneRenderer.Frame(
@@ -562,7 +575,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// the nearest place someone could be walking.
     private func snapPickerIntoPathIfNeeded() {
         guard isPicking, mode == .path else { return }
-        let center = plane.planar(GeoCoordinate(mapView.centerCoordinate))
+        var camera = settledCamera
+        let center = plane.planar(camera.center)
         guard !outlines.contains(where: { PolygonGeometry.contains($0.rings, center) }) else { return }
         var candidates = linelessOutlines.map {
             PolygonGeometry.nearestPointInside($0, center, inset: Self.snapInset)
@@ -575,15 +589,15 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             candidates.append(onLine)
         }
         guard let target = candidates.min(by: { length($0 - center) < length($1 - center) }) else { return }
-        guard let camera = mapView.camera.copy() as? MKMapCamera else { return }
-        camera.centerCoordinate = plane.coordinate(fromPlanar: target).clCoordinate
-        mapView.setCamera(camera, animated: true)
+        camera.center = plane.coordinate(fromPlanar: target)
+        glide(to: camera)
     }
 
     private func comeCloseEnoughToPick() {
-        guard mode == .path, mapView.camera.centerCoordinateDistance > Self.pickingDistance, let camera = mapView.camera.copy() as? MKMapCamera else { return }
-        camera.centerCoordinateDistance = Self.pickingDistance
-        mapView.setCamera(camera, animated: true)
+        var camera = settledCamera
+        guard mode == .path, camera.distance > Self.pickingDistance else { return }
+        camera.distance = Self.pickingDistance
+        glide(to: camera)
     }
 
     // MARK: Navigation
@@ -594,6 +608,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         if let route {
             let rig = NavigationRig(route: route, plane: plane)
             self.rig = rig
+            glide = nil
             flight = CameraFlight(from: MapCameraState(mapView.camera), seconds: rig.tuning.flightSeconds)
             reportedStatus = nil
             reportedAtEnd = false
@@ -608,7 +623,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             navigationOverlay.hide()
             open(mode == .path, animated: true)
             // Back to looking at the destination from above, clear of its card.
-            if let end = selectionCoordinate { mapView.setCamera(camera(showing: end, distance: Self.arrivalDistance, pitch: Self.tilt), animated: true) }
+            if let end = selectionCoordinate { glide(to: camera(showing: end, distance: Self.arrivalDistance, pitch: Self.tilt)) }
         }
         let navigating = rig != nil
         overlay.hidesDoors = navigating
@@ -719,20 +734,51 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         recognizer.scale = 1
     }
 
-    @objc private func handleScrubHold(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began else { return }
-        rig?.hold()
-        touchIsPinch = false
+    /// Wherever the map was going by itself, a finger on it has it now.
+    @objc private func handleTouchDown(_ recognizer: TouchDownRecognizer) {
+        switch recognizer.state {
+        case .began:
+            rig?.hold()
+            touchIsPinch = false
+            touchStoppedGlide = glide != nil
+            glide = nil
+        case .ended, .cancelled:
+            // It may have been bringing the pin in from the black.
+            if touchStoppedGlide { snapPickerIntoPathIfNeeded() }
+            touchStoppedGlide = false
+        default:
+            break
+        }
     }
 
     // MARK: Framing
+
+    /// Moves the map to something picked. MapKit's own animation takes its time, and a finger can't stop it.
+    private func glide(to target: MapCameraState) {
+        let start = MapCameraState(mapView.camera)
+        let seconds = Self.glideSeconds + Self.glideSecondsPerDoubling * abs(log2(target.distance / start.distance))
+        glide = (CameraFlight(from: start, seconds: UIAccessibility.isReduceMotionEnabled ? 0 : seconds, curve: .easeOut), target)
+    }
+
+    private func advanceGlide(seconds: Double) {
+        guard case (var flight, let target)? = glide else { return }
+        flight.advance(seconds: min(seconds, Self.glideStep))
+        glide = flight.isFinished ? nil : (flight, target)
+        mapView.setCamera(camera(for: flight.state(toward: target)), animated: false)
+    }
+
+    /// The camera, or where it's about to be.
+    private var settledCamera: MapCameraState {
+        glide?.target ?? MapCameraState(mapView.camera)
+    }
 
     /// Pans (keeping zoom) if `coordinate` is off screen or under the search field or card.
     private func keepVisible(_ coordinate: GeoCoordinate) {
         let point = mapView.convert(coordinate.clCoordinate, toPointTo: self)
         let band = visibleBand.insetBy(dx: 20, dy: 40)
-        guard !band.contains(point) else { return }
-        mapView.setCamera(camera(showing: coordinate, distance: mapView.camera.centerCoordinateDistance), animated: true)
+        // A finger that's already back on the map is taking it somewhere else.
+        guard !band.contains(point), !touchDown.isTouched else { return }
+        glide(to: camera(showing: coordinate, distance: settledCamera.distance))
     }
 
     /// The part of the screen not covered by the bar at the top or the card.
@@ -747,16 +793,15 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// target, find the ground point drawn where we want the target; shifting the
     /// camera by the difference moves the target there, since moving the camera
     /// across a flat map moves everything on screen equally.
-    private func camera(showing coordinate: GeoCoordinate, distance: Double, pitch: CGFloat? = nil) -> MKMapCamera {
-        let band = visibleBand
-        let state = cameraState(
+    private func camera(showing coordinate: GeoCoordinate, distance: Double, pitch: Double? = nil) -> MapCameraState {
+        let band = visibleBand, now = settledCamera
+        return cameraState(
             drawing: SIMD3(plane.planar(coordinate), 0),
             at: SIMD2(Double(band.midX), Double(band.midY)),
             distance: distance,
-            heading: mapView.camera.heading,
-            pitch: Double(pitch ?? mapView.camera.pitch)
+            heading: now.heading,
+            pitch: pitch ?? now.pitch
         )
-        return MKMapCamera(lookingAtCenter: state.center.clCoordinate, fromDistance: state.distance, pitch: state.pitch, heading: state.heading)
     }
 
     /// The camera that draws `target` at the screen point `screen`.
@@ -799,8 +844,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     }
 
     func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-        // Path panning moves the camera every frame; it snaps once the finger lifts.
-        guard pathPanAnchor == nil else { return }
+        // Path panning moves the camera every frame; it snaps once the finger lifts. A glide does
+        // too, and is already on its way to somewhere it can stay.
+        guard pathPanAnchor == nil, glide == nil else { return }
         snapPickerIntoPathIfNeeded()
     }
 

@@ -187,7 +187,7 @@ struct SearchPanel: View {
             choose(place)
         } label: {
             if let summary = place.summary(in: model.campus) {
-                PlaceRow(title: summary.title, subtitle: summary.subtitle, systemImage: summary.systemImage)
+                PlaceRow(title: summary.title, subtitle: summary.subtitle, systemImage: summary.systemImage, swatch: summary.swatch)
             }
         }
     }
@@ -203,14 +203,15 @@ struct PlaceRow: View {
     let title: String
     let subtitle: String
     let systemImage: String
+    var swatch = Swatch.gold
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(swatch.ink)
                 .frame(width: 32, height: 32)
-                .background(.tint, in: .circle)
+                .background(swatch.fill, in: .circle)
             // Color.primary rather than .primary: inside a List button, the hierarchical
             // styles resolve against the tint and the text would turn blue.
             VStack(alignment: .leading, spacing: 2) {

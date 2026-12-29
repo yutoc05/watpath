@@ -101,6 +101,9 @@ tries another delay.
   - Asking for more breaks the camera, so tilting to level isn't possible.
 - **Animations:** `mapView.camera` reports intermediate values during
   `setCamera(_:animated: true)`, so the Path Map follows MapKit's own animations.
+  Moving to a picked place doesn't use them. They start slowly, and a finger can't stop
+  them. `CampusMapController` glides there itself, a frame at a time, in 0.25 s plus a
+  little for zooming, and lets go as soon as the map is touched.
 - **Controls:** MapKit's built-in compass, tracking and pitch buttons are subviews of
   the map, so the Path Map would cover them.
   - We use the standalone `MKCompassButton` and `MKUserTrackingButton` above it.

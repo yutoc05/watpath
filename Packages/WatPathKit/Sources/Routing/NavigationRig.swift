@@ -110,16 +110,26 @@ public struct NavigationRig: Sendable {
     }
 }
 
-/// The camera's trip from wherever it was to the start of a route. The destination can
-/// move while it flies, so the camera lands on the rig rather than on where it used to be.
+/// The camera's trip from wherever it was to somewhere else, like the start of a route. The
+/// destination can move while it flies, so the camera lands on the rig rather than on where
+/// it used to be.
 public struct CameraFlight: Sendable {
+    public enum Curve: Sendable {
+        /// Picks up speed, then loses it.
+        case easeInOut
+        /// Leaves at full speed, for a move that answers a tap.
+        case easeOut
+    }
+
     private let start: MapCameraState
     private let seconds: Double
+    private let curve: Curve
     public private(set) var elapsed = 0.0
 
-    public init(from start: MapCameraState, seconds: Double) {
+    public init(from start: MapCameraState, seconds: Double, curve: Curve = .easeInOut) {
         self.start = start
         self.seconds = seconds
+        self.curve = curve
     }
 
     public var isFinished: Bool { elapsed >= seconds }
@@ -132,7 +142,10 @@ public struct CameraFlight: Sendable {
     public func state(toward target: MapCameraState) -> MapCameraState {
         guard !isFinished, seconds > 0 else { return target }
         let linear = elapsed / seconds
-        let eased = linear * linear * (3 - 2 * linear)
+        let eased = switch curve {
+        case .easeInOut: linear * linear * (3 - 2 * linear)
+        case .easeOut: 1 - pow(1 - linear, 3)
+        }
         func mix(_ from: Double, _ to: Double) -> Double { from + (to - from) * eased }
         // Distance by ratio, which reads as a steady zoom. Heading the short way around.
         let turn = HeadingSpring.wrapped((target.heading - start.heading) * .pi / 180) * 180 / .pi

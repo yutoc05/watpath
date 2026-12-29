@@ -12,8 +12,10 @@ struct NavigationPlaceLabel: View {
             let words = words(for: place)
             HStack(spacing: 7) {
                 Image(systemName: words.symbol)
-                    .imageScale(.small)
-                    .foregroundStyle(.tint)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(words.swatch.ink)
+                    .frame(width: 22, height: 22)
+                    .background(words.swatch.fill, in: .circle)
                     .contentTransition(.symbolEffect(.replace))
                 Text(words.title).fontWeight(.bold)
                 if let detail = words.detail { Text(detail) }
@@ -21,7 +23,8 @@ struct NavigationPlaceLabel: View {
             .font(.subheadline.monospacedDigit())
             .lineLimit(1)
             .contentTransition(.numericText())
-            .padding(.horizontal, 14)
+            .padding(.leading, 6)
+            .padding(.trailing, 14)
             .frame(minHeight: 32)
             .glassEffect(.regular, in: .capsule)
             .animation(.snappy, value: place)
@@ -36,14 +39,15 @@ struct NavigationPlaceLabel: View {
         var title: String
         var detail: String?
         var spoken: String
+        var swatch = Swatch.gold
     }
 
     private func words(for place: RoutePlace) -> Words {
         switch place {
         case .floor(let level):
-            Words(symbol: "building.2.fill", title: level.building, detail: "Floor \(level.floor)", spoken: "\(name(level.building)), floor \(level.floor)")
+            Words(symbol: "building.2.fill", title: level.building, detail: "Floor \(level.floor)", spoken: "\(name(level.building)), floor \(level.floor)", swatch: swatch(level.building))
         case .stairs(let building, let from, let to):
-            Words(symbol: "figure.stairs", title: building, detail: "Floor \(from) → \(to)", spoken: "\(name(building)), stairs from floor \(from) to \(to)")
+            Words(symbol: "figure.stairs", title: building, detail: "Floor \(from) → \(to)", spoken: "\(name(building)), stairs from floor \(from) to \(to)", swatch: swatch(building))
         case .bridge(let from, let to):
             Words(symbol: "arrow.left.and.right", title: "Bridge", detail: "\(from) → \(to)", spoken: "Bridge from \(name(from)) to \(name(to))")
         case .tunnel(let from, let to):
@@ -51,6 +55,10 @@ struct NavigationPlaceLabel: View {
         case .outside:
             Words(symbol: "tree.fill", title: "Outside", spoken: "Outside")
         }
+    }
+
+    private func swatch(_ code: String) -> Swatch {
+        model.campus.building(code: code)?.swatch ?? .gold
     }
 
     private func name(_ code: String) -> String {

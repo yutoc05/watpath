@@ -127,7 +127,7 @@ private struct RouteRow: View {
         .accessibilityIdentifier("route-\(route.id)")
         .overlay(alignment: .bottomTrailing) {
             Button("Start", action: start)
-                .buttonStyle(.glassProminent)
+                .mainButton()
                 .accessibilityIdentifier("start-\(route.id)")
                 .accessibilityLabel("Start \(route.label.rawValue)")
                 .padding(12)
@@ -142,8 +142,8 @@ private struct InsideBar: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(.fill.secondary)
-                Capsule().fill(.tint).frame(width: proxy.size.width * fraction)
+                Capsule().fill(Color(Palette.gray))
+                Capsule().fill(Color(Palette.gold)).frame(width: proxy.size.width * fraction)
             }
         }
         .frame(height: 6)

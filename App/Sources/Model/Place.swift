@@ -33,6 +33,7 @@ struct PlaceSummary {
     var subtitle: String
     var systemImage: String
     var coordinate: GeoCoordinate
+    var swatch = Swatch.gold
 }
 
 extension Place {
@@ -40,10 +41,10 @@ extension Place {
         switch self {
         case .campus(.building(let code)):
             guard let building = campus.building(code: code) else { return nil }
-            return PlaceSummary(title: building.name, subtitle: building.code, systemImage: building.group == .transit ? "tram.fill" : "building.2.fill", coordinate: building.center)
+            return PlaceSummary(title: building.name, subtitle: building.code, systemImage: building.group == .transit ? "tram.fill" : "building.2.fill", coordinate: building.center, swatch: building.swatch)
         case .campus(.door(let id)):
             guard let door = campus.door(id: id), let building = campus.building(code: door.building) else { return nil }
-            return PlaceSummary(title: door.name, subtitle: "\(building.code) · \(building.name)", systemImage: "door.left.hand.open", coordinate: door.coordinate)
+            return PlaceSummary(title: door.name, subtitle: "\(building.code) · \(building.name)", systemImage: "door.left.hand.open", coordinate: door.coordinate, swatch: building.swatch)
         case .mapItem(let item):
             return PlaceSummary(title: item.name, subtitle: item.address ?? "", systemImage: "mappin", coordinate: item.coordinate)
         case .droppedPin(let pin):

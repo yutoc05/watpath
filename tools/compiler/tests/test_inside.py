@@ -363,7 +363,7 @@ def test_a_stair_that_looks_different_from_above_stops_at_its_landing_below():
 
 def stairs_mesh(stair, up):
     mesh = Mesh()
-    scene_inside.add_stair(mesh, stair, "AA", 0, LOOKS, up=up)
+    scene_inside.add_stair(mesh, stair, 0, LOOKS, up=up)
     return mesh
 
 

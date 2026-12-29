@@ -9,10 +9,10 @@
 
 <p align="center">
   <a href="https://github.com/yutoc05/watpath/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/yutoc05/watpath/ci.yml?branch=main&label=CI&labelColor=1B1917" alt="CI"></a>
-  <img src="https://img.shields.io/badge/iOS-26%2B-B97300?labelColor=1B1917&logo=apple&logoColor=white" alt="iOS 26 or later">
-  <img src="https://img.shields.io/badge/Swift-6-B97300?labelColor=1B1917&logo=swift&logoColor=white" alt="Swift 6">
-  <img src="https://img.shields.io/badge/maps-MapKit%20%C2%B7%20Core%20Animation-B97300?labelColor=1B1917" alt="MapKit and Core Animation">
-  <img src="https://img.shields.io/badge/campus%20data-on%20device-B97300?labelColor=1B1917" alt="Campus data on the device">
+  <img src="https://img.shields.io/badge/iOS-26%2B-EAAB00?labelColor=000000&logo=apple&logoColor=white" alt="iOS 26 or later">
+  <img src="https://img.shields.io/badge/Swift-6-EAAB00?labelColor=000000&logo=swift&logoColor=white" alt="Swift 6">
+  <img src="https://img.shields.io/badge/maps-MapKit%20%C2%B7%20Core%20Animation-EAAB00?labelColor=000000" alt="MapKit and Core Animation">
+  <img src="https://img.shields.io/badge/campus%20data-on%20device-EAAB00?labelColor=000000" alt="Campus data on the device">
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@ WatPath draws every one of them and routes you through them. The campus map and 
 
 The **Street Map** is a 3D illustration of campus over Apple Maps: every building in its own brick, glass or concrete, among its lawns, paths and trees, with a marker on every entrance. Tap a door or a building for its card.
 
-The **Path Map** is the same campus cut open. Halls, bridges (blue) and tunnels (red) are on show, stairs climb to the next floor, and the rooms you'd never walk through stay closed. Each building opens on the floor most people walk through. Zoom in and a small picker has the rest.
+The **Path Map** is the same campus cut open, with each building in a soft shade of its faculty's colors. Halls, bridges (gold) and tunnels (pale gray) are on show, stairs climb to the next floor, and the rooms you'd never walk through stay closed. Each building opens on the floor most people walk through. Zoom in and a small picker has the rest.
 
 The two share one camera, so switching is like x-ray vision: a cut comes down through the buildings, and nothing else on screen moves.
 

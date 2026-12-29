@@ -31,11 +31,15 @@ struct NavigationCard: View {
                 }
             }
             Spacer()
-            Button(model.isAtEndOfRoute ? "Done" : "End") { model.endDirections() }
-                .buttonStyle(.glassProminent)
-                .tint(model.isAtEndOfRoute ? .accentColor : .red)
-                .controlSize(.large)
-                .accessibilityIdentifier("endNavigation")
+            Group {
+                if model.isAtEndOfRoute {
+                    Button("Done") { model.endDirections() }.mainButton()
+                } else {
+                    Button("End") { model.endDirections() }.buttonStyle(.glassProminent).tint(.red)
+                }
+            }
+            .controlSize(.large)
+            .accessibilityIdentifier("endNavigation")
         }
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: 26))

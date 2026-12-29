@@ -60,6 +60,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] The map opens tilted by 45°, so buildings stand up from it.
 - [x] ION trains run through campus and stop at the station, one each way every three minutes. They're for fun, and keep to no real timetable. One stands still at the station with Reduce Motion or Low Power Mode on.
 - [x] Laurel Creek runs through campus between its banks, with every bridge over it drawn the way it really looks.
+- [x] The map moves to a picked place at once, and a finger on it takes over at any point on the way.
 - [x] Canada geese, somewhere else every time the app is opened: one looking out over campus from the corner of a roof, and a few small flocks on lawns and ponds, with one goose among them that has only one leg.
 - [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading).
 - [x] A door marker for every mapped entrance of an in-scope building, styled like a native Apple POI, shown only when zoomed in so the map stays uncluttered.
@@ -106,18 +107,18 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] A **Start** button on each route.
 
 ### 3.6 Navigation (scrub mode)
-- [x] Start flies to the route start on the Path Map, with the route drawn as a dotted line in the accent color, a Canada goose standing on it, and a green flag at its end.
+- [x] Start flies to the route start on the Path Map, with the route drawn as a dotted gold line, a Canada goose standing on it, and a red flag at its end.
 - [x] A vertical drag anywhere scrubs along the route: drag **down = forward**, drag **up = back**, with flick momentum. The camera follows the route through turns. The user never has to move the camera by hand, and can't: the map's own gestures are off.
 - [x] A horizontal drag turns the camera around the goose, and a pinch zooms, with the goose staying put on screen. A drag does one or the other, settled by which way it first moves. Lifting the finger swings the camera back to straight ahead, carrying on first if the turn was flicked.
-- [x] Top progress bar: a goose moves toward a green flag.
+- [x] Top progress bar: a goose moves toward a red flag.
 - [x] Bottom ETA card: arrival time, minutes and distance remaining, an End button. At the end of the route it says you've arrived, until you scrub back.
 - [x] Buildings change floors as the goose takes the stairs, and the route is drawn at the height it's walked.
 - [x] Buildings close up for outdoor stretches of 12 m or more, and open again after. Whatever stands between the camera and the goose dissolves.
 - [ ] Holds 60 fps on iPhone 12. The 3D campus is close: 3–4% of refreshes come a frame late while the map moves ([ADR-005](adr/005-3d-campus.md)).
 
 ### 3.7 Look and demo
-- [x] The app icon is the navigation goose on its path, on marigold. Its source is `design/app-icon.svg`. It was picked on 2026-11-13 from eight directions, with the wordmark in Quicksand.
-- [x] A honey accent (#B97300) on buttons, the picked route and the progress bar, with sand for routes not picked. Bridges stay blue, tunnels red, and your location blue.
+- [x] The app icon is a hallway that turns three corners, which makes a W, and ends in the head of a Canada goose, in white and the University's gold on black. Its source is `design/app-icon.svg`. It was picked on 2026-12-29. The wordmark is in Quicksand.
+- [x] The University of Waterloo's [own colors](https://uwaterloo.ca/brand/how-express-our-brand/colour). Gold and black mark the way: the picked route, the main buttons, the progress bar, doors, bridges and stairs. Each building's floors on the Path Map are in its faculty's or college's colors, toned down to a quarter of their vibrancy (`vibrancy` in `looks.json`) so the route stands out, and so are its icons in lists, its floor picker and its label while navigating. What the whole university shares is gold and gray, tunnels are pale gray, and the pin, the End button and your location keep the colors iOS gives them.
 - [x] A one-minute demo video in the README, shown as a GIF that links to the MP4. A UI test (`AppUITests/DemoTour.swift`) plays the tour while the Simulator records, and `tools/demo` cuts it, trims the waits and adds the intro and captions (`make demo`). Debug builds draw a circle under each finger when launched with `-showTouches`, so the recording shows the gestures.
 - [x] README clips and images (`make readme-media`), in `docs/media/readme`. A second tour (`DemoTour.testFeatures`) records the x-ray switch in 3D, a search with a typo, the four routes from SLC to E5 and a walk with an outdoor stretch. `tools/demo/make_readme_media.py` cuts one GIF per feature, each beside its steps on a stage, and renders the designed images from `design/readme`: the hero, the whole network, the route choices, an annotated navigation screen, the build pipeline and the measured numbers. The network and the routes are drawn from the compiled bundle and the real router (`RoutingTests/ReadmeRoutes`), so rerunning it keeps them true.
 

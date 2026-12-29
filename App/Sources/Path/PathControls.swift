@@ -38,9 +38,9 @@ struct FloorPicker: View {
                 Button { pick(choice.name) } label: {
                     Text(choice.name)
                         .font(.body.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(choice.name == floor ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .foregroundStyle(choice.name == floor ? AnyShapeStyle(building.swatch.ink) : AnyShapeStyle(.primary))
                         .frame(width: Self.rowHeight, height: Self.rowHeight)
-                        .background(choice.name == floor ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .circle)
+                        .background(choice.name == floor ? AnyShapeStyle(building.swatch.fill) : AnyShapeStyle(.clear), in: .circle)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

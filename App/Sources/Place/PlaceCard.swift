@@ -18,7 +18,7 @@ struct PlaceCard: View {
                         Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glassProminent)
+                    .mainButton()
                     .controlSize(.large)
                     .accessibilityIdentifier("directionsButton")
                     details(for: place)
@@ -90,7 +90,7 @@ private struct DoorDetails: View {
         Button {
             model.select(.campus(.building(code: building.code)), focus: true)
         } label: {
-            PlaceRow(title: building.name, subtitle: "Building · \(building.code)", systemImage: "building.2.fill")
+            PlaceRow(title: building.name, subtitle: "Building · \(building.code)", systemImage: "building.2.fill", swatch: building.swatch)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
@@ -119,7 +119,7 @@ private struct BuildingDetails: View {
                 Button {
                     model.select(.campus(.door(id: door.id)), focus: true)
                 } label: {
-                    PlaceRow(title: door.name, subtitle: door.kind.label, systemImage: "door.left.hand.open")
+                    PlaceRow(title: door.name, subtitle: door.kind.label, systemImage: "door.left.hand.open", swatch: building.swatch)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)

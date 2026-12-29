@@ -15,14 +15,12 @@ import UIKit
 final class CampusOverlayView: UIView {
     /// Doors appear below this camera distance; above it they'd clutter the map.
     private static let doorsVisibleBelowDistance = 900.0
-    /// The app's honey accent, from the asset catalog, so routes match the buttons.
-    static let routeColor = UIColor(named: "AccentColor") ?? .systemOrange
-    /// Sand: routes not picked, and the stretch already walked.
-    static let alternativeRouteColor = UIColor(red: 0.80, green: 0.68, blue: 0.48, alpha: 1)
+    /// Gold edged in black, which shows on the floors of every faculty, and on grass.
+    static let routeColor = Palette.gold, routeEdgeColor = UIColor.black
+    /// Routes not picked.
+    private static let alternativeRouteColor = Palette.paleGold, alternativeRouteEdgeColor = Palette.gray
     /// Routes are the widest thing on either map, in points.
-    static let routeWidth = 5.0
-    /// The white edge around the picked route, which keeps it clear of the lines beneath.
-    private static let routeEdgeWidth = 7.5
+    private static let routeWidth = 5.0, routeEdgeWidth = 8.5
     /// Building names join the codes below this camera distance.
     private static let namesVisibleBelowDistance = 450.0
     /// Floor numbers at bridge and tunnel ends appear below this camera distance.
@@ -91,6 +89,7 @@ final class CampusOverlayView: UIView {
     private var shownLabelTexts: [String: NSAttributedString] = [:]
     private var badges: [FloorBadge] = []
     private var doorMarkers: [(door: Door, point: SIMD3<Double>, view: DoorMarkerDot)] = []
+    private let alternativeRoutesEdge = CAShapeLayer()
     private let alternativeRoutes = CAShapeLayer()
     private let selectedRouteEdge = CAShapeLayer()
     private let selectedRoute = CAShapeLayer()
@@ -102,7 +101,7 @@ final class CampusOverlayView: UIView {
         let box = CGRect(x: 1.5, y: 1.5, width: 15, height: 15)
         UIColor.white.setFill()
         context.cgContext.fillEllipse(in: box)
-        CampusOverlayView.routeColor.setStroke()
+        CampusOverlayView.routeEdgeColor.setStroke()
         context.cgContext.setLineWidth(3)
         context.cgContext.strokeEllipse(in: box)
     })
@@ -113,9 +112,10 @@ final class CampusOverlayView: UIView {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         for (route, color, width) in [
+            (alternativeRoutesEdge, Self.alternativeRouteEdgeColor, Self.routeEdgeWidth),
             (alternativeRoutes, Self.alternativeRouteColor, Self.routeWidth),
-            (hiddenRoute, Self.routeColor.withAlphaComponent(0.4), Self.routeWidth),
-            (selectedRouteEdge, UIColor.white, Self.routeEdgeWidth),
+            (hiddenRoute, Self.routeColor.withAlphaComponent(0.5), Self.routeWidth),
+            (selectedRouteEdge, Self.routeEdgeColor, Self.routeEdgeWidth),
             (selectedRoute, Self.routeColor, Self.routeWidth),
         ] {
             style(route, color: color, width: width)
@@ -166,7 +166,7 @@ final class CampusOverlayView: UIView {
         alternativeLines = alternatives.map { $0.points.map(place) }
         routeStartDot.isHidden = selectedLines.isEmpty
         if selectedLines.isEmpty {
-            for shape in [alternativeRoutes, hiddenRoute, selectedRouteEdge, selectedRoute] { shape.path = nil }
+            for shape in [alternativeRoutesEdge, alternativeRoutes, hiddenRoute, selectedRouteEdge, selectedRoute] { shape.path = nil }
         }
     }
 
@@ -208,7 +208,9 @@ final class CampusOverlayView: UIView {
             selectedRoute.path = path
             selectedRouteEdge.path = path
             hiddenRoute.path = Self.strokedPath(of: hidden, projection)
-            alternativeRoutes.path = Self.strokedPath(of: alternativeLines, projection)
+            let others = Self.strokedPath(of: alternativeLines, projection)
+            alternativeRoutesEdge.path = others
+            alternativeRoutes.path = others
             if let screen = projector.project(start) {
                 routeStartDot.isHidden = false
                 routeStartDot.center = CGPoint(x: screen.x, y: screen.y)
@@ -429,12 +431,12 @@ final class CampusOverlayView: UIView {
         let view = UILabel()
         view.text = end.floors.joined(separator: ",")
         view.font = .systemFont(ofSize: 11, weight: .bold)
-        view.textColor = .white
+        view.textColor = .black
         view.textAlignment = .center
         // On the layer with no clipping, which would be an offscreen render pass per badge.
         view.layer.backgroundColor = connection.kind.color.cgColor
         view.layer.cornerRadius = 8
-        view.layer.borderColor = UIColor.white.withAlphaComponent(0.85).cgColor
+        view.layer.borderColor = UIColor.black.cgColor
         view.layer.borderWidth = 1
         view.sizeToFit()
         view.bounds.size = CGSize(width: max(16, view.bounds.width + 8), height: 16)
@@ -449,7 +451,8 @@ final class CampusOverlayView: UIView {
     }
 }
 
-/// A round door marker, styled like an Apple Maps point of interest.
+/// A round door marker, styled like an Apple Maps point of interest: black and gold for a way
+/// in, and gray where you can only leave.
 private final class DoorMarkerDot: UIView {
     var isSelectedMarker = false {
         didSet {
@@ -461,9 +464,9 @@ private final class DoorMarkerDot: UIView {
 
     init(door: Door) {
         super.init(frame: CGRect(x: 0, y: 0, width: 26, height: 26))
-        backgroundColor = door.kind.isWayOut ? .systemGray : .systemTeal
+        backgroundColor = door.kind.isWayOut ? Palette.gray : .black
         let icon = UIImageView(image: UIImage(systemName: "door.left.hand.open", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
-        icon.tintColor = .white
+        icon.tintColor = door.kind.isWayOut ? .white : Palette.gold
         icon.center = CGPoint(x: 13, y: 13)
         addSubview(icon)
         layer.cornerRadius = 13
@@ -509,11 +512,11 @@ private final class UserLocationDot: UIView {
 }
 
 extension Connection.Kind {
-    /// Blue bridges, red tunnels.
+    /// The color of its floor on the Path Map.
     fileprivate var color: UIColor {
         switch self {
-        case .bridge: UIColor(red: 0.2, green: 0.5, blue: 1, alpha: 1)
-        case .tunnel: UIColor(red: 1, green: 0.27, blue: 0.23, alpha: 1)
+        case .bridge: Palette.gold
+        case .tunnel: Palette.paleGray
         case .link: .white
         }
     }
