@@ -73,11 +73,19 @@ private struct DoorDetails: View {
     let model: AppModel
 
     var body: some View {
-        PhotoCarousel(paths: door.photos, bundleURL: model.bundleURL)
+        PhotoCarousel(photos: door.photos, bundleURL: model.bundleURL)
         FactList {
             Fact(label: "Type", value: door.kind.label)
-            Fact(label: "Floor", value: door.level ?? "Not known yet")
-            Fact(label: "Step-free access", value: door.accessible.map { $0 ? "Yes" : "No" } ?? "Not known yet")
+            if door.kind.isWayOut {
+                Fact(label: "From outside", value: "May be locked")
+            }
+            // Only what's known: a row that says it isn't helps nobody.
+            if let floor = door.level ?? door.floor {
+                Fact(label: "Floor", value: building.floor(named: floor)?.title ?? floor)
+            }
+            if let accessible = door.accessible {
+                Fact(label: "Step-free access", value: accessible ? "Yes" : "No")
+            }
         }
         Button {
             model.select(.campus(.building(code: building.code)), focus: true)
@@ -213,7 +221,7 @@ extension Door.Kind {
         switch self {
         case .main: "Main entrance"
         case .entrance: "Entrance"
-        case .exit: "Exit only"
+        case .exit: "Exit"
         case .stairwell: "Stairwell door"
         }
     }

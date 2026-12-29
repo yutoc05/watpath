@@ -143,13 +143,13 @@ struct CampusRoutesTests {
         }
     }
 
-    @Test func aDoorThatOnlyLetsPeopleOutCantBeUsedToComeIn() throws {
+    @Test func noRouteComesInThroughADoorToLeaveBy() throws {
         guard let router = try Self.loaded() else { return }
         let campus = try CampusBundle.load(from: Self.directory)
         let oneWay = router.graph.edges.filter(\.isOneWay)
         #expect(!oneWay.isEmpty)
         #expect(oneWay.allSatisfy { $0.kind == .door })
         // Where nobody knows which floor a door is on, it opens on all of them.
-        #expect(Set(oneWay.map(\.b)).count <= campus.doors.filter { $0.kind == .exit }.count)
+        #expect(Set(oneWay.map(\.b)).count <= campus.doors.filter(\.kind.isWayOut).count)
     }
 }

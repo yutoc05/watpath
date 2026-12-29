@@ -1,6 +1,6 @@
 # ADR-005: One 3D campus, whole or cut open
 
-*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings, a wider campus and trains 2026-12-24 · Supersedes [ADR-002](002-flat-path-map.md)*
+*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings, a wider campus and trains 2026-12-24 · Geese 2026-12-29 · Supersedes [ADR-002](002-flat-path-map.md)*
 
 ## Context
 
@@ -46,6 +46,7 @@ wrong way.
 | Lawns, paths, water, trees | OpenStreetMap, less the few paths and parking lots that building work has taken away. Where it has few trees or no lots, they're added by eye (`grounds`, also in `surroundings.json`) |
 | Laurel Creek and its bridges | `data/campus/creek.json`: which of OpenStreetMap's streams are drawn and how wide, and what each bridge over them looks like, by eye. Where they run comes from OpenStreetMap |
 | The city around campus | OpenStreetMap. `data/campus/beyond.json` has Apple's colors, the ION stops, and the map tiles it covers |
+| Where geese can be | Worked out by `scene_geese.py`, from the roofs, the lawns and the water |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way |
 | Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
@@ -199,6 +200,12 @@ as they're no use without the plans.
   the shader. With a train in view the scene is drawn at most 30 times a second, and less from far
   away, where one takes longer to move by a pixel. With none in view and nothing else moving, nothing is drawn. Trains have a soft
   shade of their own rather than a place in the shadow map, which would have to be drawn every frame.
+- **Geese are picked when the app opens.** `scene.bin` has every place one could be: about 100 corners
+  of roofs with a clear view toward the middle of campus, and over a thousand spots on lawns and ponds
+  with nothing in the way. Each time the app is opened, `Geese` picks one corner and nine flocks at
+  least 130 m apart, so there's rarely more than one in view. They're about twice as big as real ones, and the
+  one on the roof more, or nobody would see them from up here. Like the trains, they have a mesh of
+  their own, and a shade worked out in the shader. They stand still, so they cost no extra frames.
 - **A place with a tower and low halls has a height for each part**, so a tap or a label doesn't take a
   courtyard house for part of the tower.
 - **Shaders compile at launch** from source in the package, off the main thread, so building

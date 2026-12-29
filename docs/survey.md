@@ -7,7 +7,8 @@ For each door and connection still listed, check it on site, then record it in
 - **Door:** a real `name` ("North entrance" → what the sign says, e.g. "Comfy lounge doors"), `kind`
   (`main`, `entrance`, `exit`, `stairwell`), `level` as signed inside, `accessible` (step-free?),
   then `"verified": true`. Doors that don't exist: `"hidden": true`. Doors missing here: add
-  them under `added`. Photos (one outside, one inside) go in `data/photos/<id>/`.
+  them under `added`. Photos go in `data/photos/<id>/`, each with a line
+  in `data/photos/credits.json`; only our own or openly licensed ones, cropped to 16:9.
 - **Connection:** `ends`, the floor it meets in each building as signed there (`{"MC": ["3"], "QNC": ["2"]}`;
   a two-storey bridge lists both), `closed` if locked or under construction, `hidden` if it isn't real,
   then `"verified": true`.
@@ -16,47 +17,38 @@ Run `make data` afterwards; this list shrinks as things are verified.
 
 ## DC · William G. Davis Computer Research Centre
 
-- [ ] `DC-n1450232692`: Southeast entrance 5 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4722199&mlon=-80.5416386#map=20/43.4722199/-80.5416386)
 - [ ] `DC-n1924311141`: Northeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4728324&mlon=-80.5419784#map=20/43.4728324/-80.5419784)
 - [ ] `DC-n1924311148`: West main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4726596&mlon=-80.5424445#map=20/43.4726596/-80.5424445)
-- [ ] `DC-n1924311188`: Southeast entrance 2 (entrance, level 1) · [map](https://www.openstreetmap.org/?mlat=43.4718761&mlon=-80.5411564#map=20/43.4718761/-80.5411564)
-- [ ] `DC-n1924311191`: Southeast entrance 6 (entrance, level 1) · [map](https://www.openstreetmap.org/?mlat=43.4717712&mlon=-80.5415476#map=20/43.4717712/-80.5415476)
 - [ ] `DC-n1926299698`: North exit 3 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4732189&mlon=-80.5422303#map=20/43.4732189/-80.5422303)
 - [ ] `DC-n1926364717`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4732021&mlon=-80.5422767#map=20/43.4732021/-80.5422767)
-- [ ] `DC-n1926390111`: Southeast entrance 1 (entrance, level 1) · [map](https://www.openstreetmap.org/?mlat=43.4718826&mlon=-80.5410456#map=20/43.4718826/-80.5410456)
 - [ ] `DC-n1926390113`: Southeast exit 4 (exit) · [map](https://www.openstreetmap.org/?mlat=43.471771&mlon=-80.5412948#map=20/43.471771/-80.5412948)
-- [ ] `DC-n1926445430`: Southeast entrance 4 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4722207&mlon=-80.5416365#map=20/43.4722207/-80.5416365)
-- [ ] `DC-n1932758473`: West exit 6 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4728322&mlon=-80.5429444#map=20/43.4728322/-80.5429444)
+- [ ] `DC-n1932758473`: West exit 5 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4728322&mlon=-80.5429444#map=20/43.4728322/-80.5429444)
 - [ ] `DC-n1932758483`: West exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.472712&mlon=-80.543275#map=20/43.472712/-80.543275)
 - [ ] `DC-n1932758543`: West entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4727518&mlon=-80.5431654#map=20/43.4727518/-80.5431654)
 - [ ] `DC-n1932758580`: West entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4727916&mlon=-80.5430561#map=20/43.4727916/-80.5430561)
 - [ ] `DC-n2709814368`: Southeast exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4720397&mlon=-80.541427#map=20/43.4720397/-80.541427)
 - [ ] `DC-n2882855332`: West exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4726035&mlon=-80.5424134#map=20/43.4726035/-80.5424134)
 - [ ] `DC-n2882855372`: West exit 3 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4727248&mlon=-80.542802#map=20/43.4727248/-80.542802)
-- [ ] `DC-n2882855379`: West exit 4 (exit) · [map](https://www.openstreetmap.org/?mlat=43.472734&mlon=-80.5428085#map=20/43.472734/-80.5428085)
-- [ ] `DC-n2882855514`: Northeast exit 3 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4727799&mlon=-80.54193#map=20/43.4727799/-80.54193)
-- [ ] `DC-n2882855772`: Northeast exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4730785&mlon=-80.5418308#map=20/43.4730785/-80.5418308)
-- [ ] `DC-n2882855777`: Northeast exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4730878&mlon=-80.5418373#map=20/43.4730878/-80.5418373)
+- [ ] `DC-n2882855514`: Northeast exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4727799&mlon=-80.54193#map=20/43.4727799/-80.54193)
+- [ ] `DC-n2882855772`: Northeast exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4730785&mlon=-80.5418308#map=20/43.4730785/-80.5418308)
 - [ ] `DC-n2882855806`: North exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4732541&mlon=-80.5419794#map=20/43.4732541/-80.5419794)
 - [ ] `DC-n2882855808`: North exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4732837&mlon=-80.5420523#map=20/43.4732837/-80.5420523)
 - [ ] `DC-n2883963082`: South exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4720727&mlon=-80.5420433#map=20/43.4720727/-80.5420433)
 - [ ] `DC-n2883963085`: Southeast exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4722468&mlon=-80.5415646#map=20/43.4722468/-80.5415646)
 - [ ] `DC-n2883963089`: Southwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4723165&mlon=-80.5423744#map=20/43.4723165/-80.5423744)
 - [ ] `DC-n2883963095`: East exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4725866&mlon=-80.5416374#map=20/43.4725866/-80.5416374)
-- [ ] `DC-n2883965005`: West exit 5 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4728711&mlon=-80.5431868#map=20/43.4728711/-80.5431868)
+- [ ] `DC-n2883965005`: West exit 4 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4728711&mlon=-80.5431868#map=20/43.4728711/-80.5431868)
 - [ ] `DC-n7074160787`: Southeast exit 3 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4717867&mlon=-80.5412517#map=20/43.4717867/-80.5412517)
-- [ ] `DC-n7074160817`: Southeast entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4718698&mlon=-80.5411521#map=20/43.4718698/-80.5411521)
 - [ ] `DC-n7074160863`: Northwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4729348&mlon=-80.5426623#map=20/43.4729348/-80.5426623)
+- [ ] `DC-north`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4730646&mlon=-80.5426764#map=20/43.4730646/-80.5426764)
 
 ## MC · Mathematics & Computer
 
 - [ ] `MC-n1607240671`: South entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4717177&mlon=-80.544001#map=20/43.4717177/-80.544001)
 - [ ] `MC-n1924342223`: Southeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4717123&mlon=-80.5436125#map=20/43.4717123/-80.5436125)
-- [ ] `MC-n1951555165`: East entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4719539&mlon=-80.543423#map=20/43.4719539/-80.543423)
-- [ ] `MC-n1976914986`: East entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4720508&mlon=-80.5434694#map=20/43.4720508/-80.5434694)
+- [ ] `MC-n1951555165`: East entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4719539&mlon=-80.543423#map=20/43.4719539/-80.543423)
 - [ ] `MC-n1976915008`: South entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4717385&mlon=-80.5440521#map=20/43.4717385/-80.5440521)
 - [ ] `MC-n1999594196`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4724761&mlon=-80.5437584#map=20/43.4724761/-80.5437584)
-- [ ] `MC-n3725159555`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4722848&mlon=-80.5444301#map=20/43.4722848/-80.5444301)
 - [ ] `MC-n9091683396`: Northwest main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4723015&mlon=-80.5444417#map=20/43.4723015/-80.5444417)
 
 ## QNC · Mike & Ophelia Lazaridis Quantum-Nano Centre
@@ -65,30 +57,34 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `QNC-n2878722572`: Northeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4715681&mlon=-80.5439128#map=20/43.4715681/-80.5439128)
 - [ ] `QNC-n3725159559`: West entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4711646&mlon=-80.5444851#map=20/43.4711646/-80.5444851)
 - [ ] `QNC-n3725159560`: West entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.471379&mlon=-80.5445751#map=20/43.471379/-80.5445751)
+- [ ] `QNC-stair-southeast`: Southeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4710494&mlon=-80.5436201#map=20/43.4710494/-80.5436201)
 
 ## SLC · Student Life Centre
 
-- [ ] `SLC-n1305387656`: Northwest entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4718899&mlon=-80.545487#map=20/43.4718899/-80.545487)
+- [ ] `SLC-n1305387656`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4718899&mlon=-80.545487#map=20/43.4718899/-80.545487)
 - [ ] `SLC-n13065747958`: Southwest entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4714243&mlon=-80.5456877#map=20/43.4714243/-80.5456877)
-- [ ] `SLC-n14396005376`: North entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4723389&mlon=-80.5451811#map=20/43.4723389/-80.5451811)
-- [ ] `SLC-n14396005377`: North entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4723389&mlon=-80.5451811#map=20/43.4723389/-80.5451811)
-- [ ] `SLC-n14396005394`: Northeast entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4720948&mlon=-80.5450054#map=20/43.4720948/-80.5450054)
-- [ ] `SLC-n14396005395`: Northeast entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4720935&mlon=-80.5450045#map=20/43.4720935/-80.5450045)
-- [ ] `SLC-n1563802107`: Northwest entrance 1 (entrance, level 2) · [map](https://www.openstreetmap.org/?mlat=43.4718845&mlon=-80.5454898#map=20/43.4718845/-80.5454898)
 - [ ] `SLC-n1669416603`: Southwest entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4716022&mlon=-80.5457016#map=20/43.4716022/-80.5457016)
 - [ ] `SLC-n1925449697`: East entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.471762&mlon=-80.5448501#map=20/43.471762/-80.5448501)
 - [ ] `SLC-n1932758446`: South main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4713021&mlon=-80.5453164#map=20/43.4713021/-80.5453164)
 - [ ] `SLC-n2709845353`: South exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4713166&mlon=-80.545027#map=20/43.4713166/-80.545027)
-- [ ] `SLC-n6088996292`: North entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4723389&mlon=-80.5451811#map=20/43.4723389/-80.5451811)
-- [ ] `SLC-n9091683397`: Northeast entrance 4 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4720935&mlon=-80.5450045#map=20/43.4720935/-80.5450045)
-- [ ] `SLC-n9160823992`: North entrance 4 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4722085&mlon=-80.5453846#map=20/43.4722085/-80.5453846)
-- [ ] `SLC-n9160823993`: Northeast entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4720948&mlon=-80.5450054#map=20/43.4720948/-80.5450054)
+- [ ] `SLC-n6088996292`: North entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4723389&mlon=-80.5451811#map=20/43.4723389/-80.5451811)
+- [ ] `SLC-n9091683397`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4720935&mlon=-80.5450045#map=20/43.4720935/-80.5450045)
+- [ ] `SLC-n9160823992`: North entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4722085&mlon=-80.5453846#map=20/43.4722085/-80.5453846)
+- [ ] `SLC-north`: North entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.472626&mlon=-80.5453765#map=20/43.472626/-80.5453765)
+- [ ] `SLC-patio`: Northeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4719773&mlon=-80.5449414#map=20/43.4719773/-80.5449414)
+- [ ] `SLC-stair-northwest`: North exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4726012&mlon=-80.5457058#map=20/43.4726012/-80.5457058)
+- [ ] `SLC-stair-west`: North exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4722797&mlon=-80.5454579#map=20/43.4722797/-80.5454579)
 
 ## CPH · Carl A. Pollock Hall
 
 - [ ] `CPH-n3725314847`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4704799&mlon=-80.538967#map=20/43.4704799/-80.538967)
 - [ ] `CPH-n6211998847`: Northwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4714536&mlon=-80.5396527#map=20/43.4714536/-80.5396527)
 - [ ] `CPH-n6852950325`: Southeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4705027&mlon=-80.5388446#map=20/43.4705027/-80.5388446)
+- [ ] `CPH-north`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4710903&mlon=-80.5391861#map=20/43.4710903/-80.5391861)
+- [ ] `CPH-round-stair`: East exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4707889&mlon=-80.538849#map=20/43.4707889/-80.538849)
+- [ ] `CPH-south`: Southeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4705955&mlon=-80.5390437#map=20/43.4705955/-80.5390437)
+- [ ] `CPH-terrace`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4707881&mlon=-80.5393187#map=20/43.4707881/-80.5393187)
+- [ ] `CPH-west`: Northwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4711617&mlon=-80.5397299#map=20/43.4711617/-80.5397299)
 
 ## DWE · Douglas Wright Engineering
 
@@ -97,14 +93,18 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `DWE-n3725214098`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4701415&mlon=-80.5397152#map=20/43.4701415/-80.5397152)
 - [ ] `DWE-n3725314849`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4697262&mlon=-80.5392152#map=20/43.4697262/-80.5392152)
 - [ ] `DWE-n3725314851`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4696941&mlon=-80.539313#map=20/43.4696941/-80.539313)
+- [ ] `DWE-stair-north`: Northeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.470187&mlon=-80.5393705#map=20/43.470187/-80.5393705)
 
 ## E2 · Engineering 2
 
+- [ ] `E2-courtyard`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4710975&mlon=-80.5400859#map=20/43.4710975/-80.5400859)
 - [ ] `E2-n1435992411`: Southeast entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4707691&mlon=-80.5401023#map=20/43.4707691/-80.5401023)
 - [ ] `E2-n1925436646`: Southeast entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4707191&mlon=-80.5402398#map=20/43.4707191/-80.5402398)
 - [ ] `E2-n1926427506`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4711908&mlon=-80.5403606#map=20/43.4711908/-80.5403606)
 - [ ] `E2-n1976914971`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4705513&mlon=-80.5409614#map=20/43.4705513/-80.5409614)
 - [ ] `E2-n3725214095`: Southeast entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.470261&mlon=-80.5397691#map=20/43.470261/-80.5397691)
+- [ ] `E2-northeast`: Northeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4712084&mlon=-80.5397838#map=20/43.4712084/-80.5397838)
+- [ ] `E2-stair-north`: North stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4713306&mlon=-80.5402496#map=20/43.4713306/-80.5402496)
 
 ## E3 · Engineering 3
 
@@ -113,10 +113,18 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `E3-n1926427517`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4721302&mlon=-80.5411754#map=20/43.4721302/-80.5411754)
 - [ ] `E3-n9163422350`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4719072&mlon=-80.5404159#map=20/43.4719072/-80.5404159)
 - [ ] `E3-n9163432049`: East entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4716814&mlon=-80.539971#map=20/43.4716814/-80.539971)
+- [ ] `E3-north`: Northwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4721866&mlon=-80.5410424#map=20/43.4721866/-80.5410424)
+- [ ] `E3-ramp`: North exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4721514&mlon=-80.5406488#map=20/43.4721514/-80.5406488)
+- [ ] `E3-southwest`: Southwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4709761&mlon=-80.541177#map=20/43.4709761/-80.541177)
+- [ ] `E3-stair-east`: Southeast stairwell door 1 (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4715254&mlon=-80.5401594#map=20/43.4715254/-80.5401594)
+- [ ] `E3-stair-south`: Southeast stairwell door 2 (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4713481&mlon=-80.5402599#map=20/43.4713481/-80.5402599)
+- [ ] `E3-stair-southwest`: Southwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4710397&mlon=-80.5412193#map=20/43.4710397/-80.5412193)
+- [ ] `E3-west`: West exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4717779&mlon=-80.5412048#map=20/43.4717779/-80.5412048)
 
 ## E5 · Engineering 5
 
 - [ ] `E5-n1924311202`: Southwest main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4727301&mlon=-80.5401435#map=20/43.4727301/-80.5401435)
+- [ ] `E5-stair-west`: North stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4731299&mlon=-80.5400227#map=20/43.4731299/-80.5400227)
 
 ## E6 · Engineering 6
 
@@ -124,6 +132,8 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `E6-n11897786630`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4727656&mlon=-80.5387659#map=20/43.4727656/-80.5387659)
 - [ ] `E6-n3724977707`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4731545&mlon=-80.5389971#map=20/43.4731545/-80.5389971)
 - [ ] `E6-n3724977708`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4732449&mlon=-80.538672#map=20/43.4732449/-80.538672)
+- [ ] `E6-stair-northeast`: North stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4732376&mlon=-80.5385917#map=20/43.4732376/-80.5385917)
+- [ ] `E6-stair-northwest`: West stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4730806&mlon=-80.5390049#map=20/43.4730806/-80.5390049)
 
 ## ION · University of Waterloo Station
 
@@ -133,10 +143,11 @@ Run `make data` afterwards; this list shrinks as things are verified.
 ## PSE · Pearl Sullivan Engineering
 
 - [ ] `PSE-n11198291531`: South entrance (entrance, level 1) · [map](https://www.openstreetmap.org/?mlat=43.4726578&mlon=-80.5395172#map=20/43.4726578/-80.5395172)
-- [ ] `PSE-n11987866686`: Northeast entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4731374&mlon=-80.5389848#map=20/43.4731374/-80.5389848)
 - [ ] `PSE-n5912631993`: Southwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4726167&mlon=-80.5396262#map=20/43.4726167/-80.5396262)
 - [ ] `PSE-n5912631994`: Northwest main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4731622&mlon=-80.5399586#map=20/43.4731622/-80.5399586)
-- [ ] `PSE-n5912631995`: Northeast entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4730439&mlon=-80.5393405#map=20/43.4730439/-80.5393405)
+- [ ] `PSE-n5912631995`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4730439&mlon=-80.5393405#map=20/43.4730439/-80.5393405)
+- [ ] `PSE-northeast`: North exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4732881&mlon=-80.539511#map=20/43.4732881/-80.539511)
+- [ ] `PSE-stair-south`: South stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4726154&mlon=-80.5394578#map=20/43.4726154/-80.5394578)
 
 ## RCH · J.R. Coutts Engineering Lecture Hall
 
@@ -160,7 +171,6 @@ Run `make data` afterwards; this list shrinks as things are verified.
 
 - [ ] `DP-n2105113779`: West exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4696377&mlon=-80.5425447#map=20/43.4696377/-80.5425447)
 - [ ] `DP-n2878722565`: South main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4695139&mlon=-80.5421511#map=20/43.4695139/-80.5421511)
-- [ ] `DP-n2878722568`: Southeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4695292&mlon=-80.5421083#map=20/43.4695292/-80.5421083)
 - [ ] `DP-n7805254135`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4698723&mlon=-80.5420013#map=20/43.4698723/-80.5420013)
 
 ## MKV · William Lyon Mackenzie King Village
@@ -176,6 +186,8 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `PAC-n1606967485`: Northwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4725448&mlon=-80.5465329#map=20/43.4725448/-80.5465329)
 - [ ] `PAC-n1787992631`: Southwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4719983&mlon=-80.5466056#map=20/43.4719983/-80.5466056)
 - [ ] `PAC-n6391917946`: North exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4726073&mlon=-80.5463481#map=20/43.4726073/-80.5463481)
+- [ ] `PAC-north`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4724925&mlon=-80.5457935#map=20/43.4724925/-80.5457935)
+- [ ] `PAC-stair-northeast`: Northeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4726373&mlon=-80.5458181#map=20/43.4726373/-80.5458181)
 - [ ] `conn-w145079151`: PAC–SLC link, link joining PAC ?, SLC ?
 
 ## REN · Renison University College
@@ -183,6 +195,7 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `REN-n14359807068`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.469198&mlon=-80.5473509#map=20/43.469198/-80.5473509)
 - [ ] `REN-n14419620771`: Southeast entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4683217&mlon=-80.5470585#map=20/43.4683217/-80.5470585)
 - [ ] `REN-n1664677615`: Southeast entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4686886&mlon=-80.5471497#map=20/43.4686886/-80.5471497)
+- [ ] `REN-south`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4685698&mlon=-80.5475371#map=20/43.4685698/-80.5475371)
 
 ## REV · Ron Eydt Village
 
@@ -194,7 +207,7 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `REV-n1670744747`: East entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4698218&mlon=-80.5531806#map=20/43.4698218/-80.5531806)
 - [ ] `REV-n1670744778`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4707186&mlon=-80.5546938#map=20/43.4707186/-80.5546938)
 - [ ] `REV-n2573975690`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4698458&mlon=-80.5544324#map=20/43.4698458/-80.5544324)
-- [ ] `REV-n542897802`: North entrance 4 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4701425&mlon=-80.5538905#map=20/43.4701425/-80.5538905)
+- [ ] `REV-n542897802`: North main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4701425&mlon=-80.5538905#map=20/43.4701425/-80.5538905)
 - [ ] `REV-n5921580172`: North entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.470687&mlon=-80.5536735#map=20/43.470687/-80.5536735)
 - [ ] `REV-n9488560912`: South entrance 4 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4697441&mlon=-80.5538836#map=20/43.4697441/-80.5538836)
 - [ ] `REV-n9488560913`: South entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4697446&mlon=-80.5538436#map=20/43.4697446/-80.5538436)
@@ -205,9 +218,8 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `STJ-n11868489295`: South entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4692118&mlon=-80.5456387#map=20/43.4692118/-80.5456387)
 - [ ] `STJ-n11868489296`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4695947&mlon=-80.5455498#map=20/43.4695947/-80.5455498)
 - [ ] `STJ-n1585306147`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.469224&mlon=-80.5458987#map=20/43.469224/-80.5458987)
-- [ ] `STJ-n1585306148`: South entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.469201&mlon=-80.5456407#map=20/43.469201/-80.5456407)
-- [ ] `STJ-n1664677584`: South entrance 4 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687938&mlon=-80.5456774#map=20/43.4687938/-80.5456774)
-- [ ] `STJ-n1664677604`: South entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687673&mlon=-80.5455888#map=20/43.4687673/-80.5455888)
+- [ ] `STJ-n1664677584`: South entrance 3 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687938&mlon=-80.5456774#map=20/43.4687938/-80.5456774)
+- [ ] `STJ-n1664677604`: South entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687673&mlon=-80.5455888#map=20/43.4687673/-80.5455888)
 - [ ] `STJ-n5512659961`: Residence Buildings entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4696462&mlon=-80.5468189#map=20/43.4696462/-80.5468189)
 
 ## UTD · United College
@@ -237,6 +249,7 @@ Run `make data` afterwards; this list shrinks as things are verified.
 
 ## AL · Arts Lecture Hall
 
+- [ ] `AL-lower-east`: East exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4689358&mlon=-80.5415802#map=20/43.4689358/-80.5415802)
 - [ ] `AL-n11304345815`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687766&mlon=-80.5420441#map=20/43.4687766/-80.5420441)
 - [ ] `AL-n1993238411`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687058&mlon=-80.5417141#map=20/43.4687058/-80.5417141)
 - [ ] `AL-n3725314866`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4690233&mlon=-80.5419289#map=20/43.4690233/-80.5419289)
@@ -249,6 +262,7 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `EV1-n3726203962`: Southwest entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4680831&mlon=-80.5428806#map=20/43.4680831/-80.5428806)
 - [ ] `EV1-n702796490`: Southwest entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4681962&mlon=-80.5423899#map=20/43.4681962/-80.5423899)
 - [ ] `EV1-n7790179367`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4681731&mlon=-80.5429425#map=20/43.4681731/-80.5429425)
+- [ ] `EV1-north`: North exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4685264&mlon=-80.5423218#map=20/43.4685264/-80.5423218)
 
 ## EV2 · Environment 2
 
@@ -260,19 +274,25 @@ Run `make data` afterwards; this list shrinks as things are verified.
 
 - [ ] `EV3-n3725314877`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4682211&mlon=-80.5432102#map=20/43.4682211/-80.5432102)
 - [ ] `EV3-n3725314882`: West main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4681152&mlon=-80.5435536#map=20/43.4681152/-80.5435536)
+- [ ] `EV3-stair-south`: Southeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4678175&mlon=-80.5429121#map=20/43.4678175/-80.5429121)
 
 ## FED · Federation Hall
 
 - [ ] `FED-n10211377487`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4729903&mlon=-80.5484798#map=20/43.4729903/-80.5484798)
-- [ ] `FED-n10211377489`: Northeast main entrance 2 (main) · [map](https://www.openstreetmap.org/?mlat=43.4732386&mlon=-80.5481837#map=20/43.4732386/-80.5481837)
-- [ ] `FED-n10211377490`: Northeast main entrance 1 (main) · [map](https://www.openstreetmap.org/?mlat=43.4732632&mlon=-80.5481823#map=20/43.4732632/-80.5481823)
+- [ ] `FED-n10211377490`: Northeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4732632&mlon=-80.5481823#map=20/43.4732632/-80.5481823)
 
 ## HH · J.G. Hagey Hall of the Humanities
 
+- [ ] `HH-east`: Southeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4680809&mlon=-80.5413459#map=20/43.4680809/-80.5413459)
+- [ ] `HH-hub`: Hub main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4682102&mlon=-80.541896#map=20/43.4682102/-80.541896)
 - [ ] `HH-n1928272538`: Northeast main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4684422&mlon=-80.5412089#map=20/43.4684422/-80.5412089)
 - [ ] `HH-n1983517462`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4685789&mlon=-80.5416371#map=20/43.4685789/-80.5416371)
 - [ ] `HH-n3725314869`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4682758&mlon=-80.5417148#map=20/43.4682758/-80.5417148)
-- [ ] `HH-n3725314883`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4676031&mlon=-80.5414076#map=20/43.4676031/-80.5414076)
+- [ ] `HH-n3725314883`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4675827&mlon=-80.5415044#map=20/43.4675827/-80.5415044)
+- [ ] `HH-north-stair`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4685297&mlon=-80.5412878#map=20/43.4685297/-80.5412878)
+- [ ] `HH-stair-southeast`: Southeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4676665&mlon=-80.5412806#map=20/43.4676665/-80.5412806)
+- [ ] `HH-stair-southwest`: South stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4675443&mlon=-80.5418728#map=20/43.4675443/-80.5418728)
+- [ ] `HH-west`: Southwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4677968&mlon=-80.5421357#map=20/43.4677968/-80.5421357)
 
 ## HS · Health Services
 
@@ -290,9 +310,13 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `ML-n3725314886`: East entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4687526&mlon=-80.5425518#map=20/43.4687526/-80.5425518)
 - [ ] `ML-n3725314888`: Northeast entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.469092&mlon=-80.5429166#map=20/43.469092/-80.5429166)
 - [ ] `ML-n5526540127`: Northeast entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.468997&mlon=-80.5428644#map=20/43.468997/-80.5428644)
+- [ ] `ML-south`: Southwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4687052&mlon=-80.5432149#map=20/43.4687052/-80.5432149)
+- [ ] `ML-southeast`: East exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4688062&mlon=-80.5427199#map=20/43.4688062/-80.5427199)
+- [ ] `ML-west`: West exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4689107&mlon=-80.5433468#map=20/43.4689107/-80.5433468)
 
 ## PAS · Psychology, Anthropology & Sociology
 
+- [ ] `PAS-east`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4670729&mlon=-80.5418034#map=20/43.4670729/-80.5418034)
 - [ ] `PAS-n13954762842`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4669899&mlon=-80.5426592#map=20/43.4669899/-80.5426592)
 - [ ] `PAS-n14019006960`: South entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4668389&mlon=-80.5423785#map=20/43.4668389/-80.5423785)
 - [ ] `PAS-n1999591902`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4677918&mlon=-80.542716#map=20/43.4677918/-80.542716)
@@ -300,17 +324,24 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `PAS-n5921580132`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4675234&mlon=-80.5421119#map=20/43.4675234/-80.5421119)
 - [ ] `PAS-n702836881`: West entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.467328&mlon=-80.5426344#map=20/43.467328/-80.5426344)
 - [ ] `PAS-n7792913678`: West entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.46734&mlon=-80.5426028#map=20/43.46734/-80.5426028)
+- [ ] `PAS-northeast`: Southeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4671335&mlon=-80.5419128#map=20/43.4671335/-80.5419128)
+- [ ] `PAS-stair-northwest`: Northwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4677205&mlon=-80.5428484#map=20/43.4677205/-80.5428484)
 
 ## SCH · South Campus Hall
 
 - [ ] `SCH-n1435948760`: South main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4691318&mlon=-80.5401854#map=20/43.4691318/-80.5401854)
 - [ ] `SCH-n1435948814`: Northwest main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4693777&mlon=-80.5403552#map=20/43.4693777/-80.5403552)
 - [ ] `SCH-n2878722560`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4690535&mlon=-80.5404215#map=20/43.4690535/-80.5404215)
+- [ ] `SCH-south`: South exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4689763&mlon=-80.5402276#map=20/43.4689763/-80.5402276)
 
 ## TC · Tatham Centre
 
+- [ ] `TC-lower`: Southeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4688332&mlon=-80.5410627#map=20/43.4688332/-80.5410627)
 - [ ] `TC-n3725314853`: East main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4688983&mlon=-80.541077#map=20/43.4688983/-80.541077)
-- [ ] `TC-n3725314855`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4690426&mlon=-80.5414161#map=20/43.4690426/-80.5414161)
+- [ ] `TC-n3725314855`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4689921&mlon=-80.5413898#map=20/43.4689921/-80.5413898)
+- [ ] `TC-stair-north`: Northwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4693252&mlon=-80.5415166#map=20/43.4693252/-80.5415166)
+- [ ] `TC-stair-southwest`: South stairwell door 1 (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4686193&mlon=-80.5411205#map=20/43.4686193/-80.5411205)
+- [ ] `TC-stair-west`: South stairwell door 2 (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4687847&mlon=-80.5412196#map=20/43.4687847/-80.5412196)
 
 ## B1 · Biology 1
 
@@ -321,7 +352,7 @@ Run `make data` afterwards; this list shrinks as things are verified.
 ## B2 · Biology 2
 
 - [ ] `B2-n1551379857`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.47065&mlon=-80.5441464#map=20/43.47065/-80.5441464)
-- [ ] `B2-n3725214080`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4710039&mlon=-80.5434449#map=20/43.4710039/-80.5434449)
+- [ ] `B2-n3725214080`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4710237&mlon=-80.5433737#map=20/43.4710237/-80.5433737)
 
 ## C2 · Chemistry 2
 
@@ -336,17 +367,21 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `ECH-n3724977710`: Southwest entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4734581&mlon=-80.5393425#map=20/43.4734581/-80.5393425)
 - [ ] `ECH-n3724977711`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4735475&mlon=-80.5382833#map=20/43.4735475/-80.5382833)
 - [ ] `ECH-n3725027794`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4740868&mlon=-80.5381751#map=20/43.4740868/-80.5381751)
+- [ ] `ECH-south`: South exit 1 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4733525&mlon=-80.5387753#map=20/43.4733525/-80.5387753)
+- [ ] `ECH-stair-south`: South exit 2 (exit) · [map](https://www.openstreetmap.org/?mlat=43.4732959&mlon=-80.538903#map=20/43.4732959/-80.538903)
 
 ## EIT · Centre for Environmental and Information Technology
 
 - [ ] `EIT-n1767875321`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4711139&mlon=-80.5421171#map=20/43.4711139/-80.5421171)
 - [ ] `EIT-n3725214086`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4718035&mlon=-80.5421862#map=20/43.4718035/-80.5421862)
-- [ ] `EIT-n7790179364`: Northeast entrance (entrance, level 3) · [map](https://www.openstreetmap.org/?mlat=43.4716062&mlon=-80.5417128#map=20/43.4716062/-80.5417128)
+- [ ] `EIT-stair-southeast`: East stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4713676&mlon=-80.5417204#map=20/43.4713676/-80.5417204)
+- [ ] `EIT-west`: Northwest exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4715211&mlon=-80.5423971#map=20/43.4715211/-80.5423971)
 
 ## ESC · Earth Sciences & Chemistry
 
 - [ ] `ESC-n1924285177`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4717487&mlon=-80.5429994#map=20/43.4717487/-80.5429994)
 - [ ] `ESC-n1927968384`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4714966&mlon=-80.5430067#map=20/43.4714966/-80.5430067)
+- [ ] `ESC-southwest`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4710674&mlon=-80.542721#map=20/43.4710674/-80.542721)
 
 ## GH · Graduate House
 
@@ -376,6 +411,8 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `BMH-n2738049703`: North main entrance 1 (main) · [map](https://www.openstreetmap.org/?mlat=43.4738368&mlon=-80.5455426#map=20/43.4738368/-80.5455426)
 - [ ] `BMH-n2738049758`: North main entrance 2 (main) · [map](https://www.openstreetmap.org/?mlat=43.473876&mlon=-80.5455235#map=20/43.473876/-80.5455235)
 - [ ] `BMH-n2848671576`: East entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4735821&mlon=-80.5452806#map=20/43.4735821/-80.5452806)
+- [ ] `BMH-northeast`: Northeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4739112&mlon=-80.5449936#map=20/43.4739112/-80.5449936)
+- [ ] `BMH-west`: West exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4736599&mlon=-80.545719#map=20/43.4736599/-80.545719)
 
 ## CIF · Columbia Icefield
 
@@ -390,29 +427,40 @@ Run `make data` afterwards; this list shrinks as things are verified.
 ## EC1 · East Campus 1
 
 - [ ] `EC1-n1680976181`: North main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4762166&mlon=-80.5402794#map=20/43.4762166/-80.5402794)
+- [ ] `EC1-south`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4761357&mlon=-80.540361#map=20/43.4761357/-80.540361)
+- [ ] `EC1-stair-southeast`: Southeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4758719&mlon=-80.5398386#map=20/43.4758719/-80.5398386)
+- [ ] `EC1-stair-west`: West stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.476146&mlon=-80.5409063#map=20/43.476146/-80.5409063)
 
 ## EC2 · East Campus 2
 
 - [ ] `EC2-n544515463`: North main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4747481&mlon=-80.541256#map=20/43.4747481/-80.541256)
+- [ ] `EC2-porch`: South exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4743364&mlon=-80.5414332#map=20/43.4743364/-80.5414332)
 
 ## EC3 · East Campus 3
 
 - [ ] `EC3-n3725027789`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.47545&mlon=-80.5417836#map=20/43.47545/-80.5417836)
 - [ ] `EC3-n3725027790`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4758147&mlon=-80.5420907#map=20/43.4758147/-80.5420907)
+- [ ] `EC3-stair-southwest`: Southwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4754741&mlon=-80.5423441#map=20/43.4754741/-80.5423441)
 
 ## EC4 · East Campus 4
 
 - [ ] `EC4-main`: Northwest main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4749151&mlon=-80.5398345#map=20/43.4749151/-80.5398345)
 - [ ] `EC4-northeast`: Northeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4750299&mlon=-80.5393729#map=20/43.4750299/-80.5393729)
+- [ ] `EC4-south`: Southeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4747172&mlon=-80.53966#map=20/43.4747172/-80.53966)
+- [ ] `EC4-stair-southwest`: Southwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4746653&mlon=-80.5402055#map=20/43.4746653/-80.5402055)
 
 ## EC5 · East Campus 5
 
 - [ ] `EC5-n1680976066`: Northeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4755788&mlon=-80.5405779#map=20/43.4755788/-80.5405779)
+- [ ] `EC5-north`: North exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4757058&mlon=-80.5407313#map=20/43.4757058/-80.5407313)
+- [ ] `EC5-south`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4752965&mlon=-80.5407151#map=20/43.4752965/-80.5407151)
+- [ ] `EC5-stair-northwest`: Northwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4757088&mlon=-80.5408829#map=20/43.4757088/-80.5408829)
 
 ## ERC · Energy Research Centre
 
 - [ ] `ERC-n1928130825`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4737229&mlon=-80.5446549#map=20/43.4737229/-80.5446549)
 - [ ] `ERC-n3725159552`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4734236&mlon=-80.544482#map=20/43.4734236/-80.544482)
+- [ ] `ERC-stair-northeast`: Northeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4737775&mlon=-80.5441895#map=20/43.4737775/-80.5441895)
 
 ## EXP · Health Expansion
 
@@ -421,16 +469,23 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `EXP-n6391917922`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4733229&mlon=-80.5458968#map=20/43.4733229/-80.5458968)
 - [ ] `EXP-n6450627426`: South entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4732902&mlon=-80.5460917#map=20/43.4732902/-80.5460917)
 - [ ] `EXP-n6450627428`: Northwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4737913&mlon=-80.5462273#map=20/43.4737913/-80.5462273)
+- [ ] `EXP-stair-northwest`: West stairwell door 2 (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4735876&mlon=-80.5465921#map=20/43.4735876/-80.5465921)
+- [ ] `EXP-stair-south`: Southwest stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.473408&mlon=-80.5461775#map=20/43.473408/-80.5461775)
+- [ ] `EXP-stair-southwest`: West stairwell door 1 (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4733728&mlon=-80.5464426#map=20/43.4733728/-80.5464426)
 
 ## LHI · Lyle S. Hallman Institute for Health Promotion
 
-- [ ] `LHI-n11392840276`: West entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4730256&mlon=-80.5464069#map=20/43.4730256/-80.5464069)
-- [ ] `LHI-n1551379918`: West entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4730818&mlon=-80.5464503#map=20/43.4730818/-80.5464503)
+- [ ] `LHI-n1551379918`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4730818&mlon=-80.5464503#map=20/43.4730818/-80.5464503)
+- [ ] `LHI-north`: North entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4732544&mlon=-80.5461185#map=20/43.4732544/-80.5461185)
 
 ## M3 · Mathematics 3
 
 - [ ] `M3-n1933039840`: South main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4729664&mlon=-80.5440482#map=20/43.4729664/-80.5440482)
 - [ ] `M3-n3561474387`: Northwest main entrance (main) · [map](https://www.openstreetmap.org/?mlat=43.4732962&mlon=-80.544394#map=20/43.4732962/-80.544394)
+- [ ] `M3-northeast`: Northeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4734118&mlon=-80.5439259#map=20/43.4734118/-80.5439259)
+- [ ] `M3-southwest`: South exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4729759&mlon=-80.5442215#map=20/43.4729759/-80.5442215)
+- [ ] `M3-stair-east`: East stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4731266&mlon=-80.5437479#map=20/43.4731266/-80.5437479)
+- [ ] `M3-stair-northwest`: West stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.473238&mlon=-80.5444328#map=20/43.473238/-80.5444328)
 
 ## NH · Ira G. Needles Hall
 
@@ -438,12 +493,16 @@ Run `make data` afterwards; this list shrinks as things are verified.
 - [ ] `NH-n1436010160`: Southeast entrance 1 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4696984&mlon=-80.5431607#map=20/43.4696984/-80.5431607)
 - [ ] `NH-n1932758443`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.469665&mlon=-80.5437919#map=20/43.469665/-80.5437919)
 - [ ] `NH-n3725314893`: Southeast entrance 2 (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4696577&mlon=-80.5431333#map=20/43.4696577/-80.5431333)
+- [ ] `NH-north`: North stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.470266&mlon=-80.5437162#map=20/43.470266/-80.5437162)
+- [ ] `NH-west`: West entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4699565&mlon=-80.5439607#map=20/43.4699565/-80.5439607)
 
 ## OPT · School of Optometry & Vision Science
 
 - [ ] `OPT-n3725027791`: Southwest entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4753838&mlon=-80.5460609#map=20/43.4753838/-80.5460609)
 - [ ] `OPT-n3725027792`: Southeast entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4756845&mlon=-80.5452807#map=20/43.4756845/-80.5452807)
 - [ ] `OPT-n3725027793`: East entrance (entrance) · [map](https://www.openstreetmap.org/?mlat=43.4757599&mlon=-80.5451753#map=20/43.4757599/-80.5451753)
+- [ ] `OPT-north`: Northeast exit (exit) · [map](https://www.openstreetmap.org/?mlat=43.4761449&mlon=-80.5453219#map=20/43.4761449/-80.5453219)
+- [ ] `OPT-stair-southeast`: Southeast stairwell door (stairwell) · [map](https://www.openstreetmap.org/?mlat=43.4754121&mlon=-80.5453827#map=20/43.4754121/-80.5453827)
 
 ## TH · Tutors' Houses
 

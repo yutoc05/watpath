@@ -23,7 +23,7 @@ final class StreetMapFlowTests: XCTestCase {
         search(for: "mc")
         tapResult(beginningWith: "Mathematics & Computer")
         XCTAssertEqual(cardTitle(), "Mathematics & Computer")
-        XCTAssertTrue(app.staticTexts["Entrances (8)"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Entrances (6)"].waitForExistence(timeout: 2))
         saveScreenshot("building-card")
     }
 
@@ -40,10 +40,32 @@ final class StreetMapFlowTests: XCTestCase {
         launch()
         search(for: "mc")
         tapResult(beginningWith: "Mathematics & Computer")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "North entrance")).firstMatch.tap()
-        XCTAssertEqual(cardTitle(), "North entrance")
-        XCTAssertTrue(app.staticTexts["No photos yet"].waitForExistence(timeout: 2))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "East entrance")).firstMatch.tap()
+        XCTAssertEqual(cardTitle(), "East entrance")
+        XCTAssertTrue(fact("Floor", is: "Floor 1").waitForExistence(timeout: 2))
+        XCTAssertTrue(fact("Step-free access", is: "No").exists)
+        XCTAssertFalse(app.images["doorPhoto"].exists, "a door without photos shows nothing in their place")
         saveScreenshot("door-card")
+    }
+
+    @MainActor
+    func testAnEntranceShowsItsPhotoAndWhoTookIt() {
+        launch()
+        search(for: "dwe")
+        tapResult(beginningWith: "Douglas Wright Engineering")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Southwest entrance")).firstMatch.tap()
+        XCTAssertTrue(app.images["doorPhoto"].firstMatch.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.links["photoCredit"].firstMatch.label.contains("CC BY-SA"))
+        XCTAssertTrue(fact("Floor", is: "Floor 2").exists)
+        let title = app.staticTexts["placeTitle"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        title.press(forDuration: 0.05, thenDragTo: title.withOffset(CGVector(dx: 0, dy: -300)))
+        saveScreenshot("door-card-photo")
+    }
+
+    /// A card's row, read out as its label and value together.
+    @MainActor
+    private func fact(_ label: String, is value: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@", "\(label), \(value)")).firstMatch
     }
 
     @MainActor

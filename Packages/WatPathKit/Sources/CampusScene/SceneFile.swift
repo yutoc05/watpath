@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 7
+    public static let supportedVersion: UInt32 = 8
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
     /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
@@ -134,6 +134,18 @@ public struct SceneFile: Sendable {
         public var reach: Double
     }
 
+    /// Everywhere a goose could be (scene_geese.py).
+    public struct Habitat: Sendable, Decodable {
+        /// Corners of roofs: a place on the map plane, how high it is, and which way to look out from
+        /// it, in radians counterclockwise from east.
+        public var perches: [[Double]]
+        /// Places on grass, and on water, each with the meters around it that are clear.
+        public var lawns: [[Double]]
+        public var ponds: [[Double]]
+        /// How high the ponds are, against the ground.
+        public var water: Double
+    }
+
     public struct Trees: Sendable, Decodable {
         /// A place, a size, and which kind it is.
         static let stride = 16
@@ -162,6 +174,7 @@ public struct SceneFile: Sendable {
         var bridges: [Bridge]
         var patch: [[Double]]
         var trees: Trees
+        var geese: Habitat
         var tracks: [Track]
         var highest: Double
         var zone: [Double]
@@ -183,6 +196,7 @@ public struct SceneFile: Sendable {
     /// The edge of the illustrated campus, on the map plane.
     public let patch: [SIMD2<Double>]
     public let trees: Trees
+    public let geese: Habitat
     public let tracks: [Track]
     /// Meters to the top of the tallest thing there is, scenery included.
     public let highest: Double
@@ -206,6 +220,7 @@ public struct SceneFile: Sendable {
         bridges = directory.bridges
         patch = directory.patch.map { SIMD2($0[0], $0[1]) }
         trees = directory.trees
+        geese = directory.geese
         tracks = directory.tracks
         highest = directory.highest
         names = directory.names
@@ -213,6 +228,7 @@ public struct SceneFile: Sendable {
         for (blocks, mesh) in [(city.land, meshes.land), (city.neighbors, meshes.neighbors)] {
             guard blocks.allSatisfy({ $0.box.count == 5 && $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= mesh.indexCount }) else { throw LoadError.truncated }
         }
+        guard geese.perches.allSatisfy({ $0.count == 4 }), (geese.lawns + geese.ponds).allSatisfy({ $0.count == 3 }) else { throw LoadError.truncated }
         guard directory.zone.count == 4, names.allSatisfy({ $0.at.count == 4 }) else { throw LoadError.truncated }
         zone = SIMD4(directory.zone)
         payload = data.dropFirst(start)

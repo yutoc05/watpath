@@ -22,9 +22,10 @@ KINDS = {"main": "main", "yes": "entrance", "secondary": "entrance", "exit": "ex
 KIND_VALUES = set(KINDS.values())
 KIND_TITLES = {"main": "main entrance", "entrance": "entrance", "exit": "exit", "stairwell": "stairwell door"}
 DIRECTIONS = ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"]
-OVERRIDE_FIELDS = {"name", "kind", "level", "accessible", "verified", "hidden", "note"}
-ADDED_FIELDS = OVERRIDE_FIELDS | {"id", "building", "coordinate"}
+OVERRIDE_FIELDS = {"name", "kind", "coordinate", "level", "accessible", "verified", "hidden", "note"}
+ADDED_FIELDS = OVERRIDE_FIELDS | {"id", "building"}
 PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".heic", ".png"}
+CREDIT_FIELDS = ("by", "license", "source")
 DOOR_ID_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{0,5}-[a-z0-9-]+$")
 
 
@@ -55,7 +56,7 @@ def base_doors(entrances: list[dict]) -> list[dict]:
 
 
 def apply_overrides(doors: list[dict], overrides: dict, building_codes: set[str], issues: list[Issue]) -> list[dict]:
-    """Applies data/campus/doors.json: per-door edits, hidden doors, and doors OSM lacks."""
+    """Applies data/campus/doors.json: per-door edits (where it is included), hidden doors, and doors OSM lacks."""
     by_id = {door["id"]: door for door in doors}
     for door_key, fields in overrides.get("doors", {}).items():
         if door_key not in by_id:
@@ -149,11 +150,13 @@ def assign_names(doors: list[dict], parts: dict[str, list[tuple[str, Polygon]]])
             door["name"] = name if len(members) == 1 else f"{name} {number}"
 
 
-def attach_photos(doors: list[dict], photos_dir: Path, issues: list[Issue]) -> list[tuple[Path, str]]:
-    """Links data/photos/<door-id>/* to doors. Returns (source, bundle path) pairs to copy."""
+def attach_photos(doors: list[dict], photos_dir: Path, credits: dict[str, dict], issues: list[Issue]) -> list[tuple[Path, str]]:
+    """Links data/photos/<door-id>/* to doors, each with who took it and under which licence, from
+    data/photos/credits.json. Returns (source, bundle path) pairs to copy."""
     if not photos_dir.is_dir():
         return []
     by_id = {door["id"]: door for door in doors}
+    credits = dict(credits)
     copies = []
     for folder in sorted(p for p in photos_dir.iterdir() if p.is_dir()):
         door = by_id.get(folder.name)
@@ -161,8 +164,15 @@ def attach_photos(doors: list[dict], photos_dir: Path, issues: list[Issue]) -> l
             issues.append(Issue("error", f"data/photos/{folder.name}: no door with that id"))
             continue
         for photo in sorted(folder.iterdir()):
-            if photo.suffix.lower() in PHOTO_EXTENSIONS:
-                bundle_path = f"photos/{folder.name}/{photo.name}"
-                door["photos"].append(bundle_path)
-                copies.append((photo, bundle_path))
+            if photo.suffix.lower() not in PHOTO_EXTENSIONS:
+                continue
+            credit = credits.pop(f"{folder.name}/{photo.name}", {})
+            missing = [field for field in CREDIT_FIELDS if not credit.get(field)]
+            if missing:
+                issues.append(Issue("error", f"data/photos/{folder.name}/{photo.name}: credits.json needs its {', '.join(missing)}"))
+                continue
+            bundle_path = f"photos/{folder.name}/{photo.name}"
+            door["photos"].append({"path": bundle_path, **{field: credit[field] for field in CREDIT_FIELDS}})
+            copies.append((photo, bundle_path))
+    issues += [Issue("error", f"data/photos/credits.json: no photo {name}") for name in credits]
     return copies

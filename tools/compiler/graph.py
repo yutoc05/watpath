@@ -26,7 +26,7 @@ from arms import LocalFrame, outline
 from floors import ordinal
 from issues import Issue
 from plans import Level, Plans
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
@@ -41,6 +41,11 @@ DOOR_REACH = 60.0
 DOOR_CLIP = 1.0
 # A stub from a door to a corridor may leave the building's outline by this much.
 STUB_MARGIN = 1.0
+# Doors to leave by. They're usually locked from outside, so nobody's sent in through one...
+WAYS_OUT = {"exit", "stairwell"}
+# ...and nobody's sent out through one that's further than this from its floor's halls: it leaves
+# from rooms that aren't on the map.
+HALL_REACH = 8.0
 # Of a building's floors, a door opens on the nearest one: a meter off the ground counts
 # as this many meters away.
 OFF_THE_GROUND = 3.0
@@ -458,6 +463,7 @@ def build_graph(
     outdoor_lines = [graph.meters(graph.edges[i].points) for i in outdoor]
     tree = STRtree(outdoor_lines)
     walls = unary_union(list(shapes.values())).buffer(-0.5)
+    halls = {level: unary_union([Polygon([frame.to_meters(p) for p in rings[0]]).buffer(0) for rings in floor.hall]) for level, floor in plans.floors.items()}
 
     requests: list[tuple[int, float]] = []
 
@@ -477,6 +483,10 @@ def build_graph(
             if own in plans.floors:
                 candidates = [(i, line) for i, line in candidates if graph.nodes[graph.edges[i].a].level == own]
             join = indoor_join(door, candidates, shapes[door["building"]], graph)
+            if join is not None and door["kind"] in WAYS_OUT:
+                hall = halls.get(graph.nodes[graph.edges[join[0]].a].level)
+                if hall is not None and hall.distance(Point(frame.to_meters(door["coordinate"]))) > HALL_REACH:
+                    join = None
             if join is None:
                 no_way_in.append(door["id"])
             else:
@@ -513,14 +523,15 @@ def build_graph(
     for door in doors:
         point = tuple(door["coordinate"])
         targets = [nodes[request] for request in inward.get(door["id"], [])]
-        level = graph.nodes[targets[0]].level if targets else None
+        # Without a hall to join, what the plan says still stands.
+        level = graph.nodes[targets[0]].level if targets else (door["building"], plans.doors.get(door["id"]))
         door["floor"] = level[1] if level in plans.floors else None
         node = door_nodes[door["id"]] = len(graph.nodes)
         # On the ground, whatever the floor it opens on: the map's ground is flat, and the real one isn't.
         graph.nodes.append(Node(point))
         for target in targets:
-            # Read from inside out, so an exit-only door lets people out but not in.
-            graph.edges.append(Edge(target, node, "door", [graph.nodes[target].point, point], door["kind"] == "exit"))
+            # Read from inside out, so a way out lets people out but not in.
+            graph.edges.append(Edge(target, node, "door", [graph.nodes[target].point, point], door["kind"] in WAYS_OUT))
         if door["id"] in outward:
             target = nodes[outward[door["id"]]]
             graph.edges.append(Edge(node, target, "outdoor", [point, graph.nodes[target].point]))

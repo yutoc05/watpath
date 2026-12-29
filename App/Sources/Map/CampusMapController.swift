@@ -109,6 +109,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// The light rail, once the 3D scene has loaded, and how long it has been running for.
     private var trainLine: TrainLine?
     private var trainSeconds = 0.0
+    /// Everywhere a goose could be, once the 3D scene has loaded, and where they are this time.
+    private var gooseHabitat: SceneFile.Habitat?
+    private var geese: [Goose] = []
     /// Floors to show other than the usual ones, by building code.
     private var floors: [String: String] = [:]
     private var usualFloors: [String: String]
@@ -200,6 +203,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         addSubview(overlay)
         layerScene(underLogo: true)
         addSubview(navigationOverlay)
+        NotificationCenter.default.addObserver(self, selector: #selector(scatterGeese), name: UIApplication.willEnterForegroundNotification, object: nil)
 
         controls.translatesAutoresizingMaskIntoConstraints = false
         addSubview(controls)
@@ -280,6 +284,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             roofs = Dictionary(uniqueKeysWithValues: scene.buildings.map { ($0.code, $0.roofs) })
             trainLine = TrainLine(tracks: scene.tracks)
             cutaway = Cutaway(scene)
+            gooseHabitat = scene.geese
+            scatterGeese()
             overlay.keepBadges(of: Set(scene.bridges.filter { $0.run.count > 0 }.map(\.id)))
             moveFloors(seconds: .infinity)
             campusScene.show(renderer)
@@ -288,6 +294,13 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         } catch {
             Self.logger.error("3D campus unavailable: \(error)")
         }
+    }
+
+    /// They've moved every time the app is opened.
+    @objc private func scatterGeese() {
+        guard let gooseHabitat else { return }
+        var generator = SystemRandomNumberGenerator()
+        geese = Geese.scattered(over: gooseHabitat, using: &generator)
     }
 
     // MARK: Applying app state
@@ -503,6 +516,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             walker: pose?.walker,
             cutaway: cutaway,
             trains: trains(seenBy: camera, from: state.distance),
+            geese: geese,
             city: Self.left(of: Self.citySinks, from: state.distance),
             land: Self.left(of: Self.landFades, from: state.distance),
             scale: traitCollection.displayScale

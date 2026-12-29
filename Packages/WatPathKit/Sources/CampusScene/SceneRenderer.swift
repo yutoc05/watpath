@@ -22,6 +22,7 @@ public final class SceneRenderer {
         public var cutaway: Cutaway?
         /// The trains on their way through.
         public var trains: [Train]
+        public var geese: [Goose]
         /// How much of their height the buildings around campus have, and how solid the ground
         /// they're on is, both from 0 to 1.
         public var city: Double
@@ -29,13 +30,14 @@ public final class SceneRenderer {
         /// Pixels to a point, for text.
         public var scale: Double
 
-        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = [], city: Double = 1, land: Double = 1, scale: Double = 3) {
+        public init(camera: SceneCamera, reveal: Double, selected: Int? = nil, walker: SIMD3<Double>? = nil, cutaway: Cutaway? = nil, trains: [Train] = [], geese: [Goose] = [], city: Double = 1, land: Double = 1, scale: Double = 3) {
             self.camera = camera
             self.reveal = reveal
             self.selected = selected
             self.walker = walker
             self.cutaway = cutaway
             self.trains = trains
+            self.geese = geese
             self.city = city
             self.land = land
             self.scale = scale
@@ -107,6 +109,11 @@ public final class SceneRenderer {
         var padding: Float = 0
     }
 
+    /// `Goose` in Campus.msl.
+    private struct GooseInstance {
+        var x, y, z, heading, size, pose: Float
+    }
+
     private struct LookUniform {
         var wall, trim, glass, shape: SIMD4<Float>
     }
@@ -133,19 +140,21 @@ public final class SceneRenderer {
     public let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pixelFormat: MTLPixelFormat
-    private let ground, outside, surroundings, inside, land, neighbors, treeShape, trainShape: GPUMesh
+    private let ground, outside, surroundings, inside, land, neighbors, treeShape, trainShape, gooseShape: GPUMesh
     private let zone: SIMD4<Float>
     private let landBlocks, neighborBlocks: [(run: Range<Int>, box: Box)]
     private let names: (atlas: NameAtlas, buffer: any MTLBuffer)?
     private let trees: any MTLBuffer
     /// The trees of each kind, one kind after another.
     private let treeRuns: [(shape: Range<Int>, trees: Range<Int>)]
+    /// The goose's indices in each pose.
+    private let gooseRuns: [Range<Int>]
     /// How many of the train's indices, the first ones, are the shade under it.
     private let trainShadeCount: Int
     private let trainLine: TrainLine
     private let looks: any MTLBuffer
-    private let groundPipeline, landPipeline, fadePipeline, namePipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline: any MTLRenderPipelineState
-    private let outsidePipeline, insidePipeline, treePipeline, neighborPipeline: Pair
+    private let groundPipeline, landPipeline, fadePipeline, namePipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline, gooseShadePipeline: any MTLRenderPipelineState
+    private let outsidePipeline, insidePipeline, treePipeline, neighborPipeline, goosePipeline: Pair
     private let solidDepth, groundDepth, shadeDepth: any MTLDepthStencilState
     private let outsideShadow, insideShadow: any MTLTexture
     private let sunOutside, sunInside: simd_float4x4
@@ -210,6 +219,9 @@ public final class SceneRenderer {
             defer { planted += count }
             return (run, planted..<planted + count)
         }
+        let goose = GooseShape.build()
+        gooseShape = GPUMesh(vertices: try buffer(goose.vertices), indices: try buffer(goose.indices), count: goose.runs.last?.upperBound ?? 0)
+        gooseRuns = goose.runs
         let train = TrainShape.build()
         trainShape = GPUMesh(vertices: try buffer(train.vertices), indices: try buffer(train.indices), count: train.count)
         trainShadeCount = train.shadeCount
@@ -261,6 +273,8 @@ public final class SceneRenderer {
         insidePipeline = try pair("campusVertex", "insideFragment")
         treePipeline = try pair("treeVertex", "treeFragment")
         neighborPipeline = try pair("campusVertex", "neighborFragment")
+        goosePipeline = try pair("gooseVertex", "treeFragment")
+        gooseShadePipeline = try pipeline("gooseShadeVertex", "gooseShadeFragment", blends: true)
         trainPipeline = try pipeline("trainVertex", "trainFragment")
         trainShadePipeline = try pipeline("trainVertex", "trainShadeFragment", blends: true)
 
@@ -460,6 +474,7 @@ public final class SceneRenderer {
             Self.draw(outside, with: encoder)
             encoder.setRenderPipelineState(frame.walker != nil ? treePipeline.holed : treePipeline.solid)
             drawTrees(rise: 1 - reveal, with: encoder)
+            drawGeese(frame.geese, slice: Slice(rise: 1 - reveal, cut: uniforms.options.y), pipeline: frame.walker != nil ? goosePipeline.holed : goosePipeline.solid, seenBy: frame.camera, with: encoder)
             if frame.city > 0 {
                 encoder.setRenderPipelineState(frame.walker != nil ? neighborPipeline.holed : neighborPipeline.solid)
                 Self.draw(neighbors, only: neighborBlocks, seenBy: frame.camera, rise: (1 - reveal) * Float(frame.city), with: encoder)
@@ -543,6 +558,35 @@ public final class SceneRenderer {
                 type: .triangle, indexCount: run.shape.count, indexType: .uint32, indexBuffer: treeShape.indices,
                 indexBufferOffset: 4 * run.shape.lowerBound, instanceCount: run.trees.count
             )
+        }
+    }
+
+    /// The slice shrinks them, and takes the one on a roof down with the cut.
+    private func drawGeese(_ geese: [Goose], slice: Slice, pipeline: any MTLRenderPipelineState, seenBy camera: SceneCamera, with encoder: any MTLRenderCommandEncoder) {
+        let seen = geese.filter { camera.canSee(Box(around: [$0.place], margin: $0.size * 1.5)) }
+        guard !seen.isEmpty else { return }
+        func instances(_ geese: [Goose]) -> [GooseInstance] {
+            geese.map { GooseInstance(x: $0.place.x, y: $0.place.y, z: $0.place.z, heading: $0.heading, size: $0.size, pose: Float($0.pose.rawValue)) }
+        }
+        var slice = slice
+        encoder.setVertexBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
+        // The outside's shadow map is too coarse for them. The one on a roof stands at its very
+        // edge, with nowhere for a shadow to fall.
+        let shades = instances(seen.filter { $0.place.z <= 0 })
+        if !shades.isEmpty {
+            encoder.setRenderPipelineState(gooseShadePipeline)
+            encoder.setDepthStencilState(shadeDepth)
+            encoder.setVertexBytes(shades, length: shades.count * MemoryLayout<GooseInstance>.stride, index: 4)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: shades.count)
+            encoder.setDepthStencilState(solidDepth)
+        }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBuffer(gooseShape.vertices, offset: 0, index: 0)
+        for (pose, run) in zip(Goose.Pose.allCases, gooseRuns) {
+            let posed = instances(seen.filter { $0.pose == pose })
+            guard !posed.isEmpty else { continue }
+            encoder.setVertexBytes(posed, length: posed.count * MemoryLayout<GooseInstance>.stride, index: 4)
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: run.count, indexType: .uint32, indexBuffer: gooseShape.indices, indexBufferOffset: 4 * run.lowerBound, instanceCount: posed.count)
         }
     }
 
@@ -693,8 +737,8 @@ enum TreeShape {
         return (vertices, indices.withUnsafeBytes { Data($0) }, [0..<round, round..<pointed, pointed..<indices.count])
     }
 
-    /// An icosahedron with every face split in four.
-    private static func icosphere() -> [[SIMD3<Float>]] {
+    /// An icosahedron with every face split in four, `detail` times over.
+    static func icosphere(detail: Int = 1) -> [[SIMD3<Float>]] {
         let t = Float((1 + 5.0.squareRoot()) / 2)
         let v: [SIMD3<Float>] = [
             [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
@@ -703,10 +747,11 @@ enum TreeShape {
             [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
             [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
         ]
-        return faces.flatMap { f -> [[SIMD3<Float>]] in
-            let a = v[f[0]], b = v[f[1]], c = v[f[2]]
-            let ab = simd_normalize(a + b), bc = simd_normalize(b + c), ca = simd_normalize(c + a)
-            return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]
+        return (0..<detail).reduce(faces.map { $0.map { v[$0] } }) { faces, _ in
+            faces.flatMap { f -> [[SIMD3<Float>]] in
+                let ab = simd_normalize(f[0] + f[1]), bc = simd_normalize(f[1] + f[2]), ca = simd_normalize(f[2] + f[0])
+                return [[f[0], ab, ca], [f[1], bc, ab], [f[2], ca, bc], [ab, bc, ca]]
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ import Testing
 
 struct CampusBundleTests {
     let json = """
-    {"schemaVersion":11,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
+    {"schemaVersion":12,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
      "buildings":[{"code":"MC","name":"Mathematics & Computer","aliases":["Math & Computer"],"group":"core","priority":1,
        "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],
        "floors":[{"name":"B","title":"Basement","height":-9.0,"drawn":false},{"name":"1","title":"Floor 1","height":-4.8,"drawn":true},{"name":"2","title":"Floor 2","height":-0.6,"drawn":false},{"name":"3","title":"Floor 3","height":3.5,"drawn":true}],
@@ -15,7 +15,8 @@ struct CampusBundleTests {
      "doors":[{"id":"MC-n1","building":"MC","name":"North main entrance","kind":"main","coordinate":[-80.5435,43.4729],
        "level":"1","floor":"2","accessible":true,"verified":false,"photos":[]},
       {"id":"MC-n2","building":"MC","name":"South exit","kind":"exit","coordinate":[-80.5436,43.4721],
-       "level":null,"accessible":null,"verified":false,"photos":["photos/MC-n2/a.jpg"]}],
+       "level":null,"accessible":null,"verified":false,"photos":[
+        {"path":"photos/MC-n2/a.jpg","by":"A. Goose","license":"CC BY 4.0","source":"https://example.org/a"}]}],
      "connections":[{"id":"conn-w1","buildings":["MC","QNC"],"kind":"bridge","name":"MC to QNC Walkway",
        "ends":[{"building":"MC","floors":["3"]},{"building":"QNC","floors":["2"]}],
        "verified":true,"closed":false,"paths":[{"points":[[-80.5440,43.4718],[-80.5441,43.4716]],"from":0,"to":1},
@@ -61,7 +62,8 @@ struct CampusBundleTests {
         #expect(exit.kind == .exit)
         #expect(exit.level == nil && exit.accessible == nil)
         #expect(exit.coordinate == .init(latitude: 43.4721, longitude: -80.5436))
-        #expect(exit.photos == ["photos/MC-n2/a.jpg"])
+        #expect(exit.photos.map(\.path) == ["photos/MC-n2/a.jpg"])
+        #expect(exit.photos.first?.license == "CC BY 4.0")
     }
 
     @Test func decodesConnections() throws {
@@ -87,7 +89,7 @@ struct CampusBundleTests {
     }
 
     @Test func rejectsOtherSchemaVersions() {
-        let old = json.replacingOccurrences(of: "\"schemaVersion\":11", with: "\"schemaVersion\":9")
+        let old = json.replacingOccurrences(of: "\"schemaVersion\":12", with: "\"schemaVersion\":9")
         #expect(throws: CampusBundle.LoadError.unsupportedSchema(9)) {
             try CampusBundle.decode(Data(old.utf8))
         }

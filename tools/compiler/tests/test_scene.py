@@ -82,6 +82,7 @@ def test_the_file_holds_every_buffer_it_lists():
         assert mesh["indexCount"] % 3 == 0 and (indices.size == 0 or indices.max() < mesh["vertexCount"])
     assert header["trees"]["length"] == sum(header["trees"]["kinds"]) * 16
     assert [b["code"] for b in header["buildings"]] == ["AA", "BB"]
+    assert set(header["geese"]) == {"perches", "lawns", "ponds", "water"} and header["geese"]["lawns"]
 
 
 def test_a_place_left_out_inside_the_map_is_part_of_the_city_around_it():

@@ -19,7 +19,7 @@ Routes also have to trade time against time outside. Someone choosing between wa
 - **Outdoors:** OSM footpaths. Ring Road and bigger roads are left out, because their sidewalks and crossings are mapped separately.
 - **Doors:** the join. A straight stub reaches the nearest corridor, as long as it stays inside the building, and another reaches the nearest footpath, as long as it doesn't cross a building.
 
-A door that only lets people out has a one-way stub. You can still walk up to it from outside: it just doesn't let you in.
+Exits and stairwell doors have a one-way stub, because they may be locked from outside. You can still walk up to one: it just doesn't let you in. One that's far from every hall on its floor has no stub indoors at all. It leaves from rooms the map doesn't show, and a line to it would cut through their walls.
 
 ### Floors are places, not a tally
 

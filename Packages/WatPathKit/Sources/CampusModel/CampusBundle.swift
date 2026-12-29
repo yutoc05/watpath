@@ -6,7 +6,7 @@ import Foundation
 /// high it is, where people walk on each, the dividers between buildings that touch, doors,
 /// building-to-building connections with the floor at each end, and Popular places.
 public struct CampusBundle: Sendable, Decodable {
-    public static let supportedSchemaVersion = 11
+    public static let supportedSchemaVersion = 12
 
     public var schemaVersion: Int
     public var origin: GeoCoordinate
@@ -240,6 +240,9 @@ public struct BuildingPart: Sendable, Decodable {
 public struct Door: Sendable, Decodable, Identifiable {
     public enum Kind: String, Sendable, Decodable {
         case main, entrance, exit, stairwell
+
+        /// A door to leave by. It may be locked from outside, so no route comes in through one.
+        public var isWayOut: Bool { self == .exit || self == .stairwell }
     }
 
     public var id: String
@@ -256,8 +259,18 @@ public struct Door: Sendable, Decodable, Identifiable {
     public var accessible: Bool?
     /// Checked on site (Tier 1).
     public var verified: Bool
-    /// Photo paths relative to the bundle directory.
-    public var photos: [String]
+    /// What it looks like, best first. Often none.
+    public var photos: [Photo]
+
+    /// A picture of the door, with the credit its licence asks for.
+    public struct Photo: Sendable, Decodable, Equatable {
+        /// Relative to the bundle directory.
+        public var path: String
+        public var by: String
+        public var license: String
+        /// The page it came from.
+        public var source: URL
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, building, name, kind, coordinate, level, floor, accessible, verified, photos
@@ -274,7 +287,7 @@ public struct Door: Sendable, Decodable, Identifiable {
         floor = try container.decodeIfPresent(String.self, forKey: .floor)
         accessible = try container.decodeIfPresent(Bool.self, forKey: .accessible)
         verified = try container.decode(Bool.self, forKey: .verified)
-        photos = try container.decode([String].self, forKey: .photos)
+        photos = try container.decode([Photo].self, forKey: .photos)
     }
 }
 

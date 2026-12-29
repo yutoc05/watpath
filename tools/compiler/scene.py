@@ -18,6 +18,7 @@ import scene_beyond
 import scene_bridges
 import scene_buildings
 import scene_creek
+import scene_geese
 import scene_ground
 import scene_inside
 import scene_train
@@ -29,7 +30,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 MAGIC = b"WPSC"
-VERSION = 7
+VERSION = 8
 STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "sills", "patchwork", "strips", "piers", "scattered", "reveals")
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
 # Floor patterns follow the wall styles in the shader's numbering.
@@ -232,7 +233,7 @@ def build_scene(
         paving.setdefault(kind, []).extend(shapes)
 
     flat_lines = [frame.line(c) for c in corridors]
-    directory, sourcing, blocks = [], {}, []
+    directory, sourcing, blocks, apart = [], {}, [], []
     run = runs(inside)
     next(run)
     floors_of = {b["code"]: storeys_of({**b, "index": index}, outlines[b["code"]], plans, heights, sources, frame) for index, b in enumerate(buildings)}
@@ -248,6 +249,7 @@ def build_scene(
         except ValueError as problem:
             raise ValueError(f"exteriors.json: {code}: {problem}") from None
         blocks += own
+        apart.append(own)
         storeys = floors_of[code]
         names = list(storeys)
         # Its lowest floors stop where the building it stands on begins.
@@ -366,6 +368,7 @@ def build_scene(
     header["zone"] = [round(v, 2) for v in scene_beyond.zone(sources["beyond"]["tiles"], frame).bounds]
     header["city"] = city
     header["names"] = scene_beyond.add_names(sources["beyond"], patch, frame)
+    header["geese"] = scene_geese.habitat(patch, apart, others, ground_shapes, trees, scene_creek.around_bridges(creek), -scene_creek.DEPTH)
     header["tracks"] = scene_train.tracks(sources["train"], sources["landscape"], patch, frame)
     for name, mesh in meshes.items():
         vertices, indices = mesh.arrays()

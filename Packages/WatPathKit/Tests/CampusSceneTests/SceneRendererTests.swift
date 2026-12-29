@@ -117,6 +117,30 @@ struct SceneRendererTests {
         }
     }
 
+    @Test func geeseStandOnRoofsAndLawnsUntilThePathMapOpens() throws {
+        guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
+        let renderer = try SceneRenderer(scene: scene, device: device)
+        let perch = scene.geese.perches[0].map(Float.init), lawn = scene.geese.lawns[0].map(Float.init)
+        for (place, pose) in [(SIMD3(perch[0], perch[1], perch[2]), Goose.Pose.standing), (SIMD3(lawn[0], lawn[1], 0), .oneLegged)] {
+            let goose = Goose(place: place, heading: 1, size: 3, pose: pose)
+            let camera = SceneCamera(projector(distance: 120, over: SIMD2(Double(place.x), Double(place.y))))
+            func image(_ geese: [Goose], reveal: Double) throws -> [UInt8] {
+                try renderer.image(of: .init(camera: camera, reveal: reveal, geese: geese), width: Self.width, height: Self.height)
+            }
+            #expect(try image([], reveal: 0) != image([goose], reveal: 0))
+            #expect(try image([], reveal: 1) == image([goose], reveal: 1))
+        }
+    }
+
+    @Test func everyPoseOfAGooseHasItsOwnShape() {
+        let shape = GooseShape.build()
+        #expect(shape.runs.count == Goose.Pose.allCases.count && shape.runs.allSatisfy { !$0.isEmpty && $0.count % 3 == 0 })
+        #expect(shape.vertices.count == SceneFile.vertexStride * (shape.runs.last?.upperBound ?? 0))
+        // It loses a leg, and nothing else.
+        #expect(shape.runs[Goose.Pose.oneLegged.rawValue].count < shape.runs[Goose.Pose.standing.rawValue].count)
+        #expect(shape.runs[Goose.Pose.oneLegged.rawValue].count > shape.runs[Goose.Pose.resting.rawValue].count)
+    }
+
     @Test func whatHidesTheWalkerDissolves() throws {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return }
         let renderer = try SceneRenderer(scene: scene, device: device), camera = SceneCamera(projector(distance: 130, pitch: 70))

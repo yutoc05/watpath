@@ -461,7 +461,7 @@ private final class DoorMarkerDot: UIView {
 
     init(door: Door) {
         super.init(frame: CGRect(x: 0, y: 0, width: 26, height: 26))
-        backgroundColor = door.kind == .exit || door.kind == .stairwell ? .systemGray : .systemTeal
+        backgroundColor = door.kind.isWayOut ? .systemGray : .systemTeal
         let icon = UIImageView(image: UIImage(systemName: "door.left.hand.open", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
         icon.tintColor = .white
         icon.center = CGPoint(x: 13, y: 13)

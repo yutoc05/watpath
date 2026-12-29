@@ -263,20 +263,48 @@ def share_slivers(blocks: list[Block]) -> None:
             widest.shape = widest.shape.union(grown.intersection(unary_union([strip, widest.shape.buffer(0.03)]))).buffer(0)
 
 
-def add_roof(mesh: Mesh, shape, top: float, above, wall, roof, has_parapet: bool, style: dict) -> None:
-    """A flat roof, with a parapet along its edges but not where a taller part stands on it."""
-    shape = shape.difference(above)
-    curb = Polygon()
-    if has_parapet:
+@dataclass
+class Roof:
+    """A flat roof, over every block of a building that's this high and looks the same on top."""
+
+    top: float
+    shape: object
+    above: object  # the taller parts that stand on it
+    under: list[Block]
+
+    @property
+    def curb(self):
+        """Where its parapet runs: along its edges, but not where a taller part stands on it."""
+        shape = self.shape.difference(self.above)
         inner = shape.buffer(-PARAPET_WIDTH, join_style="mitre")
+        if not self.under[0].spec.get("parapet", True) or inner.is_empty:
+            return Polygon()
         # No parapet around something too small to have one.
-        curb = unary_union([p.difference(inner) for p in polygons(shape) if p.intersects(inner)]) if not inner.is_empty else curb
-        curb = curb.difference(above.buffer(PARAPET_WIDTH + 0.05, join_style="mitre"))
-        curb = unary_union([p for p in polygons(curb) if p.area > PARAPET_WIDTH ** 2])
-    cap = mix(mix(wall, roof, 0.6), WHITE, 0.35)
-    mesh.flat(shape.difference(curb), top, roof, **style)
-    mesh.walls(curb, top, top + PARAPET_HEIGHT, cap, **style)
-    mesh.flat(curb, top + PARAPET_HEIGHT, cap, **style)
+        curb = unary_union([p.difference(inner) for p in polygons(shape) if p.intersects(inner)])
+        curb = curb.difference(self.above.buffer(PARAPET_WIDTH + 0.05, join_style="mitre"))
+        return unary_union([p for p in polygons(curb) if p.area > PARAPET_WIDTH ** 2])
+
+
+def flat_roofs(blocks: list[Block]) -> list[Roof]:
+    alike: dict[tuple, list[Block]] = {}
+    for block in blocks:
+        if "shape" not in block.spec:
+            alike.setdefault((block.top, block.roof, block.spec.get("parapet", True)), []).append(block)
+    roofs = []
+    # Blocks of one height share a roof, so no parapet runs between them.
+    for (top, *_), under in alike.items():
+        shape = unary_union([b.shape.buffer(0.03, join_style="mitre") for b in under]).buffer(-0.03, join_style="mitre")
+        above = unary_union([b.shape for b in blocks if b.bottom < top + PARAPET_HEIGHT and b.peak > top + 0.05])
+        roofs.append(Roof(top, shape, above, under))
+    return roofs
+
+
+def add_roof(mesh: Mesh, roof: Roof, style: dict) -> None:
+    curb, wall, color = roof.curb, roof.under[0].wall, roof.under[0].roof
+    cap = mix(mix(wall, color, 0.6), WHITE, 0.35)
+    mesh.flat(roof.shape.difference(roof.above).difference(curb), roof.top, color, **style)
+    mesh.walls(curb, roof.top, roof.top + PARAPET_HEIGHT, cap, **style)
+    mesh.flat(curb, roof.top + PARAPET_HEIGHT, cap, **style)
 
 
 def add_roof_units(mesh: Mesh, shape, top: float, roof, count: int, angle: float, style: dict) -> None:
@@ -555,20 +583,14 @@ def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: d
         u, v = site.coordinates(piece.representative_point())
         raise ValueError(f"a block from {block.bottom} m up hangs in the air over {piece.area:.0f} m² around ({u:.0f}, {v:.0f}): build under it, or mark it open")
     tallest = 0.0
-    roofs: dict[tuple, list[Block]] = {}
     for block in blocks:
         style = {"look": look_index[block.look], "building": index}
         tallest = max(tallest, add_block(mesh, block, site, looks["looks"][block.look], style, plain, blocks, dressed(block, exterior, site, looks, look_index)))
-        if "shape" not in block.spec:
-            roofs.setdefault((block.top, block.roof, block.spec.get("parapet", True)), []).append(block)
-    # Blocks of one height share a roof, so no parapet runs between them.
-    for (top, roof, has_parapet), under in roofs.items():
-        shape = unary_union([b.shape.buffer(0.03, join_style="mitre") for b in under]).buffer(-0.03, join_style="mitre")
-        above = unary_union([b.shape for b in blocks if b.bottom < top + PARAPET_HEIGHT and b.peak > top + 0.05])
-        add_roof(mesh, shape, top, above, under[0].wall, roof, has_parapet, plain)
-        for block in under:
+    for roof in flat_roofs(blocks):
+        add_roof(mesh, roof, plain)
+        for block in roof.under:
             if block.spec.get("units"):
-                add_roof_units(mesh, block.shape.difference(above), top, roof, block.spec["units"], site.angle + math.radians(site.turn), plain)
+                add_roof_units(mesh, block.shape.difference(roof.above), roof.top, block.roof, block.spec["units"], site.angle + math.radians(site.turn), plain)
     for panel in panels(exterior, site, blocks, looks):
         look = looks["looks"][panel.look]
         # Its back is just inside the wall, where it could only show through the building next door.

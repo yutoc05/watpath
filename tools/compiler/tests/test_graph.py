@@ -244,15 +244,32 @@ def test_a_door_joins_its_corridor_and_the_footpath():
     assert len(edges_of(graph, "outdoor")) == 3
 
 
-def test_an_exit_only_door_lets_people_out_but_not_in():
+@pytest.mark.parametrize("kind", ["exit", "stairwell"])
+def test_a_door_to_leave_by_lets_people_out_but_not_in(kind):
     graph, _, _ = compile_graph(
         [building("MC", 0, 0, 100, 50)],
-        doors=[door("MC-door", "MC", 30, 50, kind="exit")],
+        doors=[door("MC-door", "MC", 30, 50, kind=kind)],
         corridors=[[(10, 25), (90, 25)]],
         footpaths=[footpath((0, 70), (100, 70))],
     )
     [stub] = edges_of(graph, "door")
     assert stub["oneWay"] is True and stub["b"] == graph["doors"]["MC-door"]
+
+
+@pytest.mark.parametrize(("kind", "top", "joined"), [("exit", 45, True), ("exit", 30, False), ("entrance", 30, True)])
+def test_nobody_is_sent_through_rooms_to_a_door_to_leave_by(kind, top, joined):
+    """The hall stops `top` meters up a building whose door is at 50, so an exit far from it leaves from a room."""
+    plans = traced({("MC", "1"): [[(10, 25), (90, 25)]]})
+    plans.floors["MC", "1"].hall = [[[at(x, y) for x, y in ((0, 20), (100, 20), (100, top), (0, top), (0, 20))]]]
+    graph, notes, _ = compile_graph(
+        [building("MC", 0, 0, 100, 50)],
+        plans=plans,
+        doors=[door("MC-door", "MC", 30, 50, kind=kind)],
+        footpaths=[footpath((0, 70), (100, 70))],
+    )
+    assert bool(edges_of(graph, "door")) == joined
+    assert notes["noWayIn"] == ([] if joined else ["MC-door"])
+    assert "MC-door" in graph["doors"]  # still somewhere to go, by the footpath
 
 
 def test_a_door_opens_on_the_floor_nearest_the_ground_unless_someone_checked():

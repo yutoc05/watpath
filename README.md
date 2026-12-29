@@ -174,3 +174,5 @@ make readme-media  # record the feature clips and draw this README's images
 ## Map data
 
 Building shapes, entrances, footpaths, grounds and most indoor rooms come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans, with Plant Operations' permission. The plans themselves aren't included.
+
+The photos of entrances are from [Wikimedia Commons](https://commons.wikimedia.org) and [Mapillary](https://www.mapillary.com), cropped, with a few dark ones lightened. Each keeps its own open licence, listed with who took it in [`data/photos/credits.json`](data/photos/credits.json).

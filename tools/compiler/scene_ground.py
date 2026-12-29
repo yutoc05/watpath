@@ -33,7 +33,7 @@ SURFACES = {"basketball": "court", "tennis": "court", "skateboard": "court", "be
 def add_ground(mesh: Mesh, patch: Polygon, landscape: list[dict], paving: dict[str, list], creek: scene_creek.Creek, outlines: list, frame: MapFrame, colors: dict) -> dict:
     """Adds every kind of ground, mapped or `paving` of our own, and returns the shapes, for
     planting trees around. A lawn of our own isn't drawn: it keeps the paving off the grass. Water
-    lies below the rest, in a `gap` in it."""
+    (`wet`) lies below the rest, in a `gap` in it."""
     lawns = unary_union(paving.get("lawn", []))
     shapes = {kind: list(own) for kind, own in paving.items()}
     for feature in landscape:
@@ -54,7 +54,7 @@ def add_ground(mesh: Mesh, patch: Polygon, landscape: list[dict], paving: dict[s
     scene_creek.add_water(mesh, wet, gap, colors)
     level = patch.difference(gap)
     mesh.flat(level, 0, rgb(colors["base"]))
-    merged = {"gap": gap}
+    merged = {"gap": gap, "wet": wet}
     for kind in ORDER:
         shape = unary_union(shapes.get(kind, [])).intersection(level).simplify(0.08)
         if kind in ("parking", "plaza"):

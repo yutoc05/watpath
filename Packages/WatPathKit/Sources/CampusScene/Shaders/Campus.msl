@@ -466,6 +466,74 @@ fragment float4 treeFragment(Varying in [[stage_in]], constant Uniforms &u [[buf
     return float4(mix(c, NIGHT * 2, u.options.x), 1);
 }
 
+// Geese. treeFragment paints them.
+
+/// SceneRenderer.GooseInstance.
+struct Goose { packed_float3 place; float heading; float size; float pose; };
+
+vertex Varying gooseVertex(uint id [[vertex_id]], uint instance [[instance_id]], const device Vertex *vertices [[buffer(0)]],
+                           constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]], constant Goose *geese [[buffer(4)]]) {
+    Vertex v = vertices[id];
+    Goose goose = geese[instance];
+    float2x2 spin = float2x2(float2(cos(goose.heading), sin(goose.heading)), float2(-sin(goose.heading), cos(goose.heading)));
+    float3 p = float3(v.position) * goose.size * slice.rise, n = float3(char3(v.normal[0], v.normal[1], v.normal[2])) / 127.0;
+    Varying out;
+    out.world = float3(goose.place.x, goose.place.y, min(goose.place.z, slice.cut)) + float3(spin * p.xy, p.z);
+    out.position = u.view * float4(out.world, 1);
+    out.normal = normalize(float3(spin * n.xy, n.z));
+    out.color = float4(linear(float3(v.color[0], v.color[1], v.color[2]) / 255.0), 1);
+    out.uv = float2(0);
+    out.shade = 0.80 + 0.20 * saturate(v.position[2] / 0.4);
+    out.look = 0;
+    out.building = 255;
+    out.kind = 0;
+    return out;
+}
+
+struct GooseShade {
+    float4 position [[position]];
+    float3 world;
+    float2 spot;  // from its feet, in goose heights, x the way it faces
+    uint pose [[flat]];
+    float2 heading [[flat]];
+};
+
+vertex GooseShade gooseShadeVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                                   constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]], constant Goose *geese [[buffer(4)]]) {
+    Goose goose = geese[instance];
+    float2 corner = float2(id & 1 ? 1.15 : -1.15, id & 2 ? 1.15 : -1.15), ahead = float2(cos(goose.heading), sin(goose.heading));
+    GooseShade out;
+    out.world = float3(goose.place.x, goose.place.y, goose.place.z + 0.04) + float3(corner * goose.size * slice.rise, 0);
+    out.position = u.view * float4(out.world, 1);
+    out.spot = float2(dot(corner, ahead), dot(corner, float2(-ahead.y, ahead.x)));
+    out.pose = uint(goose.pose);
+    out.heading = ahead;
+    return out;
+}
+
+/// How far a point is from a stroke between two others.
+static float fromStroke(float2 p, float2 a, float2 b) {
+    float2 along = b - a;
+    return distance(p, a + along * saturate(dot(p - a, along) / max(dot(along, along), 1e-6)));
+}
+
+/// The shadow each part of it throws, from where GooseShape has them.
+fragment float4 gooseShadeFragment(GooseShade in [[stage_in]], constant Uniforms &u [[buffer(1)]], depth2d<float> map [[texture(0)]]) {
+    float2 away = -u.sun.xy / u.sun.z;
+    float2 slide = float2(dot(away, in.heading), dot(away, float2(-in.heading.y, in.heading.x)));
+    bool isDown = in.pose == 2;
+    float low = isDown ? 0.165 : 0;
+    float3 throat = float3(0.17, 0, 0.42 - low), head = in.pose == 1 ? float3(0.52, 0, 0.12) : float3(0.27, 0, isDown ? 0.62 : 0.90);
+    float2 body = slide * (0.36 - low);
+    float edge = fromStroke(in.spot, body + float2(-0.16, 0), body + float2(0.13, 0)) - 0.20;
+    edge = min(edge, fromStroke(in.spot, throat.xy + slide * throat.z, head.xy + slide * head.z) - 0.08);
+    edge = min(edge, distance(in.spot, head.xy + slide * head.z) - 0.11);
+    if (!isDown) edge = min(edge, fromStroke(in.spot, float2(0), slide * 0.2) - 0.045);
+    float soft = max(fwidth(in.spot.x), 0.03);
+    float dark = 0.36 * (1 - smoothstep(-soft, soft, edge)) * shadow(in.world, float3(0, 0, 1), u.sunOutside, map) * (1 - u.options.x);
+    return float4(float3(0.012, 0.016, 0.040) * dark, dark);
+}
+
 // The light rail. Its cars are plain shells: windows, doors and stripes are painted here.
 
 /// One car on the track: SceneRenderer.CarInstance.

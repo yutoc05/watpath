@@ -39,7 +39,7 @@ OUTPUT_DIR = REPO / "build/CampusBundle"
 PHOTOS_DIR = REPO / "data/photos"
 COVERAGE_PATH = REPO / "docs/coverage.md"
 SURVEY_PATH = REPO / "docs/survey.md"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 DEFAULT_LEVELS = 2
 # Only the core has its halls drawn. The rest can be found and walked to, but stay closed.
 GROUPS = {"core", "residence", "college", "service", "transit"}
@@ -241,7 +241,8 @@ def survey_checklist(buildings: list[dict], doors: list[dict], connections: list
         "- **Door:** a real `name` (\"North entrance\" → what the sign says, e.g. \"Comfy lounge doors\"), `kind`",
         "  (`main`, `entrance`, `exit`, `stairwell`), `level` as signed inside, `accessible` (step-free?),",
         "  then `\"verified\": true`. Doors that don't exist: `\"hidden\": true`. Doors missing here: add",
-        "  them under `added`. Photos (one outside, one inside) go in `data/photos/<id>/`.",
+        "  them under `added`. Photos go in `data/photos/<id>/`, each with a line",
+        "  in `data/photos/credits.json`; only our own or openly licensed ones, cropped to 16:9.",
         "- **Connection:** `ends`, the floor it meets in each building as signed there (`{\"MC\": [\"3\"], \"QNC\": [\"2\"]}`;",
         "  a two-storey bridge lists both), `closed` if locked or under construction, `hidden` if it isn't real,",
         "  then `\"verified\": true`.",
@@ -274,6 +275,7 @@ def main() -> int:
     features = load_json(REPO / "data/osm/buildings.geojson")["features"]
     entrances = load_json(REPO / "data/osm/entrances.geojson")["features"]
     door_overrides = load_json(REPO / "data/campus/doors.json")
+    photo_credits = load_json(PHOTOS_DIR / "credits.json")["photos"]
     connection_features = load_json(REPO / "data/osm/connections.geojson")["features"]
     connection_overrides = load_json(REPO / "data/campus/connections.json")
     popular = load_json(REPO / "data/campus/popular.json")["places"]
@@ -304,7 +306,7 @@ def main() -> int:
     assign_names(doors, {
         entry["code"]: named_parts(entry["name"], [f for f in features if f["properties"]["code"] == entry["code"]]) for entry in inventory
     })
-    photo_copies = attach_photos(doors, PHOTOS_DIR, issues)
+    photo_copies = attach_photos(doors, PHOTOS_DIR, photo_credits, issues)
     popular_places = build_popular(popular, codes, {d["id"] for d in doors}, issues)
     connections = connections_module.apply_overrides(
         connections_module.base_connections(connection_features), connection_overrides, codes, issues
