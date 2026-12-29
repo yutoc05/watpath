@@ -153,7 +153,7 @@ def build_surroundings(elements: list[dict], outlines: list[dict], edge: Edge) -
         if tags.get("building", "no") in ("no", "bridge", "roof") or tags.get("type") == "building" or osm_id in own:
             continue
         for polygon in element_polygons(el):
-            if contains(edge.ring, middle(polygon[0])) and inside_any(polygon[0], outlines) is None:
+            if edge.contains(middle(polygon[0])) and inside_any(polygon[0], outlines) is None:
                 found.append(feature({"osmId": osm_id, **massing(tags)}, "Polygon", [rounded(r) for r in polygon]))
     return sorted(found, key=lambda f: f["properties"]["osmId"])
 
@@ -176,7 +176,7 @@ def build_landscape(elements: list[dict], edge: Edge) -> list[dict]:
     for el in elements:
         tags, osm_id = el.get("tags", {}), f'{el["type"]}/{el["id"]}'
         if el["type"] == "node":
-            if tags.get("natural") == "tree" and contains(edge.ring, (el["lon"], el["lat"])):
+            if tags.get("natural") == "tree" and edge.contains((el["lon"], el["lat"])):
                 conifer = tags.get("leaf_type") == "needleleaved"
                 found.append(feature({"kind": "tree", "osmId": osm_id, "conifer": conifer or None}, "Point", rounded([(el["lon"], el["lat"])])[0]))
             continue
@@ -224,7 +224,7 @@ def build_beyond(elements: list[dict], edge: Edge, box: tuple[float, float, floa
 
     def shown(points: list) -> bool:
         lons, lats = zip(*points)
-        return min(lons) < e and max(lons) > w and min(lats) < n and max(lats) > s and not all(contains(edge.ring, p) for p in points)
+        return min(lons) < e and max(lons) > w and min(lats) < n and max(lats) > s and not all(edge.contains(p) for p in points)
 
     found = []
     for el in elements:

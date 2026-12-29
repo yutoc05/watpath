@@ -1,5 +1,5 @@
 {
-  "comment": "boundary = the edge of the map, [lon, lat] all the way round: the far sides of University Avenue, Westmount Road and Columbia Street, and around what's across them. Everything inside is drawn, and nothing outside.",
+  "comment": "boundary = the edge of the map, [lon, lat] all the way round: the far sides of University Avenue, Westmount Road and Columbia Street, and around what's across them. Everything inside is drawn, and nothing outside. leftOut = places inside that belong to the city around campus instead, each a ring of its own: the corner of Phillip and Columbia Streets, a gas station and a hire shop.",
   "name": "University of Waterloo, main campus",
   "origin": {
     "latitude": 43.472,
@@ -21,13 +21,15 @@
     [-80.532547, 43.470722],
     [-80.533103, 43.471289],
     [-80.533487, 43.471676],
-    [-80.534699, 43.471352],
-    [-80.534872, 43.471703],
-    [-80.534823, 43.472126],
-    [-80.534959, 43.472396],
+    [-80.534592, 43.471218],
+    [-80.534741, 43.471136],
+    [-80.534841, 43.471206],
+    [-80.535513, 43.472182],
     [-80.533882, 43.472774],
-    [-80.534414, 43.473278],
-    [-80.534872, 43.473107],
+    [-80.53432, 43.473183],
+    [-80.534685, 43.473057],
+    [-80.534788, 43.473165],
+    [-80.534896, 43.473132],
     [-80.537036, 43.476077],
     [-80.537432, 43.475924],
     [-80.53862, 43.477589],
@@ -82,5 +84,8 @@
     [-80.542479, 43.46435],
     [-80.541922, 43.46417],
     [-80.541353, 43.463963]
+  ],
+  "leftOut": [
+    [[-80.539614, 43.476756], [-80.539697, 43.476947], [-80.539679, 43.476957], [-80.538927, 43.47723], [-80.538669, 43.47688], [-80.539472, 43.476563]]
   ]
 }

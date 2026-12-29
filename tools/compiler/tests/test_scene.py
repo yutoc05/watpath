@@ -10,7 +10,7 @@ import scene_inside
 from plans import Floor, Plans
 from plans import Stair as TracedStair
 from scene_mesh import MapFrame
-from shapely.geometry import box
+from shapely.geometry import Point, Polygon, box
 
 ORIGIN = {"latitude": 43.47, "longitude": -80.54}
 FRAME = MapFrame(ORIGIN)
@@ -53,7 +53,7 @@ COLUMN, ROW = (int(v) for v in scene_beyond.on_tiles(ORIGIN["longitude"], ORIGIN
 AROUND = {"west": COLUMN - 1, "east": COLUMN + 1, "north": ROW - 1, "south": ROW + 1}
 
 
-def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scenery=None, landscape=(), beyond=()):
+def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scenery=None, landscape=(), beyond=(), left_out=()):
     """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
     levels = [("AA", "2"), ("BB", "2")]
@@ -62,7 +62,7 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scene
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
     sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}, "beyond": {"colors": BEYOND["colors"], "tiles": AROUND, "stops": [], "features": list(beyond)}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
-    return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE)}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
+    return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE), "leftOut": [lonlat(ring) for ring in left_out]}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
 
 
 def read(data):
@@ -82,6 +82,21 @@ def test_the_file_holds_every_buffer_it_lists():
         assert mesh["indexCount"] % 3 == 0 and (indices.size == 0 or indices.max() < mesh["vertexCount"])
     assert header["trees"]["length"] == sum(header["trees"]["kinds"]) * 16
     assert [b["code"] for b in header["buildings"]] == ["AA", "BB"]
+
+
+def test_a_place_left_out_inside_the_map_is_part_of_the_city_around_it():
+    shop = polygon(square(70, 70, 10), kind="building", osmId="way/9", levels=2)
+
+    def drawn(**changes):
+        """Whether campus has ground there, and whether the city has the shop."""
+        header, payload = read(built(beyond=[shop], **changes)[0])
+        mesh = header["meshes"]["ground"]
+        points = np.frombuffer(payload, dtype="<f4", count=mesh["vertexCount"] * 8, offset=mesh["vertices"]["offset"]).reshape(-1, 8)[:, :2]
+        corners = points[np.frombuffer(payload, dtype="<u4", count=mesh["indexCount"], offset=mesh["indices"]["offset"])].reshape(-1, 3, 2)
+        return any(Polygon(c).contains(Point(75, 75)) for c in corners), header["meshes"]["neighbors"]["indexCount"] > 0
+
+    assert drawn() == (True, False)
+    assert drawn(left_out=[square(60, 60, 35)[:-1]]) == (False, True)
 
 
 def test_a_bridge_mapped_again_as_a_building_is_drawn_once():

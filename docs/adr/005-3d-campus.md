@@ -18,7 +18,8 @@ wrong way.
 - **Drawn by our own Metal renderer** (`CampusScene`). MapKit can't restyle its buildings or
   switch them off on a tilted map, so the scene covers them with an opaque patch of campus.
   The patch ends at a line drawn by hand (`boundary` in `campus.json`), mostly along the far side of a
-  road, and just stops there. It used to fade out some distance from the buildings, which left lots
+  road, and just stops there. What's inside it but isn't part of student life is left out as well
+  (`leftOut`), and looks like the rest of the city. The patch used to fade out some distance from the buildings, which left lots
   and roads half in one style and half in the other, with a pale border around everything.
 - **Only the ways through a building are open.** Classrooms, offices and labs stay solid. So do whole
   residences, colleges and a few services: they have names and routes to their doors, and no halls.

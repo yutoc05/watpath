@@ -23,6 +23,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -73,8 +74,9 @@ Ring = list[Point]
 class Edge:
     """The edge of the map, from campus.json, and which of OSM's features are inside it."""
 
-    def __init__(self, boundary: list[list[float]]):
+    def __init__(self, boundary: list[list[float]], left_out: Iterable[list[list[float]]] = ()):
         self.ring: Ring = [(lon, lat) for lon, lat in [*boundary, boundary[0]]]
+        self.holes: list[Ring] = [[(lon, lat) for lon, lat in [*ring, ring[0]]] for ring in left_out]
         lons, lats = zip(*self.ring)
         dlat = EDGE_METERS / 110_574
         dlon = EDGE_METERS / (111_320 * math.cos(math.radians(lats[0])))
@@ -83,7 +85,11 @@ class Edge:
 
     @classmethod
     def load(cls) -> Edge:
-        return cls(json.loads(CAMPUS_PATH.read_text(encoding="utf-8"))["boundary"])
+        campus = json.loads(CAMPUS_PATH.read_text(encoding="utf-8"))
+        return cls(campus["boundary"], campus.get("leftOut", ()))
+
+    def contains(self, point: Point) -> bool:
+        return contains(self.ring, point) and not any(contains(hole, point) for hole in self.holes)
 
     def reaches(self, points: list[Point], margin: float = EDGE_METERS) -> bool:
         """Whether a line or a ring comes inside, or within `margin` meters of it."""

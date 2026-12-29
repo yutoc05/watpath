@@ -215,7 +215,7 @@ def build_scene(
     table, look_index = look_table(looks)
     outlines = {b["code"]: unary_union([frame.polygon([p["outline"], *p["holes"]]) for p in b["parts"]]) for b in buildings}
     built = unary_union(list(outlines.values()))
-    patch = frame.polygon([campus["boundary"]])
+    patch = frame.polygon([campus["boundary"], *campus.get("leftOut", ())])
     of = lambda features, code: [f for f in features if f["properties"].get("code") == code]
 
     for crossing in crossings:

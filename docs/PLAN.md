@@ -29,7 +29,7 @@ On top of the maps, the app finds several routes that trade speed against time o
 
 ## 2. Campus scope
 
-**In scope: 64 places**, in one piece of map: from Westmount Road in the west to Phillip Street in the east, and from University Avenue up to Columbia Street, with Columbia Lake Village to the west and CIF and OPT to the north. The line it ends at is `boundary` in `data/campus/campus.json`.
+**In scope: 64 places**, in one piece of map: from Westmount Road in the west to Phillip Street in the east, and from University Avenue up to Columbia Street, with Columbia Lake Village to the west and CIF and OPT to the north. The line it ends at is `boundary` in `data/campus/campus.json`, and `leftOut` there is what's inside it but isn't part of student life: the corner of Phillip and Columbia Streets.
 
 The 45 academic and shared buildings have their halls drawn on every floor. The other 19 can be found, tapped and routed to, but stay closed in Path Map: a residence's halls aren't anyone else's way through. The Field House counts as part of CIF, and the CIM block as part of DC.
 
@@ -196,7 +196,7 @@ Hand-authored and generated files are kept apart, so re-importing from OSM never
 
 ```
 data/
-  campus/campus.json        # map origin, and the boundary the 3D campus ends at
+  campus/campus.json        # map origin, the boundary the 3D campus ends at, and what's left out inside it
   campus/inventory.json     # in-scope buildings: code, names, aliases, priority, OSM match, floors, label
   campus/popular.json       # curated Popular Locations
   campus/doors.json         # hand edits to doors, plus doors OSM lacks

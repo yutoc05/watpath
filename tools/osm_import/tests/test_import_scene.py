@@ -85,6 +85,13 @@ def test_what_is_past_the_edge_of_the_map_is_left_out():
     assert "way/5" not in {f["properties"]["osmId"] for f in build_landscape(ground, edge)}
 
 
+def test_what_is_left_out_inside_the_map_belongs_to_the_city_around_it():
+    edge = Edge([[0, 0], [10, 0], [10, 10], [0, 10]], [[[3, 3], [8, 3], [8, 8], [3, 8]]])
+    houses = [way(1, square(1, 1, 1), building="yes"), way(2, square(5, 5, 1), building="yes")]
+    assert [f["properties"]["osmId"] for f in build_surroundings(houses, [], edge)] == ["way/1"]
+    assert [f["properties"]["osmId"] for f in build_beyond(houses, edge, (-20, -20, 20, 20))] == ["way/2"]
+
+
 def test_a_court_says_what_is_played_on_it():
     [court] = build_landscape([way(1, square(4, 4, 2), leisure="pitch", sport="basketball")], EVERYWHERE)
     assert (court["properties"]["kind"], court["properties"]["sport"]) == ("pitch", "basketball")
