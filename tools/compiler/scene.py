@@ -30,7 +30,7 @@ from shapely.ops import unary_union
 
 MAGIC = b"WPSC"
 VERSION = 7
-STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "zigzag", "patchwork", "strips")
+STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "sills", "patchwork", "strips", "piers", "scattered", "reveals")
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
 # Floor patterns follow the wall styles in the shader's numbering.
 FLOOR_BASE = 16

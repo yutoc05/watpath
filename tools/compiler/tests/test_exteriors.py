@@ -201,11 +201,51 @@ def test_a_buttress_makes_way_for_a_bridge():
     assert count() > 0 and count(across) * 5 == count() * 4
 
 
+def dressed(outline, *blocks, **more):
+    """The looks a building's walls wear, by the side they face."""
+    mesh = Mesh()
+    names = {name: i + 1 for i, name in enumerate(LOOKS["looks"])}
+    scene_buildings.add_building(mesh, 0, outline, [], exterior(*blocks, **more), LOOKS, names, FRAME)
+    looks = {i: name for name, i in names.items()}
+    vertices, _ = mesh.arrays()
+    found = {}
+    for vertex in vertices:
+        (x, y, z), look = (int(n) for n in vertex["normal"][:3]), looks.get(int(vertex["params"][0]))
+        if z == 0 and look:
+            side = ("+u" if x > 0 else "-u") if abs(x) > abs(y) else ("+v" if y > 0 else "-v")
+            found.setdefault(side, set()).add(look)
+    return found
+
+
+def test_each_side_can_wear_its_own_look():
+    sides = dressed(OUTLINE, {"top": 12}, faces={"-v": "quietBrick", "+u": {"look": "fewWindows", "wall": "#FFFFFF"}})
+    assert sides == {"+u": {"fewWindows"}, "-u": {"brownBrick"}, "+v": {"brownBrick"}, "-v": {"quietBrick"}}
+
+
+def test_a_blocks_own_look_wins_over_the_buildings_faces():
+    assert dressed(OUTLINE, {"top": 12, "look": "fewWindows"}, faces={"-v": "quietBrick"})["-v"] == {"fewWindows"}
+    assert dressed(OUTLINE, {"top": 12, "faces": {"-v": "fewWindows"}}, faces={"-v": "quietBrick"})["-v"] == {"fewWindows"}
+
+
+@pytest.mark.parametrize("side", scene_buildings.SIDES)
+def test_the_walls_around_a_courtyard_keep_the_buildings_look(side):
+    around = OUTLINE.difference(box(X + 10, Y + 5, X + 30, Y + 15))
+    sides = dressed(around, {"top": 12}, faces={side: "quietBrick"})
+    assert sides.pop(side) == {"quietBrick"}
+    assert all(looks == {"brownBrick"} for looks in sides.values()) and len(sides) == 3
+
+
 def test_mistakes_are_named():
     bad = exterior({"top": 5, "look": "marble"}, {"top": 5, "part": "way/9"}, {"top": 5, "shape": "spire", "rise": 1}, {"top": 5, "ring": [[0, 0], [5, 5], [5, 0], [0, 5]]})
     problems = scene_buildings.validate({"AA": bad, "ZZ": exterior({"top": 5})}, LOOKS, [], {"AA", "BB"})
     assert len(problems) == 6
     assert all(any(word in p for p in problems) for word in ("marble", "way/9", "spire", "crosses itself", "ZZ", "BB has no exterior"))
+
+
+def test_faces_name_a_side_and_a_look_that_exist():
+    problems = scene_buildings.validate({"AA": exterior({"top": 5, "faces": {"north": "brownBrick"}}, faces={"+u": "marble"})}, LOOKS, [], {"AA"})
+    assert len(problems) == 2
+    assert all(any(word in p for p in problems) for word in ("north", "marble"))
 
 
 def test_the_real_exteriors_only_use_looks_that_exist():

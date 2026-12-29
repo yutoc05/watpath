@@ -42,6 +42,7 @@ SHAPES: dict[str, Callable[[float], float]] = {
     "gable": lambda s: 1 - abs(2 * s - 1),
     "teeth": lambda s: 1 - abs(2 * (s % 1) - 1),
 }
+SIDES = ("+u", "-u", "+v", "-v")
 KINDS = ("panel", "ribs", "pipe", "skylights", "solar")
 
 
@@ -106,6 +107,13 @@ class Site:
         if not isinstance(toward, str):
             return self.u * math.cos(math.radians(toward)) + self.v * math.sin(math.radians(toward))
         return (1 if toward[0] == "+" else -1) * (self.u if toward[1] == "u" else self.v)
+
+    def side(self, normal: np.ndarray) -> str:
+        """The side of the building that a wall facing this way is on."""
+        turned = math.radians(self.turn)
+        u, v = float(normal @ self.u), float(normal @ self.v)
+        u, v = u * math.cos(turned) + v * math.sin(turned), v * math.cos(turned) - u * math.sin(turned)
+        return ("+" if u > 0 else "-") + "u" if abs(u) > abs(v) else ("+" if v > 0 else "-") + "v"
 
     def rectangle(self, u0, v0, u1, v1) -> Polygon:
         return Polygon([self.point(*p) for p in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))])
@@ -360,11 +368,26 @@ def exposed(block: Block, blocks: list[Block]) -> list[tuple[float, object]]:
     return [(block.top, hidden)] + [(b.bottom, around.difference(shape)) for b, shape in against if b.bottom > block.bottom + 0.01]
 
 
-def add_block(mesh: Mesh, block: Block, site: Site, look: dict, style: dict, plain: dict, blocks: list[Block] = ()) -> float:
+def dressed(block: Block, exterior: dict, site: Site, looks: dict, look_index: dict[str, int]):
+    """What the walls on each side of a block wear, if some have a look or color of their own.
+    The building's sides count for the blocks that wear its look."""
+    faces = {}
+    sides = {**(exterior.get("faces", {}) if "look" not in block.spec else {}), **block.spec.get("faces", {})}
+    for side, own in sides.items():
+        own = {"look": own} if isinstance(own, str) else own
+        name = own.get("look", block.look)
+        look = looks["looks"][name]
+        # A blank wall is as the block's other walls are, only without the windows.
+        color = rgb(own["wall"]) if "wall" in own else block.wall if name in (block.look, "plain") else rgb(look["wall"])
+        faces[side] = (color, look["bay"], look["storey"], look_index[name])
+    return (lambda normal: faces.get(site.side(normal))) if faces else None
+
+
+def add_block(mesh: Mesh, block: Block, site: Site, look: dict, style: dict, plain: dict, blocks: list[Block] = (), facing=None) -> float:
     kind = block.spec.get("shape", "flat")
     if kind not in SHAPES and block.top > block.bottom:
         for top, hidden in exposed(block, blocks):
-            mesh.walls(block.shape, block.bottom, top, block.wall, bay=look["bay"], storey=look["storey"], base=block.base, hidden=hidden, **style)
+            mesh.walls(block.shape, block.bottom, top, block.wall, bay=look["bay"], storey=look["storey"], base=block.base, hidden=hidden, facing=facing, **style)
     if kind == "flat":
         return block.top
     for polygon in polygons(block.shape):
@@ -535,7 +558,7 @@ def add_building(mesh: Mesh, index: int, outline, parts: list[dict], exterior: d
     roofs: dict[tuple, list[Block]] = {}
     for block in blocks:
         style = {"look": look_index[block.look], "building": index}
-        tallest = max(tallest, add_block(mesh, block, site, looks["looks"][block.look], style, plain, blocks))
+        tallest = max(tallest, add_block(mesh, block, site, looks["looks"][block.look], style, plain, blocks, dressed(block, exterior, site, looks, look_index)))
         if "shape" not in block.spec:
             roofs.setdefault((block.top, block.roof, block.spec.get("parapet", True)), []).append(block)
     # Blocks of one height share a roof, so no parapet runs between them.
@@ -564,6 +587,12 @@ def mistakes(name: str, exterior: dict, looks: dict, parts: set[str]) -> list[st
     for spec in [exterior, *exterior["blocks"]]:
         if "look" in spec and spec["look"] not in looks["looks"]:
             problems.append(f"{name} has unknown look {spec['look']!r}")
+        for side, own in spec.get("faces", {}).items():
+            if side not in SIDES:
+                problems.append(f"{name} has no side {side!r}")
+            own = own if isinstance(own, str) else own.get("look")
+            if own and own not in looks["looks"]:
+                problems.append(f"{name} has unknown look {own!r}")
         for osm_id in [*([spec["part"]] if "part" in spec else []), *spec.get("each", ())]:
             if osm_id not in parts:
                 problems.append(f"{name} has no OSM part {osm_id}")

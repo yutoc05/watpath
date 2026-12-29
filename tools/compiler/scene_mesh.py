@@ -119,16 +119,17 @@ class Mesh:
                         seen[key] = self.vertex((x, y, h), normal, color, (x, y), **style)
                     self.indices.append(seen[key])
 
-    def walls(self, shape, bottom, top, color, bay=1.0, storey=1.0, base=0.0, inward=False, shade=(255, 255), hidden=None, **style) -> None:
+    def walls(self, shape, bottom, top, color, bay=1.0, storey=1.0, base=0.0, inward=False, shade=(255, 255), hidden=None, facing=None, **style) -> None:
         """Walls around every ring, facing out of the shape (or into it), but not where they're
         inside `hidden`. uv counts window bays along the wall, always a whole number of them,
-        and storeys up it from `base`."""
+        and storeys up it from `base`. `facing` can dress a wall by its normal, with a color, bay,
+        storey and look of its own."""
         for polygon in polygons(shape):
             polygon = orient(polygon)
             for ring in (polygon.exterior, *polygon.interiors):
-                self._ring(np.array(ring.coords)[:-1, :2], bottom, top, color, bay, storey, base, inward, shade, hidden, style)
+                self._ring(np.array(ring.coords)[:-1, :2], bottom, top, color, bay, storey, base, inward, shade, hidden, facing, style)
 
-    def _ring(self, points, bottom, top, color, bay, storey, base, inward, shade, hidden, style) -> None:
+    def _ring(self, points, bottom, top, color, bay, storey, base, inward, shade, hidden, facing, style) -> None:
         keep = np.linalg.norm(points - np.roll(points, 1, axis=0), axis=1) > 0.02
         points = points[keep]
         count = len(points)
@@ -151,8 +152,11 @@ class Mesh:
             else:
                 runs.append([i])
         height = (lambda p, limit: limit(*p) if callable(limit) else limit)
+        style = dict(style)  # The caller's other rings start from the same look.
+        plain = (color, bay, storey, style.get("look", 0))
         for run in runs:
             total = sum(lengths[i] for i in run)
+            color, bay, storey, style["look"] = (facing and facing(normals[run[0]])) or plain
             bays = max(1, round(total / bay)) if total > bay * 0.6 else 0
             walked = 0.0
             for position, i in enumerate(run):

@@ -76,6 +76,12 @@ static float band(float x, float lo, float hi) {
     return mix(inside, hi - lo, smoothstep(0.35, 0.9, w));
 }
 
+/// The same for one bar at a place of its own in each cell, where fract would jump: `w` is how much
+/// of a cell a pixel covers.
+static float bar(float f, float lo, float hi, float w) {
+    return mix(saturate((f - lo) / w + 0.5) * saturate((hi - f) / w + 0.5), hi - lo, smoothstep(0.2, 0.6, w));
+}
+
 static float3 glassColor(float3 glass, float2 cell, float2 within, float3 normal, uint building, float night) {
     float pane = hash(cell + float(building) * 7.0);
     float sky = 0.62 + 0.42 * within.y + 0.12 * normal.x;  // a hint of sky, brighter up the pane
@@ -145,11 +151,14 @@ static float3 facade(Look look, float3 wall, float2 uv, float3 normal, uint buil
         float w = max(fwidth(uv.x), 1e-5);
         return mix(wall, trim, (1 - band(uv.x, 0.07, 0.93)) * (1 - smoothstep(0.3, 0.8, w)) * 0.75);
     }
-    case 9: {  // zigzag: the Science Teaching Complex's bays, glass and dark panels by turns
-        float isGlass = band(uv.x / 2, 0.0, 0.5);
-        float pane = band(uv.x * 2, 0.05, 0.95) * band(uv.y, 0.05, 0.95);
-        float slit = band(uv.x * 2, 0.36, 0.64) * band(uv.y, 0.25, 0.75);
-        return mix(mix(wall, glass, slit * 0.8), mix(trim * 0.8, glass, pane), isGlass * above);
+    case 9: {  // sills: metal panels in a few shades, with a bright band under each run of windows
+        float far = smoothstep(0.35, 0.9, max(fwidth(uv.x), fwidth(uv.y)));
+        float3 panel = wall * mix(0.90 + 0.14 * hash(cell + float(building)), 0.97, far);
+        float open = mix(step(0.22, hash(cell * 1.7 + 3)), 0.78, far);
+        float w = band(uv.x, 0.0, 1.0), h = band(uv.y, 0.60 - half_.y, 0.60 + half_.y);
+        float sill = band(uv.y, 0.49 - half_.y, 0.60 - half_.y);
+        float mullion = band(uv.x * 2, 0.0, 0.06);
+        return mix(mix(panel, trim, sill * open * above), mix(glass, panel, mullion * 0.8), w * h * open * above);
     }
     case 10:    // patchwork: panels in three colors, dealt out window by window
     case 11: {  // strips: the same, but each runs the whole height of the wall
@@ -160,6 +169,33 @@ static float3 facade(Look look, float3 wall, float2 uv, float3 normal, uint buil
         float3 panel = mix(dealt < 0.36 ? trim : dealt < 0.52 ? between : wall, mix(wall, trim, 0.44), far);
         float w = band(uv.x, 0.5 - half_.x, 0.5 + half_.x), h = band(uv.y, 0.54 - half_.y, 0.54 + half_.y);
         return mix(panel, glass, w * h * above);
+    }
+    case 12: {  // piers: columns of windows the whole height of the wall, with blank brick between
+        float3 pale = mix(trim, float3(0.86), 0.62);
+        float column = band(uv.x, 0.5 - half_.x, 0.5 + half_.x), inner = band(uv.x, 0.53 - half_.x, 0.47 + half_.x);
+        float h = band(uv.y, 0.56 - half_.y, 0.56 + half_.y), frame = band(uv.y, 0.53 - half_.y, 0.59 + half_.y);
+        float mullion = band(uv.x, 0.488, 0.512);
+        wall *= 0.965 + 0.05 * band(uv.y * 9, 0.0, 0.8);
+        float3 window = mix(mix(trim, pale, frame), mix(glass, pale, mullion * 0.8), h);
+        return mix(wall, mix(pale, window, inner), column * above);
+    }
+    case 13: {  // scattered: dark sheet metal with thin slits here and there, some of them lit
+        float2 size = max(fwidth(uv), 1e-5);
+        float joint = 1 - band(uv.x * 2, 0.03, 0.97) * band(uv.y, 0.02, 0.98);
+        float3 c = mix(wall, wall * 0.8, joint);
+        for (int i = 0; i < 3; i++) {
+            float2 at = cell + float2(i * 17, i * 31) + float(building);
+            float x = 0.10 + i * 0.32 + 0.16 * hash(at), y = 0.10 + 0.42 * hash(at.yx + 5);
+            float slit = bar(f.x, x - half_.x, x + half_.x, size.x) * bar(f.y, y, y + look.shape.y, size.y);
+            c = mix(c, hash(at + 9) < 0.3 ? glass : trim, slit * above);
+        }
+        return c;
+    }
+    case 14: {  // reveals: windows set so deep that one white side of each shows
+        float w = band(uv.x, 0.5 - half_.x, 0.5 + half_.x), h = band(uv.y, 0.54 - half_.y, 0.54 + half_.y);
+        float side = band(uv.x, 0.5 - half_.x, 0.5 - half_.x * 0.15);
+        float joint = 1 - band(uv.y, 0.03, 0.97);
+        return mix(mix(wall, wall * 0.9, joint), mix(glass, trim, side), w * h * above);
     }
     default:
         return wall;

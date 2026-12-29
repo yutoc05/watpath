@@ -11,11 +11,11 @@
   "structures": [
     {"note": "Central Services: the boiler house with its sloping roof, the cooling towers and the campus smokestack", "osm": ["way/43250641"], "at": [-80.5438612, 43.473515], "bearing": 65.02, "look": "plain", "wall": "#D9B394", "roof": "#8E8A84",
       "blocks": [
-        {"top": 5.4, "look": "stairBrick", "wall": "#A9705A"},
+        {"top": 5.4, "look": "stairBrick", "wall": "#AC7A64"},
         {"area": [0, 0, 18.4, 28], "top": 6.6, "rise": 9.8, "shape": "slope", "toward": "+u", "wall": "#A9B4B6"},
         {"area": [18, 0, 25.8, 28], "top": 17, "wall": "#E0BB9C"},
         {"panel": [18.2, 0, 0.2, 0.4], "bottom": 0, "top": 6.6, "look": "plain", "wall": "#E0BB9C"},
-        {"area": [29.4, 14.9, 47.2, 39.2], "top": 5, "look": "plain", "wall": "#A9705A"},
+        {"area": [29.4, 14.9, 47.2, 39.2], "top": 5, "look": "plain", "wall": "#AC7A64"},
         {"area": [30.4, 16, 46.2, 26.4], "bottom": 5, "top": 12.4, "look": "louvre", "wall": "#4B5557", "roof": "#7E8B84"},
         {"area": [30.4, 28, 46.2, 38.4], "bottom": 5, "top": 12.4, "look": "louvre", "wall": "#4B5557", "roof": "#7E8B84"},
         {"circle": [33.2, 21.2, 1.9], "sides": 16, "bottom": 12.4, "top": 13.2, "wall": "#C9CCC4", "roof": "#3A4144", "parapet": false},
@@ -24,11 +24,11 @@
         {"circle": [33.2, 33.2, 1.9], "sides": 16, "bottom": 12.4, "top": 13.2, "wall": "#C9CCC4", "roof": "#3A4144", "parapet": false},
         {"circle": [38.3, 33.2, 1.9], "sides": 16, "bottom": 12.4, "top": 13.2, "wall": "#C9CCC4", "roof": "#3A4144", "parapet": false},
         {"circle": [43.4, 33.2, 1.9], "sides": 16, "bottom": 12.4, "top": 13.2, "wall": "#C9CCC4", "roof": "#3A4144", "parapet": false},
-        {"circle": [36, 4.6, 2.7], "sides": 20, "free": true, "top": 1.5, "rise": 50.5, "shape": "hip", "to": 0.72, "look": "plain", "wall": "#A26C57", "roof": "#3F3530"},
+        {"circle": [36, 4.6, 2.7], "sides": 20, "free": true, "top": 1.5, "rise": 50.5, "shape": "hip", "to": 0.72, "look": "plain", "wall": "#A5735E", "roof": "#3F3530"},
         {"pipe": [[21, 19, 17], [21, 19, 20.4]], "radius": 0.6, "wall": "#C9CCC8"},
         {"pipe": [[21, 16.6, 17], [21, 16.6, 20.4]], "radius": 0.6, "wall": "#C9CCC8"}
       ]},
-    {"note": "General Services Complex, around its yard", "osm": ["way/350394201"], "at": [-80.5433674, 43.4731329], "bearing": 63.41, "look": "redBrick", "wall": "#A8624B", "roof": "#99938C",
+    {"note": "General Services Complex, around its yard", "osm": ["way/350394201"], "at": [-80.5433674, 43.4731329], "bearing": 63.41, "look": "serviceBrick", "wall": "#B98A70", "roof": "#99938C",
       "ground": [{"kind": "parking", "ring": [[27.9, 27.8], [75.7, 27.8], [75.7, 56], [60, 59], [30, 59]]}],
       "blocks": [
         {"top": 6},
@@ -261,7 +261,7 @@
         {"panel": [97, 1, 98, 1], "bottom": 7, "top": 15, "look": "plain", "wall": "#EDEFEE"},
         {"panel": [99, 1, 100, 1], "bottom": 7, "top": 15, "look": "plain", "wall": "#EDEFEE"}
       ]},
-    {"note": "Society 145: two dark brick towers joined by a podium", "osm": ["way/957225261"], "at": [-80.5389084, 43.4772279], "bearing": 152.6, "look": "towerDark", "wall": "#535A66", "roof": "#D3D0C9",
+    {"note": "Society 145: two dark brick towers joined by a podium", "osm": ["way/957225261"], "at": [-80.5389084, 43.4772279], "bearing": 152.6, "look": "slateStrips", "wall": "#535A66", "roof": "#D3D0C9",
       "blocks": [
         {"top": 0.3, "look": "plain", "wall": "#B7B2A8", "roof": "#CFC9BD", "parapet": false},
         {"area": [36, 7, 100, 29], "top": 21, "units": 3},
@@ -365,28 +365,28 @@
         {"panel": [1, 59.9, 8, 59.9], "bottom": 0.3, "top": 27, "look": "towerBlue", "wall": "#CBD5D8"},
         {"panel": [0, 59.9, 73, 59.9], "reach": 3, "bottom": 0, "top": 3.4, "look": "shopfront", "wall": "#9C968B"}
       ]},
-    {"note": "One of the four brick houses of the student co-op", "osm": ["way/43250648"], "at": [-80.5382974, 43.4751836], "bearing": 154.3, "look": "creamDorm", "wall": "#E3D5C5", "roof": "#A9A097",
+    {"note": "One of the four brick houses of the student co-op", "osm": ["way/43250648"], "at": [-80.5382974, 43.4751836], "bearing": 154.3, "look": "coopBrick", "wall": "#C99D8A", "roof": "#A9A097",
       "blocks": [
         {"top": 11.6},
-        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#D3C7B8"},
+        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#B9A296"},
         {"area": [3, 4, 5.4, 6.4], "bottom": 11.6, "top": 12.5, "look": "plain", "wall": "#D9D4CA"}
       ]},
-    {"note": "One of the four brick houses of the student co-op", "osm": ["way/43250649"], "at": [-80.5375847, 43.4747955], "bearing": 63.48, "look": "creamDorm", "wall": "#E3D5C5", "roof": "#A9A097",
+    {"note": "One of the four brick houses of the student co-op", "osm": ["way/43250649"], "at": [-80.5375847, 43.4747955], "bearing": 63.48, "look": "coopBrick", "wall": "#C99D8A", "roof": "#A9A097",
       "blocks": [
         {"top": 11.6},
-        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#D3C7B8"},
+        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#B9A296"},
         {"area": [3, 4, 5.4, 6.4], "bottom": 11.6, "top": 12.5, "look": "plain", "wall": "#D9D4CA"}
       ]},
-    {"note": "One of the four brick houses of the student co-op", "osm": ["way/742358011"], "at": [-80.5379865, 43.4750041], "bearing": 154.73, "look": "creamDorm", "wall": "#E3D5C5", "roof": "#A9A097",
+    {"note": "One of the four brick houses of the student co-op", "osm": ["way/742358011"], "at": [-80.5379865, 43.4750041], "bearing": 154.73, "look": "coopBrick", "wall": "#C99D8A", "roof": "#A9A097",
       "blocks": [
         {"top": 11.6},
-        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#D3C7B8"},
+        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#B9A296"},
         {"area": [3, 4, 5.4, 6.4], "bottom": 11.6, "top": 12.5, "look": "plain", "wall": "#D9D4CA"}
       ]},
-    {"note": "One of the four brick houses of the student co-op", "osm": ["way/742358012"], "at": [-80.5381313, 43.4752296], "bearing": 63.47, "look": "creamDorm", "wall": "#E3D5C5", "roof": "#A9A097",
+    {"note": "One of the four brick houses of the student co-op", "osm": ["way/742358012"], "at": [-80.5381313, 43.4752296], "bearing": 63.47, "look": "coopBrick", "wall": "#C99D8A", "roof": "#A9A097",
       "blocks": [
         {"top": 11.6},
-        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#D3C7B8"},
+        {"area": [8, 8, 13, 12], "bottom": 11.6, "top": 13.2, "look": "plain", "wall": "#B9A296"},
         {"area": [3, 4, 5.4, 6.4], "bottom": 11.6, "top": 12.5, "look": "plain", "wall": "#D9D4CA"}
       ]},
     {"note": "Kershaw: townhouses in a row under a long brown roof", "osm": ["way/133945830"], "at": [-80.5377264, 43.4743275], "bearing": 64.88, "look": "rowSiding", "wall": "#EDE8DE", "roof": "#A08B79",
@@ -557,20 +557,20 @@
       "blocks": [
         {"top": 3.2}
       ]},
-    {"note": "The University Club: low brick rooms round a red hipped roof", "osm": ["way/43250617"], "at": [-80.547548, 43.4721432], "bearing": 61.89, "look": "brownBrick", "wall": "#9A6753", "roof": "#8E8984",
+    {"note": "The University Club: low brick rooms round a red hipped roof", "osm": ["way/43250617"], "at": [-80.547548, 43.4721432], "bearing": 61.89, "look": "brownBrick", "wall": "#B07A62", "roof": "#8E8984",
       "blocks": [
         {"top": 4.2, "units": 3},
         {"area": [12, 5, 30, 21], "bottom": 4.2, "top": 4.9, "look": "plain", "wall": "#8E8984"},
-        {"area": [13, 6, 29, 20], "free": true, "bottom": 4.9, "top": 5, "rise": 3.2, "shape": "hip", "to": [0.42, 0.3], "look": "redShingle", "wall": "#A9553F", "roof": "#A8A39B"},
+        {"area": [13, 6, 29, 20], "free": true, "bottom": 4.9, "top": 5, "rise": 3.2, "shape": "hip", "to": [0.42, 0.3], "look": "redShingle", "wall": "#9C6656", "roof": "#A8A39B"},
         {"panel": [31.7, 0, 41.3, 9], "reach": 2, "bottom": 0.3, "top": 3.8, "look": "darkGlass"},
         {"panel": [16, 24.4, 32, 24.4], "bottom": 0.3, "top": 3.8, "look": "darkGlass"}
       ]},
-    {"note": "The Commissary: low workshops in tan brick", "osm": ["way/43250642"], "at": [-80.5431366, 43.4738727], "bearing": 63.74, "look": "fewWindows", "wall": "#D2A588", "roof": "#6E6C6C",
+    {"note": "The Commissary: low workshops in tan brick", "osm": ["way/43250642"], "at": [-80.5431366, 43.4738727], "bearing": 63.74, "look": "serviceBrick", "wall": "#B08069", "roof": "#6E6C6C",
       "blocks": [
         {"top": 5.6, "units": 3},
         {"area": [-1, 19.4, 57, 38], "top": 6.2, "roof": "#7A7877", "units": 2},
         {"panel": [1, 4.5, 16, 4.5], "bottom": 0.2, "top": 3.6, "look": "shedMetal", "wall": "#EDE8DD"},
-        {"panel": [31, -0.2, 55, -0.2], "bottom": 1, "top": 3.8, "look": "brownBrick", "wall": "#A9604A"}
+        {"panel": [31, -0.2, 55, -0.2], "bottom": 1, "top": 3.8, "look": "serviceBrick", "wall": "#A8755F"}
       ]},
     {"note": "The tall white mast across from Health Services, in a brick pen", "at": [-80.5467, 43.4701], "bearing": 75, "outline": [[0, 0], [7, 0], [7, 7], [0, 7]], "look": "plain", "wall": "#ECEDEA", "roof": "#D9DAD7", "blocks": [
       {"area": [2, 2, 5, 5], "bottom": 14, "top": 37, "open": true, "parapet": false},
