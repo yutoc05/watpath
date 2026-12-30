@@ -3,6 +3,8 @@ SIMULATOR ?= iPhone 17
 
 # The data tools need shapely; uv provides it (and pytest) without a virtualenv to manage.
 PYTHON := uv run --no-project --with-requirements tools/requirements.txt python
+# The README's pictures are put together with Pillow.
+MEDIA_PYTHON := uv run --no-project --with pillow==13.0.0 python
 # What reading floor plans takes on top. The plans aren't in git, but the tool and its tests are.
 PLANS_PYTHON := uv run --no-project --with-requirements tools/floor_plans/requirements.txt python
 
@@ -42,13 +44,12 @@ sim: project data ## Build and launch in the Simulator
 device: project data ## Build, install and launch on the connected iPhone
 	tools/run.sh device
 
-demo: project data ## Record the walkthrough in the Simulator and cut docs/media/demo.mp4
+demo: project data ## Record the tour in the Simulator and cut docs/media/demo.mp4
 	python3 tools/demo/record.py --simulator "$(SIMULATOR)"
-	python3 tools/demo/make_video.py --out docs/media/demo.mp4 --gif docs/media/demo.gif
+	python3 tools/demo/make_video.py --out docs/media/demo.mp4
 
-readme-media: project data ## Record the feature clips and make the README's images in docs/media/readme
-	python3 tools/demo/record.py --simulator "$(SIMULATOR)" --test testFeatures
-	python3 tools/demo/make_readme_media.py
+readme-media: data ## Make the README's pictures in docs/media/readme (run make demo first, for the phones)
+	$(MEDIA_PYTHON) tools/demo/make_readme_media.py
 
 clean: ## Remove build outputs
 	rm -rf build/DerivedData build/CampusBundle

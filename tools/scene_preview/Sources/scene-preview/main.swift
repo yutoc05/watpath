@@ -1,12 +1,14 @@
 // Draws the compiled 3D campus to PNGs on the Mac, with the app's own renderer.
 //
-//   swift run --package-path tools/scene_preview scene-preview <out dir> [--over-map] [--wide] name=lat,lon,distance,heading,pitch[,reveal[,building]][,CODE:floor][,train:seconds][,geese:seed][,perch:index] ...
+//   swift run --package-path tools/scene_preview scene-preview <out dir> [--over-map] [--size WxH] [--points file] name=lat,lon,distance,heading,pitch[,reveal[,building]][,CODE:floor][,train:seconds][,geese:seed][,perch:index] ...
 //
 // CODE:floor shows another floor of a building, and "3+0.5" the change from 3 to the one above.
 // train:seconds shows the trains that long after the first one comes in.
 // geese:seed scatters the geese, the same way for the same number, and perch:index puts only the one
 // on that corner of a roof.
-// --wide draws a wide view instead of a phone's.
+// --size is the picture's size in points, a phone's if there's none. It's drawn at twice that.
+// --points takes a JSON list of [longitude, latitude, height], and writes where each one is in
+// every picture, in points, to name.json beside it.
 // --over-map puts Apple Maps, seen by the same camera, behind it, as Street Map does.
 import AppKit
 import CampusGeo
@@ -15,11 +17,19 @@ import MapKit
 import Metal
 
 var arguments = Array(CommandLine.arguments.dropFirst())
-let size = arguments.contains("--wide") ? SIMD2(728.0, 415.0) : SIMD2(390.0, 844.0), scale = 2.0
+let scale = 2.0
 let overMap = arguments.contains("--over-map")
-arguments.removeAll { $0 == "--over-map" || $0 == "--wide" }
+arguments.removeAll { $0 == "--over-map" }
+@MainActor func option(_ name: String) -> String? {
+    guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
+    defer { arguments.removeSubrange(index...index + 1) }
+    return arguments[index + 1]
+}
+let sides = option("--size")?.split(separator: "x").compactMap { Double($0) } ?? [390, 844]
+let size = SIMD2(sides[0], sides[1])
+let points = try option("--points").map { try JSONDecoder().decode([[Double]].self, from: Data(contentsOf: URL(fileURLWithPath: $0))) }
 guard arguments.count >= 2, let device = MTLCreateSystemDefaultDevice() else {
-    print("usage: scene-preview <out dir> [--over-map] [--wide] name=lat,lon,distance,heading,pitch[,reveal[,building]][,CODE:floor][,train:seconds][,geese:seed][,perch:index] ...")
+    print("usage: scene-preview <out dir> [--over-map] [--size WxH] [--points file] name=lat,lon,distance,heading,pitch[,reveal[,building]][,CODE:floor][,train:seconds][,geese:seed][,perch:index] ...")
     exit(2)
 }
 let output = URL(fileURLWithPath: arguments.removeFirst())
@@ -59,6 +69,12 @@ func mapBehind(_ state: MapCameraState) async -> CGImage? {
     }
 }
 
+/// Prints where a goose is, to point a camera at.
+@MainActor func tell(_ goose: Goose) {
+    let at = plane.coordinate(fromPlanar: SIMD2(Double(goose.place.x), Double(goose.place.y)))
+    print("goose", goose.pose, String(format: "%.6f,%.6f z=%.1f heading=%.0f", at.latitude, at.longitude, goose.place.z, goose.heading * 180 / .pi))
+}
+
 for argument in arguments {
     let pair = argument.split(separator: "=", maxSplits: 1), all = pair[1].split(separator: ",").map(String.init)
     let values = all.filter { !$0.contains(":") }
@@ -72,16 +88,14 @@ for argument in arguments {
         if choice.hasPrefix("geese:"), let seed = UInt64(choice.dropFirst(6)) {
             var generator = Seeded(state: seed)
             geese = Geese.scattered(over: scene.geese, using: &generator)
-            for goose in geese {
-                let at = plane.coordinate(fromPlanar: SIMD2(Double(goose.place.x), Double(goose.place.y)))
-                print("goose", goose.pose, String(format: "%.6f,%.6f z=%.1f heading=%.0f", at.latitude, at.longitude, goose.place.z, goose.heading * 180 / .pi))
-            }
+            geese.forEach(tell)
             continue
         }
         if choice.hasPrefix("perch:"), let index = Int(choice.dropFirst(6)) {
             var habitat = scene.geese, generator = Seeded(state: 0)
             habitat.perches = [habitat.perches[index]]
             geese = Geese.scattered(over: habitat, using: &generator).suffix(1)
+            geese.forEach(tell)
             continue
         }
         let parts = choice.split(separator: ":"), level = parts[1].split(separator: "+")
@@ -92,6 +106,12 @@ for argument in arguments {
     let numbers = values.compactMap(Double.init)
     let state = MapCameraState(center: GeoCoordinate(latitude: numbers[0], longitude: numbers[1]), distance: numbers[2], heading: numbers[3], pitch: numbers[4])
     let projector = PinholeProjector(state: state, plane: plane, model: .measured, viewportSize: size, anchor: .zero)
+    if let points {
+        let places = points.map { point -> [Double]? in
+            projector.project(plane.point(GeoCoordinate(latitude: point[1], longitude: point[0]), height: point[2])).map { [$0.x, $0.y] }
+        }
+        try JSONEncoder().encode(places).write(to: output.appendingPathComponent("\(pair[0]).json"))
+    }
     let selected = values.count > 6 ? scene.buildings.firstIndex { $0.code == values[6] } : nil
     let frame = SceneRenderer.Frame(camera: SceneCamera(projector), reveal: numbers.count > 5 ? numbers[5] : 0, selected: selected, cutaway: cutaway, trains: trains, geese: geese)
     let bytes = try renderer.image(of: frame, width: width, height: height)

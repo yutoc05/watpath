@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Makes the README's images: the designed banners and the feature clips.
+"""Makes the README's pictures, in docs/media/readme.
 
-The banners are pages in design/readme, drawn from the real campus data and from frames of
-the feature recording, and rendered at twice their size by render.mjs in headless Chrome.
-The clips are cut from that recording (record.py --test testFeatures) at the scenes
-DemoTour marked, and set on the same stage as the banners. Everything lands in docs/media/readme.
+The wide ones are drawn by the app's own renderer (tools/scene_preview). The phone ones are cut
+from the Simulator recording of the tour (record.py), at the scenes DemoTour marked. All of them
+are WebP: it animates in full color, and lets the corners be clear, so they sit on GitHub's light
+and dark pages alike.
 
-    tools/demo/make_readme_media.py [--only banners|clips|<name> ...]
+    tools/demo/make_readme_media.py [--only <name> ...]
 
-Needs build/CampusBundle (make data), build/demo/raw-features.mov with features.json and
-recording-features.json, Node, Google Chrome and ffmpeg.
+Needs build/CampusBundle (make data), and build/demo/raw.mov for the phones.
 """
 import argparse
 import json
@@ -17,301 +16,275 @@ import math
 import os
 import pathlib
 import subprocess
-import urllib.parse
+import tempfile
 
-REPO = pathlib.Path(__file__).resolve().parents[2]
-TOOLS = REPO / "tools/demo"
-DESIGN = REPO / "design/readme"
-WORK = REPO / "build/readme"
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+from common import REPO, draw_campus, ease, ffmpeg, run, scene_times, steady
+
 MEDIA = REPO / "docs/media/readme"
-DEMO = REPO / "build/demo"
-DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer"
+WORK = REPO / "build/readme"
+WIDE = (900, 470)  # points: a README column, and pictures are drawn at twice that
+CORNER = 14
+FPS = 25
 
 
-def run(*args, **kwargs):
-    subprocess.run([str(a) for a in args], check=True, **kwargs)
+def rounded(size, radius):
+    """A mask with round corners, smooth because it's shrunk from four times the size."""
+    mask = Image.new("L", (size[0] * 4, size[1] * 4), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] * 4 - 1, size[1] * 4 - 1), radius * 4, fill=255)
+    return mask.resize(size, Image.LANCZOS)
 
 
-def ffmpeg(*args):
-    run("ffmpeg", "-loglevel", "error", "-y", *args)
+def report(path, note=""):
+    print(f"{path.relative_to(REPO)}: {path.stat().st_size / 1e6:.2f} MB{note}")
 
 
-# MARK: - Data for the pages
+def save(image, name, scale=2):
+    """One picture, with round corners."""
+    image = image.convert("RGB")
+    image.putalpha(rounded(image.size, CORNER * scale))
+    out = MEDIA / f"{name}.webp"
+    image.save(out, quality=88, method=6)
+    report(out)
 
 
-def campus_data():
-    """The campus in meters east and south of its origin, for the pages to draw."""
-    bundle = json.loads((REPO / "build/CampusBundle/campus.json").read_text())
-    inventory = json.loads((REPO / "data/campus/inventory.json").read_text())
-    labels = {b["code"]: b["label"] for b in inventory["buildings"] if b.get("label")}
-    origin = bundle["origin"]
-    scale = math.cos(math.radians(origin["latitude"]))
-
-    def xy(point):
-        lon, lat = point
-        return [round((lon - origin["longitude"]) * 111_320 * scale, 1), round((origin["latitude"] - lat) * 110_540, 1)]
-
-    def line(points):
-        return [xy(p) for p in points]
-
-    # The buildings whose halls are drawn; the rest, like the residences, stay closed in the app.
-    halls = {c["building"] for c in bundle["corridors"]}
-    buildings = []
-    for building in bundle["buildings"]:
-        if building["code"] not in halls:
-            continue
-        rings = [line(part["outline"]) for part in building["parts"]]
-        holes = [line(hole) for part in building["parts"] for hole in part.get("holes", [])]
-        outline = max(rings, key=len)
-        center = xy(labels[building["code"]]) if building["code"] in labels else [
-            round(sum(p[0] for p in outline) / len(outline), 1), round(sum(p[1] for p in outline) / len(outline), 1)]
-        buildings.append({"code": building["code"], "name": building["name"], "rings": rings, "holes": holes, "label": center,
-                          "color": building.get("color")})
-    connections = [
-        {"kind": c["kind"], "name": c["name"], "paths": [line(p["points"]) for p in c["paths"]]}
-        for c in bundle["connections"] if c["kind"] in ("bridge", "tunnel")
-    ]
-    # The map shows each building on the floor it opens on; the length counts every floor.
-    shown = {b["code"]: b["shown"] for b in bundle["buildings"]}
-    corridors = [line(c["points"]) for c in bundle["corridors"] if c["floor"] == shown[c["building"]]]
-    walked = [line(c["points"]) for c in bundle["corridors"]]
-    doors = [xy(d["coordinate"]) for d in bundle["doors"] if d["building"] in halls]
-    stats = {
-        "buildings": len(buildings),
-        "doors": len(doors),
-        "bridges": sum(c["kind"] == "bridge" for c in bundle["connections"]),
-        "tunnels": sum(c["kind"] == "tunnel" for c in bundle["connections"]),
-        "corridorMeters": round(sum(math.dist(a, b) for c in walked for a, b in zip(c, c[1:]))),
-    }
-    graph = json.loads((REPO / "build/CampusBundle/graph.json").read_text())
-    stats["nodes"], stats["edges"], stats["floors"] = len(graph["nodes"]), len(graph["edges"]), len(graph["levels"])
-    # Everything in the bundle, with the buildings that stay closed.
-    stats["allBuildings"], stats["allDoors"] = len(bundle["buildings"]), len(bundle["doors"])
-    return {"buildings": buildings, "corridors": corridors, "connections": connections, "doors": doors,
-            "stats": stats, "project": {"origin": origin, "scale": scale}}
+def save_film(frames, name, quality):
+    """An endless film from (picture, milliseconds) pairs. Pictures already have their corners."""
+    pictures, times = zip(*frames)
+    out = MEDIA / f"{name}.webp"
+    pictures[0].save(out, save_all=True, append_images=pictures[1:], duration=list(times), loop=0,
+                     quality=quality, method=4, allow_mixed=False)
+    report(out, f", {sum(times) / 1000:.1f} s")
 
 
-def route_data():
-    """The routes from SLC to E5, found by the real router (RoutingTests/ReadmeRoutes)."""
-    out = WORK / "routes.json"
-    env = dict(os.environ, README_ROUTES=str(out), DEVELOPER_DIR=os.environ.get("DEVELOPER_DIR", DEVELOPER_DIR))
-    run("swift", "test", "--package-path", REPO / "Packages/WatPathKit", "--filter", "ReadmeRoutes", "--quiet", env=env)
-    return json.loads(out.read_text())
+# MARK: - The campus
 
 
-def write_data():
-    WORK.mkdir(parents=True, exist_ok=True)
-    campus = campus_data()
-    origin, scale = campus["project"]["origin"], campus["project"]["scale"]
-    routes = route_data()
-    for route in routes:
-        for span in route["spans"]:
-            span["points"] = [[round((lon - origin["longitude"]) * 111_320 * scale, 1), round((origin["latitude"] - lat) * 110_540, 1)]
-                              for lon, lat, _ in span["points"]]
-    campus["routes"] = routes
-    (WORK / "data.js").write_text("window.WATPATH = " + json.dumps(campus, separators=(",", ":")) + ";\n")
-    print(f"{WORK / 'data.js'}: {campus['stats']}")
+def hero():
+    """The middle of campus, half of it whole and half cut open."""
+    camera = "43.4711,-80.5433,560,20,58"
+    folder = WORK / "hero"
+    draw_campus(folder, WIDE, {"street": f"{camera},0", "path": f"{camera},1"})
+    street, path = (Image.open(folder / f"{name}.png").convert("RGB") for name in ("street", "path"))
+    width, height = street.size
+    cut = Image.new("L", (width * 2, height * 2), 0)
+    ImageDraw.Draw(cut).polygon([(width * 1.18, 0), (width * 2, 0), (width * 2, height * 2), (width * 0.82, height * 2)], fill=255)
+    street.paste(path, (0, 0), cut.resize((width, height), Image.LANCZOS))
+    save(street, "hero")
 
 
-# MARK: - Feature clips
+def floors():
+    """QNC from the outside, then cut open and shown floor by floor. Nothing moves between the
+    changes, so only they take frames."""
+    camera = "43.47125,-80.54411,205,40,56"
+    levels = ["1", "2", "3", "4", "5"]
+    views, order = {}, []
 
-# Where the recording goes on clip.html's stage (its .phone, inside the bezel).
-SCREEN = dict(x=72, y=28, width=260, height=564, radius=37)
-STAGE = (860, 620)
-CLIP_FPS = 12
-STEP_FADE = 0.25
+    def frame(reveal, floor, milliseconds):
+        name = f"r{reveal:.3f}-{floor.replace('+', 'u')}"
+        views[name] = f"{camera},{reveal:.3f},QNC:{floor}"
+        order.append((name, milliseconds))
 
-# Each clip is a list of pieces of the recording, (from scene, seconds after it, to scene,
-# seconds after it, speed), played one after another, and the step on the stage that's lit
-# from a moment of the recording on: (scene, seconds after it, step). Pieces that meet
-# where the screen is still join without a visible cut.
-CLIPS = {
-    "xray": {
-        "pieces": [("xray", 0.4, "xray", 3.4, 1), ("xray", 4.9, "xray", 7.1, 1), ("xray", 8.7, "xrayEnd", -3.0, 1)],
-        "steps": [("xray", 0, 0), ("xray", 1.8, 1), ("xray", 5.6, 0), ("xray", 9.3, 1), ("xray", 10.4, 2), ("xray", 15.0, 0)],
-    },
-    "search": {
-        "pieces": [("search", 0.1, "search", 3.7, 1), ("search", 3.7, "search", 12.0, 2), ("search", 12.0, "searchEnd", -1.4, 1)],
-        "steps": [("search", 0, 0), ("search", 3.7, 1), ("search", 13.2, 2)],
-    },
-    "directions": {
-        "pieces": [("routes", 0.4, "routes", 3.6, 1), ("routes", 4.6, "routes", 11.6, 1.75), ("routes", 11.6, "routesEnd", -1.6, 1)],
-        "steps": [("routes", 0, 0), ("routes", 12.0, 1), ("routes", 16.0, 2)],
-    },
-    "navigation": {
-        "pieces": [("navigate", 1.55, "navigate", 10.4, 1.25), ("navigate", 10.4, "outdoors", -2.6, 1.8),
-                   ("outdoors", -2.6, "outdoors", 0.7, 1.4), ("outdoors", 0.7, "outdoors", 8.3, 2.5), ("outdoors", 8.3, "arrived", -1.0, 1.5)],
-        "steps": [("navigate", 0, 0), ("navigate", 7.7, 1), ("navigate", 10.2, 0), ("outdoors", -2.4, 2)],
-    },
+    step = round(1000 / FPS)
+
+    def cut(floor, down):
+        count = 24
+        for i in range(1, count):
+            t = ease(i / count)
+            frame(t if down else 1 - t, floor, step)
+
+    frame(0, levels[0], 1300)
+    cut(levels[0], down=True)
+    for i, level in enumerate(levels):
+        frame(1, level, 950)
+        if i + 1 < len(levels):
+            for j in range(1, 12):
+                frame(1, f"{level}+{ease(j / 12):.3f}", step)
+    cut(levels[-1], down=False)
+
+    folder = WORK / "floors"
+    draw_campus(folder, WIDE, views)
+    size = (WIDE[0] * 3 // 2, WIDE[1] * 3 // 2)
+    corners = rounded(size, CORNER * 3 // 2)
+    pictures = {}
+    for name in views:
+        picture = Image.open(folder / f"{name}.png").convert("RGB").resize(size, Image.LANCZOS)
+        picture.putalpha(corners)
+        pictures[name] = picture
+    save_film([(pictures[name], time) for name, time in order], "floors", quality=62)
+
+
+def details():
+    """Close-ups: the goose on Dana Porter's roof, a flock with the one-legged goose, and a train
+    going under the bridge to E5."""
+    size = (440, 330)
+    folder = WORK / "details"
+    draw_campus(folder, size, {
+        "lookout": "43.470690,-80.542699,123.6,353.6,70,0,perch:42",
+        "flock": "43.467206,-80.541650,21,340,72,0,geese:9",
+    })
+    for name in ("lookout", "flock"):
+        save(Image.open(folder / f"{name}.png"), name)
+    # A train takes this long from the bridge to a stop at the station, played twice as fast.
+    camera, start, end, fps = "43.47252,-80.54045,150,300,66", 37, 61, 16
+    count = (end - start) * fps // 2
+    draw_campus(folder, size, {f"train-{i:03}": f"{camera},0,train:{start + 2 * i / fps:.3f}" for i in range(count)})
+    corners = rounded(size, CORNER)
+    frames = []
+    for i in range(count):
+        picture = Image.open(folder / f"train-{i:03}.png").convert("RGB").resize(size, Image.LANCZOS)
+        picture.putalpha(corners)
+        frames.append((picture, 1000 // fps))
+    frames[-1] = (frames[-1][0], 1500)
+    save_film(frames, "train", quality=80)
+
+
+# MARK: - Routes
+
+# How each route is drawn: its color, and where its label goes in points.
+ROUTES = {
+    "Fastest": ("#C0C5D3", (120, 207)),
+    "Balanced": ("#FFFFFF", (604, 160)),
+    "Most indoor": ("#FED34C", (346, 398)),
 }
+FONT = "/System/Library/Fonts/SFNS.ttf"  # the app's own
 
 
-def render(url, out, *extra):
-    run("node", TOOLS / "render.mjs", url, out, *extra)
+def dashed(path, on, off):
+    """The pieces of a line that a dash pattern leaves."""
+    pieces, piece, left, drawing = [], [path[0]], on, True
+    for a, b in zip(path, path[1:]):
+        length = math.dist(a, b)
+        while length > left:
+            t = left / length
+            a = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            length -= left
+            if drawing:
+                pieces.append(piece + [a])
+            piece, drawing = [a], not drawing
+            left = on if drawing else off
+        left -= length
+        piece.append(b)
+    return pieces + ([piece] if drawing else [])
 
 
-def page(name, **query):
-    url = (DESIGN / name).as_uri()
-    return f"{url}?{urllib.parse.urlencode(query)}" if query else url
-
-
-def duration(path):
-    return float(subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-        check=True, capture_output=True, text=True,
-    ).stdout)
-
-
-def feature_times():
-    started = json.loads((DEMO / "recording-features.json").read_text())["started"]
-    return {scene["name"]: scene["time"] - started for scene in json.loads((DEMO / "features.json").read_text())}
-
-
-def steady():
-    """The feature recording at the stage's screen size and a steady frame rate, on its true
-    clock (see make_video.py's steady: +igndts keeps the Simulator's presentation times)."""
-    clip = WORK / "steady.mp4"
-    ffmpeg("-fflags", "+igndts", "-i", DEMO / "raw-features.mov",
-           "-vf", f"fps=30,scale={SCREEN['width']}:{SCREEN['height']}:flags=lanczos,format=yuv420p",
-           "-c:v", "libx264", "-crf", "8", "-preset", "fast", clip)
-    return clip
-
-
-def screen_mask():
-    mask = WORK / "screen-mask.png"
-    render("data:text/html," + urllib.parse.quote(
-        f'<body style="margin:0;background:#000"><div style="width:{SCREEN["width"]}px;height:{SCREEN["height"]}px;'
-        f'border-radius:{SCREEN["radius"]}px;background:#fff"></div></body>'),
-        mask, "--size", f"{SCREEN['width']}x{SCREEN['height']}")
-    return mask
-
-
-def cut(clip, name, spec, times):
-    """The clip's pieces back to back, and when each step is lit, in the cut's seconds."""
-    pieces = [(times[a] + da, times[b] + db, speed) for a, da, b, db, speed in spec["pieces"]]
-    marks = sorted((times[scene] + offset, step) for scene, offset, step in spec["steps"])
-    trims, spans, clock = [], [], 0.0
-    for i, (a, b, speed) in enumerate(pieces):
-        trims.append(f"[in{i}]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{speed}[s{i}]")
-        # The steps lit during this piece, mapped onto the cut's clock.
-        edges = sorted({a, b, *(t for t, _ in marks if a < t < b)})
-        for start, end in zip(edges, edges[1:]):
-            step = max((m for m in marks if m[0] <= start), default=marks[0])[1]
-            out = (clock + (start - a) / speed, clock + (end - a) / speed)
-            if spans and spans[-1][0] == step:
-                spans[-1][2] = out[1]
-            else:
-                spans.append([step, *out])
-        clock += (b - a) / speed
-    branches = "".join(f"[in{i}]" for i in range(len(pieces)))
-    joined = "".join(f"[s{i}]" for i in range(len(pieces)))
-    graph = f"[0:v]split={len(pieces)}{branches};" + ";".join(trims) + f";{joined}concat=n={len(pieces)}:v=1:a=0,fps=30,format=yuv420p[out]"
-    phone = WORK / f"phone-{name}.mp4"
-    ffmpeg("-i", clip, "-filter_complex", graph, "-map", "[out]", "-c:v", "libx264", "-crf", "8", "-preset", "fast", phone)
-    return phone, spans
-
-
-def make_clip(name, spec, clip, mask, times):
-    phone, spans = cut(clip, name, spec, times)
-    length = duration(phone)
-    stages = {}
-    for step in sorted({s for s, _, _ in spans}):
-        stages[step] = WORK / f"stage-{name}-{step}.png"
-        render(page("clip.html", clip=name, step=step), stages[step], "--size", f"{STAGE[0]}x{STAGE[1]}")
-    inputs = ["-i", phone, "-loop", "1", "-t", f"{length:.3f}", "-i", mask]
-    graph = ["[1:v]format=gray[mask]", "[0:v][mask]alphamerge[screen]"]
-    base = 2  # after the phone and the mask
-    inputs += ["-loop", "1", "-framerate", "30", "-t", f"{length:.3f}", "-i", stages[spans[0][0]]]
-    last = f"{base}:v"
-    for i, (step, start, end) in enumerate(spans[1:], 1):
-        inputs += ["-loop", "1", "-framerate", "30", "-t", f"{length:.3f}", "-i", stages[step]]
-        graph.append(f"[{base + i}:v]format=rgba,fade=t=in:st={start:.3f}:d={STEP_FADE}:alpha=1[st{i}]")
-        graph.append(f"[{last}][st{i}]overlay=0:0:enable='between(t,{start:.3f},{end:.3f})'[bg{i}]")
-        last = f"bg{i}"
-    graph.append(f"[{last}][screen]overlay={SCREEN['x']}:{SCREEN['y']}:shortest=1,fps={CLIP_FPS},split[a][b]")
-    graph.append("[a]palettegen=max_colors=192:stats_mode=full[p]")
-    graph.append("[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle[out]")
-    gif = MEDIA / f"{name}.gif"
-    gif.parent.mkdir(parents=True, exist_ok=True)
-    # -t: the looped stills would otherwise run on past the end of the recording.
-    ffmpeg(*inputs, "-filter_complex", ";".join(graph), "-map", "[out]", "-t", f"{length:.3f}", "-loop", "0", gif)
-    print(f"{gif}: {length:.1f} s, {gif.stat().st_size / 1e6:.1f} MB")
-
-
-def make_clips(only=None):
-    WORK.mkdir(parents=True, exist_ok=True)
-    times = feature_times()
-    clip, mask = steady(), screen_mask()
-    for name, spec in CLIPS.items():
-        if only is None or name in only:
-            make_clip(name, spec, clip, mask, times)
-
-
-# MARK: - Screenshots for the banners
-
-# Moments of the feature recording the banners show, as (scene, seconds after it).
-SHOTS = {
-    "street-3d": ("xray", 1.0),
-    "path-3d": ("xray", 4.2),
-    "search-typo": ("search", 11.6),
-    "place-card": ("searchEnd", -2.2),
-    "routes-all": ("routesEnd", -4.2),
-    "nav-start": ("navigate", 2.8),
-    "nav-indoor": ("navigate", 7.3),
-    "nav-outdoor": ("outdoors", 6.0),
-    "nav-arrived": ("arrived", 1.0),
-}
-
-
-def shots(times):
-    """Full-size frames of the feature recording, for the banners to frame in a phone."""
-    folder = WORK / "shots"
+def routes():
+    """The routes from SLC to E5, found by the app's router and drawn over the Path Map."""
+    folder = WORK / "routes"
     folder.mkdir(parents=True, exist_ok=True)
-    # Seeking in the raw recording lands on the wrong frames, so seek in a steady copy.
-    full = WORK / "steady-full.mp4"
-    ffmpeg("-fflags", "+igndts", "-i", DEMO / "raw-features.mov", "-vf", "fps=30,format=yuv444p",
-           "-c:v", "libx264", "-crf", "6", "-preset", "fast", full)
-    for name, (scene, offset) in SHOTS.items():
-        ffmpeg("-ss", f"{times[scene] + offset:.3f}", "-i", full, "-frames:v", "1", folder / f"{name}.png")
-    print(f"{len(SHOTS)} screenshots in {folder}")
+    found = folder / "routes.json"
+    run("swift", "test", "--package-path", REPO / "Packages/WatPathKit", "--filter", "ReadmeRoutes", "--quiet",
+        env=dict(os.environ, README_ROUTES=str(found)), stdout=subprocess.DEVNULL)
+    found = json.loads(found.read_text())
+    points = folder / "points.json"
+    points.write_text(json.dumps([point for route in found for span in route["spans"] for point in span["points"]]))
+    # Every building is open where the route that goes through most of them walks.
+    open_at = {code: floor for route in found for code, floor in route["floors"].items()}
+    levels = ",".join(f"{code}:{floor}" for code, floor in open_at.items())
+    draw_campus(folder, WIDE, {"map": f"43.47200,-80.54255,520,352,50,1,{levels}"}, "--points", points)
+    picture = Image.open(folder / "map.png").convert("RGB")
+    places = iter(json.loads((folder / "map.json").read_text()))
+    over = 2  # drawn this much larger, then shrunk, for smooth edges
+    scale = 2 * over
+    ink = Image.new("RGBA", (picture.width * over, picture.height * over), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(ink)
+
+    def stroke(path, width, fill):
+        r = width * scale / 2
+        draw.line(path, fill=fill, width=round(width * scale))
+        for x, y in path:
+            draw.ellipse((x - r, y - r, x + r, y + r), fill=fill)
+
+    font = ImageFont.truetype(FONT, 14 * scale)
+    font.set_variation_by_axes([100, 15, 400, 650])
+    for route in found:
+        color, _ = ROUTES[route["label"]]
+        spans = [(span["kind"], [tuple(v * scale for v in next(places)) for _ in span["points"]]) for span in route["spans"]]
+        # A line inside, and dashes outside.
+        pieces = [piece for kind, line in spans for piece in (dashed(line, 9 * scale, 7 * scale) if kind == "outdoor" else [line])]
+        for width, fill in ((7.5, "#15161D"), (4, color)):
+            for piece in pieces:
+                stroke(piece, width, fill)
+    for route in found:  # over all of the lines
+        color, (x, y) = ROUTES[route["label"]]
+        minutes, inside = route["minutes"], round(100 * route["inside"] / route["distance"])
+        draw.text((x * scale, y * scale), f"{minutes} min, {'all' if inside == 100 else f'{inside}%'} inside", font=font, fill=color,
+                  stroke_width=3 * over, stroke_fill="#23252F")
+    ink = ink.resize(picture.size, Image.LANCZOS)
+    picture.paste(ink, (0, 0), ink)
+    save(picture, "routes")
+    for route in found:
+        print(f"  {route['label']}: {route['minutes']} min, {route['distance']:.0f} m, {route['inside'] / route['distance']:.0%} inside, via {', '.join(route['buildings'])}")
 
 
-# MARK: - Banners
+# MARK: - The phones
 
-# Each banner's page in design/readme and its size in CSS pixels; it's drawn at twice that.
-BANNERS = {
-    "hero": ("hero.html", 860, 500),
-    "network": ("network.html", 860, 540),
-    "route-choices": ("route-choices.html", 860, 560),
-    "navigation-guide": ("navigation-guide.html", 860, 560),
-    "pipeline": ("pipeline.html", 860, 580),
-    "performance": ("performance.html", 860, 310),
+PHONE = (480, 1042)  # the screen in a clip, in pixels
+BEZEL = 11
+CLIP_FPS = 16
+# Each clip is pieces of the recording, played one after another:
+# (from scene, seconds after it, to scene, seconds after it, how fast).
+CLIPS = {
+    "search": [("search", 0.3, "card", 2.0, 1.5), ("card", 2.0, "story", 2.4, 1.25)],
+    "choose": [("directions", 3.9, "directions", 6.4, 1.2), ("directions", 7.6, "routes", 0.0, 2),
+               ("routes", 0.0, "navigation", -0.2, 1.3)],
+    "walk": [("walk", 0.0, "arrived", 1.5, 1.8)],
 }
 
 
-def make_banners(only=None):
-    MEDIA.mkdir(parents=True, exist_ok=True)
-    for name, (html, width, height) in BANNERS.items():
-        if only is None or name in only:
-            out = MEDIA / f"{name}.png"
-            render(page(html), out, "--size", f"{width}x{height}", "--scale", "2")
-            print(f"{out}: {out.stat().st_size / 1e6:.1f} MB")
+def phone(name):
+    times = scene_times()
+    clip = WORK / f"steady-{PHONE[0]}.mp4"
+    if not clip.exists() or clip.stat().st_mtime < (REPO / "build/demo/raw.mov").stat().st_mtime:
+        steady(clip, *PHONE, 60)
+    size = (PHONE[0] + 2 * BEZEL, PHONE[1] + 2 * BEZEL)
+    radius = 67
+    body = Image.new("RGB", size, "#0B0B0D")
+    edge = ImageDraw.Draw(body)
+    edge.rounded_rectangle((1, 1, size[0] - 2, size[1] - 2), radius + BEZEL - 1, outline="#4A4A50", width=2)
+    outside, screen = rounded(size, radius + BEZEL), rounded(PHONE, radius)
+    frames = []
+    with tempfile.TemporaryDirectory() as folder:
+        for i, (a, da, b, db, speed) in enumerate(CLIPS[name]):
+            start, end = times[a] + da, times[b] + db
+            ffmpeg("-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", clip,
+                   "-vf", f"setpts=PTS/{speed},fps={CLIP_FPS}", pathlib.Path(folder) / f"{i}-%05d.png")
+        last = None
+        for path in sorted(pathlib.Path(folder).glob("*.png")):
+            shot = Image.open(path).convert("RGB")
+            if last is not None and still(last, shot):
+                frames[-1][1] += 1000 // CLIP_FPS
+                continue
+            last = shot
+            picture = body.copy()
+            picture.paste(shot, (BEZEL, BEZEL), screen)
+            picture.putalpha(outside)
+            frames.append([picture, 1000 // CLIP_FPS])
+    # Long waits say nothing, so they're cut short, but the end is held.
+    frames = [(picture, min(time, 1400)) for picture, time in frames]
+    frames[-1] = (frames[-1][0], 1800)
+    save_film(frames, name, quality=48)
+
+
+def still(a, b):
+    """Whether two shots look the same."""
+    difference = ImageChops.difference(a, b).convert("L").resize((70, 152), Image.BOX)
+    return difference.getextrema()[1] < 3
+
+
+PICTURES = {"hero": hero, "floors": floors, "routes": routes, "details": details,
+            **{name: (lambda name=name: phone(name)) for name in CLIPS}}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--only", nargs="+", help="banners, clips, or the names of single banners and clips")
+    parser.add_argument("--only", nargs="+", choices=PICTURES, metavar="name", help=", ".join(PICTURES))
     args = parser.parse_args()
-    only = set(args.only or [])
-    pick = lambda group, names: None if not only or group in only else (only & set(names)) or set()
-    times = feature_times()
-    banners, clips = pick("banners", BANNERS), pick("clips", CLIPS)
-    if banners != set():
-        write_data()
-        shots(times)
-        make_banners(banners)
-    if clips != set():
-        make_clips(clips)
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+    for name in args.only or PICTURES:
+        PICTURES[name]()
 
 
 if __name__ == "__main__":

@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <title>WatPath demo caption</title>
 <!-- One feature's caption, beside the phone in the demo video. Rendered on a transparent
-     background: caption.html?title=Path%20Map&body=... -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500&family=Quicksand:wght@700&display=block">
+     background: caption.html?title=Look%20inside&body=... -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,600&display=block">
 <style>
 html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
-.caption { position: absolute; left: 1010px; top: 50%; transform: translateY(-58%); max-width: 780px; }
-h1 { margin: 0 0 22px; font: 700 84px/1.05 Quicksand, system-ui, sans-serif; color: #FED34C; letter-spacing: -1px; }
-p { margin: 0; font: 500 38px/1.35 Inter, system-ui, sans-serif; color: #FFF6E3; opacity: .86; text-wrap: balance; }
+.caption { position: absolute; left: 1010px; top: 50%; transform: translateY(-50%); max-width: 760px; font-family: Inter, system-ui, sans-serif; }
+h1 { margin: 0 0 18px; font-size: 68px; line-height: 1.06; font-weight: 600; color: #fff; letter-spacing: -.035em; }
+p { margin: 0; font-size: 32px; line-height: 1.4; font-weight: 400; color: #A0A0A8; letter-spacing: -.01em; }
 </style>
 </head>
 <body>
@@ -19,7 +19,7 @@ p { margin: 0; font: 500 38px/1.35 Inter, system-ui, sans-serif; color: #FFF6E3;
 const params = new URLSearchParams(location.search);
 document.getElementById('title').textContent = params.get('title') ?? '';
 document.getElementById('body').textContent = params.get('body') ?? '';
-window.ready = Promise.all([document.fonts.load('700 84px Quicksand'), document.fonts.load('500 38px Inter')]).then(() => document.fonts.ready);
+window.ready = Promise.all([document.fonts.load('600 68px Inter'), document.fonts.load('400 32px Inter')]).then(() => document.fonts.ready);
 </script>
 </body>
 </html>

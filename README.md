@@ -1,180 +1,114 @@
-<p align="center">
-  <img src="docs/media/readme/hero.png" width="860" alt="WatPath. Every bridge. Every tunnel. An iPhone shows one corner of campus split down the middle: the Street Map in 3D on one side, the Path Map's corridors and bridges on the other.">
-</p>
+<p align="center"><img src="docs/media/readme/icon.svg" width="88" alt=""></p>
+
+<h1 align="center">WatPath</h1>
+
+<p align="center">A 3D map of the University of Waterloo with the roofs off.<br>For iPhone.</p>
 
 <p align="center">
-  <b>The indoor map of the University of Waterloo, for iPhone.</b><br>
-  See the corridors, bridges and tunnels inside 45 campus buildings, choose how much of a route you'd rather spend outside, and walk it before you go.
+  <a href="docs/media/demo.mp4">Watch the tour</a> &nbsp;·&nbsp;
+  <a href="https://github.com/yutoc05/watpath/releases/tag/v1.0">Version 1.0</a> &nbsp;·&nbsp;
+  <a href="#how-its-built">How it's built</a> &nbsp;·&nbsp;
+  <a href="#run-it">Run it</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/yutoc05/watpath/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/yutoc05/watpath/ci.yml?branch=main&label=CI&labelColor=1B1917" alt="CI"></a>
-  <img src="https://img.shields.io/badge/iOS-26%2B-EAAB00?labelColor=000000&logo=apple&logoColor=white" alt="iOS 26 or later">
-  <img src="https://img.shields.io/badge/Swift-6-EAAB00?labelColor=000000&logo=swift&logoColor=white" alt="Swift 6">
-  <img src="https://img.shields.io/badge/maps-MapKit%20%C2%B7%20Metal-EAAB00?labelColor=000000" alt="MapKit and Metal">
-  <img src="https://img.shields.io/badge/campus%20data-on%20device-EAAB00?labelColor=000000" alt="Campus data on the device">
-</p>
+<p><img src="docs/media/readme/hero.webp" width="100%" alt="The middle of campus from the air. On the left, whole buildings among lawns, trees and Laurel Creek. On the right, the same campus cut open to its halls, stairs and bridges, each building in its faculty's color."></p>
 
-<p align="center">
-  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="860" alt="A tour of WatPath: search, the Street and Path maps, directions from a pin inside the SLC, and walking the indoor route to DC"></a><br>
-  <sub>A short tour, recorded in the Simulator. Click it for the <a href="docs/media/demo.mp4">full-quality video</a>.</sub>
-</p>
+You can walk from the Student Life Centre to Engineering 5 through ten buildings without putting a coat on, if someone has shown you the way. Much of Waterloo's main campus is joined up like that, by 14 bridges and 8 tunnels, and the usual map apps send you out into the snow.
 
-## Waterloo, in January
+WatPath is a model of the whole campus that opens up to show you how to get through it, with directions that know which floor each bridge leaves from.
 
-Much of the main campus is joined up indoors. The SLC–MC bridge, the tunnel from Arts Lecture Hall to Tatham Centre and the bridge into E5 let you get between a lot of buildings without a coat. But you only learn they're there from someone who already knows, and map apps only know the way outside.
+## Look inside
 
-WatPath draws every one of them and routes you through them. The campus map and the router ship inside the app, so the Path Map and directions work with no signal, even in a basement corridor.
+<p><img src="docs/media/readme/floors.webp" width="100%" alt="The Quantum-Nano Centre seen from outside. The walls come down to its first floor, then each floor up to the fifth is shown in turn, and the building closes again."></p>
 
-## Two maps, one camera
+The Street Map is campus from the outside, in its own brick, glass and concrete. Switch to the Path Map and the camera stays where it is while the walls come down.
 
-<p align="center">
-  <img src="docs/media/readme/xray.gif" width="860" alt="Switching between the Street Map in 3D and the Path Map over the middle of campus, then turning the view">
-</p>
+Forty-five buildings open up, on 165 floors between them. Halls and stairs are on show, and the rooms you'd never walk through stay solid. A picker on the left changes floors.
 
-The **Street Map** is a 3D illustration of campus over Apple Maps: every building in its own brick, glass or concrete, among its lawns, paths and trees, with its entrances marked as you come close. Tap a door or a building for its card, which ends with a story or two about the place.
+## Find a room, pick a route, walk it
 
-The **Path Map** is the same campus cut open, with each building in a soft shade of its faculty's colors. Halls, bridges (gold) and tunnels (pale gray) are on show, stairs climb to the next floor, and the rooms you'd never walk through stay closed. Each building opens on the floor most people walk through. Zoom in and a small picker has the rest.
+<table>
+<tr>
+<td width="33%"><img src="docs/media/readme/search.webp" alt="Typing e5 3101 into search finds Engineering 5. Its card has its floors, its doors and a story about the Sedra Student Design Centre."></td>
+<td width="33%"><img src="docs/media/readme/choose.webp" alt="Directions from the Student Life Centre to Engineering 5. Three routes are listed, and tapping each one highlights it on the map."></td>
+<td width="33%"><img src="docs/media/readme/walk.webp" alt="Dragging along a route: a goose crosses the bridge from SLC to MC, takes the stairs down, goes outside past the Davis Centre and arrives in Engineering 5."></td>
+</tr>
+<tr>
+<td valign="top">Search takes a room number from your timetable, a building's old name, or just “gym”, and doesn't mind typos. Most place cards end with a story from campus history.</td>
+<td valign="top">Up to four routes, from the quickest to the one that's least outside. Each shows its time, its distance, and the buildings and floors it goes through.</td>
+<td valign="top">Drag down to walk and sideways to look around. The camera takes the corners. Buildings open at the floor you're on, and close when you step outside.</td>
+</tr>
+</table>
 
-The two share one camera, so switching is like x-ray vision: a cut comes down through the buildings, and nothing else on screen moves.
+GPS can't tell one floor from another, so navigation doesn't rely on it: you move yourself along the route, on the way there or the night before. The campus map, search and routes are all stored in the app and work with no signal.
 
-## The whole network
+## Look closer
 
-<p align="center">
-  <img src="docs/media/readme/network.png" width="860" alt="The Path Map of the whole campus: 45 buildings in soft shades of their faculties' colors, 14 bridges, 8 tunnels, 33 km of halls over every floor and 256 doors">
-</p>
+<table>
+<tr>
+<td width="33%"><img src="docs/media/readme/lookout.webp" alt="A Canada goose on the corner of Dana Porter Library's roof, looking out over the Biology greenhouses."></td>
+<td width="33%"><img src="docs/media/readme/flock.webp" alt="Four geese on a lawn. The one in front has one leg."></td>
+<td width="33%"><img src="docs/media/readme/train.webp" alt="An ION train comes out from under the bridge to Engineering 5 and pulls into the station."></td>
+</tr>
+<tr>
+<td valign="top">One goose keeps watch from a different roof each time you open the app.</td>
+<td valign="top">The rest are down on the grass, and one of them is the infamous one-legged goose.</td>
+<td valign="top">The ION runs on its own tracks, and stops at its station.</td>
+</tr>
+</table>
 
-The map is compiled from OpenStreetMap and hand-curated lines. A hall is drawn only where its route is mapped, and a corridor never leaves its building: the compiler refuses one that does.
+## How it's built
 
-## Search that forgives typos
+Swift 6, SwiftUI, MapKit and Metal, with no third-party code in the app. Python tools turn map data and floor plans into the campus it draws.
 
-<p align="center">
-  <img src="docs/media/readme/search.gif" width="860" alt="Searching for 'engineerign 5' finds Engineering 5 and opens its place card">
-</p>
+### One scene over Apple's map
 
-Search covers every building and entrance on campus. It ranks by prefix, word and edit distance, so "engineerign 5" still finds Engineering 5, and it knows the names people actually use: "Davis Centre" is DC, "Dana Porter" is DP, and E7 is PSE now. Anywhere off campus comes from Apple Maps. Before you type, it shows your recent places and the popular ones, and you can also drop a pin on either map.
+MapKit can't restyle its buildings, let alone cut them open, so WatPath draws its own over the top. The scene is about 720,000 triangles, compiled from map data. Windows, bricks and floor tiles are worked out in the shader, so a wall is two triangles however many windows it has. The streets around campus are in it too, and all of it loads at launch, so a fast pan never catches up with an empty tile. [How it's drawn →](docs/adr/005-3d-campus.md)
 
-## Directions that let you choose
+Everything has to land exactly where Apple's map does. MapKit doesn't document its camera, so WatPath's is fitted to 3,672 points measured from it, and agrees with MapKit to 0.00003 pt on an iPhone 12. That still left the campus sliding by up to 25 pt in a fast pan, because MapKit reports a new camera two frames before it shows one. Drawing two frames behind brought that under 1 pt. [How it was measured →](docs/adr/001-camera-architecture.md)
 
-<p align="center">
-  <img src="docs/media/readme/directions.gif" width="860" alt="Directions to E5 from the Student Life Centre: three routes, each previewed on the map">
-</p>
+### From floor plan to hallway
 
-Every place card has **Directions**. It starts from where you are, and you can change either end: search for it, pick a recent place, or drop a pin on the map. In the Path Map, a pin slides to the nearest spot you can walk. You get up to four routes, each named for what it trades: Fastest, Balanced, Less outside and Most indoor. Each shows its time, its distance, how much of it is indoors, the buildings it passes through and the floors it climbs. Tap one to see it on the map.
+A tracer reads the line work in the university's floor plans, fits each floor to the building's mapped outline, finds stairs by their rows of treads, and straightens the walls. A person chooses which spaces are halls.
 
-<p align="center">
-  <img src="docs/media/readme/route-choices.png" width="860" alt="The three routes from SLC to E5: Fastest, 7 minutes and 20% inside; Balanced, 8 minutes and 45%; Most indoor, 11 minutes and 100%">
-</p>
+What comes out is checked before it ships. The compiler stops if a hall leaves its building, if a route crosses something solid, or if a path meets the creek with no bridge.
 
-Every floor is its own part of the graph, joined by stairs, so a route knows where it climbs and counts the time it takes. Each route it offers is the best one for some trade between minutes and minutes outside, so no route on the list is beaten on both.
+### Routes worth choosing between
 
-## Walk the route with your thumb
+<p><img src="docs/media/readme/routes.webp" width="100%" alt="Three routes from the Student Life Centre to Engineering 5 over the Path Map: 7 minutes and 20% inside, 8 minutes and 45% inside, and 11 minutes and all inside. Dashes show where they're outside."></p>
 
-<p align="center">
-  <img src="docs/media/readme/navigation.gif" width="860" alt="Navigating from SLC to E5: dragging along the route indoors, looking around, then the Street Map fading in for the stretch outside">
-</p>
+Every floor is its own part of one walking graph, joined to the next by stairs that cost time to climb. The router searches it again and again, making a minute outside count for more each time, then drops any route that another beats on both time and shelter. From the SLC to E5, that leaves these three. Dashes are outside. [How routes are found →](docs/adr/003-routing.md)
 
-Start a route and the map flies to its beginning, where a Canada goose waits on a dotted line. Drag down to walk forward and up to go back, and flick to cover ground. The camera turns through every corner by itself. Drag sideways to look around and it swings back when you let go, and pinch to zoom from 90 to 600 m. Where the route takes the stairs, the building opens at the next floor, and where it goes outside for 12 m or more, the buildings close up around you, and open again at the next door.
+### A camera on your thumb
 
-<p align="center">
-  <img src="docs/media/readme/navigation-guide.png" width="860" alt="Navigation, annotated: the goose-to-flag progress bar, the dotted route, the arrival time, and the Street Map outdoors">
-</p>
+A drag moves you along the route, and the camera follows a rounded copy of it, so corners don't jerk. While the Path Map covers the screen, MapKit is put to sleep, which leaves the GPU to the campus. It wakes 60 m before the route goes outside. [How navigation moves →](docs/adr/004-navigation.md)
 
-Indoors, GPS is often 10 to 30 m out and can't tell one floor from another, so the walk is yours to drive rather than a blue dot to chase.
+## Run it
 
-## Under the hood
-
-<p align="center">
-  <img src="docs/media/readme/pipeline.png" width="860" alt="From map data to the app: OpenStreetMap and hand-curated lines, a Python compiler, one campus bundle and walking graph, and the Swift package and app">
-</p>
-
-- **One camera, measured.** MapKit owns the camera in both modes. A model fitted to MapKit's own projection predicts where every point lands on screen with an RMS error of 0.00003 pt on an iPhone 12, so the campus sits exactly over Apple's map, and keeps up with it to 0.4 pt while panning ([ADR-001](docs/adr/001-camera-architecture.md)).
-- **A campus drawn from scratch.** A Metal renderer draws the 3D campus from MapKit's camera, in step with the labels and routes over it. The meshes are compiled from map data, and windows, bricks and floor tiles are drawn in the shader, so a wall is two triangles however many windows it has ([ADR-005](docs/adr/005-3d-campus.md)).
-- **Routing that knows about floors.** Dijkstra over one graph: the halls of every floor, the stairs and bridges between them, and OpenStreetMap footpaths, joined at the doors. A sweep over how much a minute outside is worth finds the routes worth offering ([ADR-003](docs/adr/003-routing.md)).
-- **Navigation that lets MapKit rest.** All motion lives in a rig of plain values with its own tests. While the Path Map covers the screen, MapKit is hidden and left alone, and it wakes 60 m before a stretch outside. That turned hitches of up to 383 ms into a few single dropped frames ([ADR-004](docs/adr/004-navigation.md)).
-
-<p align="center">
-  <img src="docs/media/readme/performance.png" width="860" alt="Measured on an iPhone 12: camera error 0.00003 pt, 0.4 pt between the 3D campus and Apple's map in a fast pan, 8.7 ms of GPU time a frame, 1 ms of the app's own work a frame">
-</p>
-
-## Running it yourself
-
-You'll need Xcode 27 (iOS 26 SDK or newer), [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and Python 3.12+ with [uv](https://docs.astral.sh/uv/) for the data tools.
+You'll need Xcode 27, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-make project       # generate WatPath.xcodeproj from project.yml
-make data          # compile data/ into build/CampusBundle
-make plans         # trace the halls again, if you have the floor plans in data/private
-make sim           # build and run in the Simulator
-make test          # Python and Swift unit tests
-make uitest        # UI flow tests in the Simulator
-make demo          # record the tour and cut docs/media/demo.mp4 and demo.gif
-make readme-media  # record the feature clips and draw this README's images
+git clone https://github.com/yutoc05/watpath
+cd watpath
+make sim       # compile the campus and open the app in the Simulator
+make device    # or on a connected iPhone
+make test      # the Python and Swift tests
 ```
 
-### On an iPhone, with a free Apple ID
+`make device` works with a free Apple ID. Copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put your team ID in it. The first time, trust the certificate on the phone in **Settings → General → VPN & Device Management**. Apps signed this way stop opening after 7 days, until you run it again.
 
-1. Run `make project` and open `WatPath.xcodeproj`.
-2. In the WatPath target, go to **Signing & Capabilities** and pick your Personal Team.
-3. Copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put your team ID
-   in it, so regenerating the project keeps it.
-4. Run `make device`. On the first launch, trust the developer certificate on the phone:
-   **Settings → General → VPN & Device Management**.
+Where things are:
 
-> [!IMPORTANT]
-> Free provisioning runs out after 7 days. Run `make device` again to re-sign.
+- [`App/`](App): the iOS app
+- [`Packages/WatPathKit/`](Packages/WatPathKit): geometry, search, routing and the renderer, as a Swift package
+- [`data/`](data): the campus itself, from doors and floors to brick colors and stories
+- [`tools/`](tools): importers, the floor plan tracer, the compiler, and what made the pictures on this page
+- [`docs/`](docs): [the plan](docs/PLAN.md), decision records, and [what's mapped](docs/coverage.md)
 
-## Repository map
+## Credits
 
-| Path | Contents |
-|---|---|
-| `App/` | The iOS app: SwiftUI shell, the map in both modes, and the overlay of labels, doors and routes |
-| `Packages/WatPathKit/` | Platform-independent modules: `CampusGeo` (map projection, camera model, geometry), `CampusModel` (bundle types), `CampusSearch` (offline search, recents), `Routing` (walking graph, route search, directions flow, navigation), and `CampusScene` (the 3D campus and its Metal renderer) |
-| `AppUITests/` | UI flow tests, and the scripted tours behind the demo and the clips above |
-| `data/` | Map source data: hand-curated `campus/` and generated `osm/` |
-| `tools/` | OSM importers, map and 3D scene compiler, `floor_plans/` for tracing halls from floor plans, `scene_preview/` for drawing the scene on a Mac, `pan_lag/` for measuring how well it keeps up with Apple's map, build and run scripts, and `demo/`, which records the tours and makes the video, clips and images |
-| `design/` | The app icon, and in `readme/` the pages this README's images are drawn from |
-| `docs/` | Plan, decision records, generated coverage report, survey checklist, and `media/` |
+Building shapes, doors, paths and streets are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans with Plant Operations' permission, and the plans themselves aren't included.
 
-## Stack
+Entrance photos are from Wikimedia Commons and Mapillary, under the open licences listed in [`credits.json`](data/photos/credits.json). The stories are retold from the sources in [`facts.json`](data/campus/facts.json).
 
-| Layer | |
-|---|---|
-| App | Swift 6 with strict concurrency, SwiftUI, MapKit, Metal, Core Animation |
-| Core logic | A Swift package, on Foundation alone apart from the renderer, tested with Swift Testing on macOS and Linux |
-| Map data | Python, shapely, OpenCV and pytest, run with uv |
-| UI tests and media | XCUITest, `simctl`, ffmpeg, headless Chrome |
-| CI | GitHub Actions |
-
-## What's next
-
-- [x] Street Map, search and place cards
-- [x] Path Map and the x-ray switch
-- [x] Floor-aware routing and the route list
-- [x] Scrub navigation
-- [x] App icon, colors and the demo
-- [x] The 3D campus, outside and in
-- [x] Every floor and stair traced from floor plans, with a floor picker
-- [ ] Check every door and connection on site
-- [ ] Haptics and finishing animations
-- [ ] Empty, error and permission states, and onboarding
-- [ ] An accessibility audit and a performance pass
-- [ ] The links through M4, when it opens in 2027
-
-## Further reading
-
-- [docs/PLAN.md](docs/PLAN.md): the plan, the scope and every decision so far
-- [ADR-001](docs/adr/001-camera-architecture.md): the shared camera
-- [ADR-003](docs/adr/003-routing.md): how routes are found
-- [ADR-004](docs/adr/004-navigation.md): how navigation moves
-- [ADR-005](docs/adr/005-3d-campus.md): how the 3D campus is drawn
-- [docs/coverage.md](docs/coverage.md): what's mapped, building by building
-- [docs/survey.md](docs/survey.md): the checklist for checking it on site
-
-## Map data
-
-Building shapes, entrances, footpaths, grounds and most indoor rooms come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans, with Plant Operations' permission. The plans themselves aren't included.
-
-The photos of entrances are from [Wikimedia Commons](https://commons.wikimedia.org) and [Mapillary](https://www.mapillary.com), cropped, with a few dark ones lightened. Each keeps its own open licence, listed with who took it in [`data/photos/credits.json`](data/photos/credits.json).
-
-The stories on the place cards are retold in our own words, mostly from the university's own histories. Each links to its source, listed in [`data/campus/facts.json`](data/campus/facts.json).
+WatPath is an independent student project, not an official University of Waterloo app.

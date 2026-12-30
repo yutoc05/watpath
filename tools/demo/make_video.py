@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
 """Turns the walkthrough that record.py captured into the demo video.
 
-Cuts the Simulator recording at the scenes DemoTour marked, sets it in a phone frame on
-the WatPath stage with a caption for each feature, and opens and closes on the intro
-(intro.html). Pages are drawn by render.mjs in headless Chrome; ffmpeg does the rest.
+It opens on a flight over the campus, drawn by the app's own renderer. Then come the scenes
+DemoTour marked in the Simulator recording, in a phone with a caption beside it, and last the
+app's icon (ending.html). Pages are drawn by render.mjs in headless Chrome; ffmpeg does the rest.
 
-    tools/demo/make_video.py [--tagline "Every bridge. Every tunnel."] [--out docs/media/demo.mp4] [--gif docs/media/demo.gif]
-
-The GIF is the README's preview: GitHub plays animated images inline, but not videos
-committed to the repository.
+    tools/demo/make_video.py [--out docs/media/demo.mp4]
 """
 import argparse
-import json
 import pathlib
 import shutil
 import subprocess
 import urllib.parse
 
-REPO = pathlib.Path(__file__).resolve().parents[2]
-TOOLS = REPO / "tools/demo"
-WORK = REPO / "build/demo"
+from common import DEMO as WORK, TOOLS, draw_campus, duration, ease, ffmpeg, run, scene_times, steady
+
 FPS = 60
 SIZE = (1920, 1080)
 # Where the screen sits on stage.html, which draws the frame around it.
@@ -28,38 +23,32 @@ FADE = 0.35
 
 # (from scene, seconds after it, to scene, seconds after it, caption)
 SEGMENTS = [
-    ("street", -2.0, "search", 0.0, "street"),
-    ("search", 0.0, "card", 0.0, "search"),
-    ("card", 0.0, "pathMap", 0.0, "search"),
+    ("street", -1.0, "search", 0.0, "street"),
+    ("search", 0.0, "card", 1.6, "search"),
+    ("card", 1.6, "pathMap", 0.0, "story"),
     ("pathMap", 0.0, "directions", 0.0, "path"),
-    ("directions", 0.0, "pinPlaced", 0.0, "directions"),
-    ("pinPlaced", 0.0, "routes", 0.0, "directions"),
+    ("directions", 0.0, "routes", 0.0, "directions"),
     ("routes", 0.0, "navigation", 0.0, "routes"),
-    ("navigation", 0.0, "arrived", 2.0, "navigation"),
-    # Tapping Done waits for the app to settle, so skip to just before the tap lands.
-    ("done", -0.8, "done", 1.4, "navigation"),
+    ("navigation", 0.0, "arrived", 1.8, "navigation"),
 ]
 CAPTIONS = {
-    "street": ("Street Map", "Every building and entrance on campus."),
-    "search": ("Search", "Look up any building by its code or name."),
-    "path": ("Path Map", "See through to every corridor, bridge and tunnel."),
-    "directions": ("Directions", "Drop a pin where you are, inside any building."),
-    "routes": ("Routes", "Take the fastest way, or the one that stays inside."),
-    "navigation": ("Navigation", "Drag to walk the route. Swipe to look around."),
+    "street": ("The campus in 3D", "Drawn from scratch, building by building."),
+    "search": ("Search for a room", "Or a code, a nickname, or what\u2019s inside."),
+    "story": ("Read a story", "Place cards end with a bit of campus history."),
+    "path": ("Look inside", "The same view, cut open and shown floor by floor."),
+    "directions": ("Get directions", "From a search, a pin, or where you are."),
+    "routes": ("Pick how much is outside", "Seven minutes, or eleven without a coat."),
+    "navigation": ("Drag to walk it", "The camera takes the turns, stairs and doors."),
 }
 # The tour waits on the app between steps, so stretches where nothing moves are cut down
 # to HOLD seconds, or longer where there's something to read: a stillness that takes in
 # one of these scenes or starts within a second of it. LEAD is kept before the next move.
-HOLD = 1.1
-LONGER_HOLDS = {"street": 2.6, "card": 2.0, "routes": 2.2, "arrived": 1.6}
+HOLD = 0.7
+LONGER_HOLDS = {"street": 1.6, "card": 1.6, "story": 2.3, "routes": 2.0, "arrived": 1.6}
 LEAD = 0.3
-INTRO_HOLD = 0.6
-OUTRO = 3.0
+FLIGHT = 7.2
+OUTRO_HOLD = 1.4
 CROSSFADE = 0.5
-
-
-def run(*args):
-    subprocess.run([str(a) for a in args], check=True)
 
 
 def render(url, out, *extra):
@@ -69,35 +58,6 @@ def render(url, out, *extra):
 def page(name, **query):
     url = (TOOLS / name).as_uri()
     return f"{url}?{urllib.parse.urlencode(query)}" if query else url
-
-
-def ffmpeg(*args):
-    run("ffmpeg", "-loglevel", "error", "-y", *args)
-
-
-def duration(path):
-    return float(subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-        check=True, capture_output=True, text=True,
-    ).stdout)
-
-
-def scene_times():
-    started = json.loads((WORK / "recording.json").read_text())["started"]
-    return {scene["name"]: scene["time"] - started for scene in json.loads((WORK / "scenes.json").read_text())}
-
-
-def steady():
-    """The recording at the phone's size and a steady frame rate, on its true clock.
-
-    The Simulator writes a frame only when the screen changes, and its presentation times
-    are slightly out of order, so ffmpeg would otherwise fall back on decode times, which
-    run about four seconds behind. +igndts makes it keep the presentation times."""
-    clip = WORK / "steady.mp4"
-    ffmpeg("-fflags", "+igndts", "-i", WORK / "raw.mov",
-           "-vf", f"fps={FPS},scale={PHONE['width']}:{PHONE['height']}:flags=lanczos,format=yuv420p",
-           "-c:v", "libx264", "-crf", "10", "-preset", "fast", clip)
-    return clip
 
 
 def stills(clip, start, end):
@@ -114,7 +74,7 @@ def stills(clip, start, end):
 
 def cut_phone(times):
     """The recording's scenes back to back, at the phone's size, and each caption's span."""
-    clip = steady()
+    clip = steady(WORK / "steady.mp4", PHONE["width"], PHONE["height"], FPS)
     ranges = [(times[a] + da, times[b] + db, caption) for a, da, b, db, caption in SEGMENTS]
     removed = []
     for still_start, still_end in stills(clip, ranges[0][0], ranges[-1][1]):
@@ -188,57 +148,63 @@ def compose_main(phone, spans, stage, mask, captions):
     return main
 
 
-def intro_and_outro(tagline):
-    frames = WORK / "intro"
+def flight():
+    """Coming down over the campus as the cut comes down through its buildings."""
+    frames = WORK / "flight"
     shutil.rmtree(frames, ignore_errors=True)
-    render(page("intro.html", tagline=tagline), frames, "--frames", FPS)
-    last = sorted(frames.glob("frame-*.png"))[-1]
-    intro = WORK / "intro.mp4"
+    count = round(FLIGHT * FPS)
+
+    def view(i):
+        t = i / (count - 1)
+        near = ease(t * 0.9 + 0.05)
+
+        def along(a, b):
+            return a + (b - a) * near
+
+        reveal = ease((t * FLIGHT - 3.0) / 1.5)
+        return (f"{along(43.4704, 43.4712):.6f},{along(-80.5440, -80.5432):.6f},{along(1150, 520):.2f},"
+                f"{along(-14, 22):.3f},{along(62, 57):.3f},{reveal:.4f}")
+
+    draw_campus(frames, SIZE, {f"frame-{i:04}": view(i) for i in range(count)})
+    clip = WORK / "flight.mp4"
+    ffmpeg("-framerate", FPS, "-i", frames / "frame-%04d.png", "-vf", f"scale={SIZE[0]}:{SIZE[1]}:flags=lanczos,format=yuv420p",
+           "-c:v", "libx264", "-crf", "12", "-preset", "medium", clip)
+    return clip
+
+
+def outro(tagline):
+    frames = WORK / "outro"
+    shutil.rmtree(frames, ignore_errors=True)
+    render(page("ending.html", tagline=tagline), frames, "--frames", FPS)
+    clip = WORK / "outro.mp4"
     ffmpeg("-framerate", FPS, "-i", frames / "frame-%04d.png",
-           "-vf", f"tpad=stop_mode=clone:stop_duration={INTRO_HOLD},format=yuv420p",
-           "-c:v", "libx264", "-crf", "12", "-preset", "medium", intro)
-    outro = WORK / "outro.mp4"
-    ffmpeg("-loop", "1", "-framerate", FPS, "-t", OUTRO, "-i", last,
-           "-vf", "format=yuv420p", "-c:v", "libx264", "-crf", "12", "-preset", "medium", outro)
-    return intro, outro
+           "-vf", f"tpad=stop_mode=clone:stop_duration={OUTRO_HOLD},format=yuv420p",
+           "-c:v", "libx264", "-crf", "12", "-preset", "medium", clip)
+    return clip
 
 
-def finish(intro, main, outro, out):
-    a, b = duration(intro), duration(main)
+def finish(opening, main, ending, out):
+    a, b = duration(opening), duration(main)
     graph = (
         f"[0:v]settb=AVTB,fps={FPS}[i];[1:v]settb=AVTB,fps={FPS}[m];[2:v]settb=AVTB,fps={FPS}[o];"
         f"[i][m]xfade=transition=fade:duration={CROSSFADE}:offset={a - CROSSFADE:.3f}[im];"
         f"[im][o]xfade=transition=fade:duration={CROSSFADE}:offset={a + b - 2 * CROSSFADE:.3f},format=yuv420p[out]"
     )
     out.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg("-i", intro, "-i", main, "-i", outro, "-filter_complex", graph, "-map", "[out]",
-           "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-profile:v", "high", "-pix_fmt", "yuv420p",
+    ffmpeg("-i", opening, "-i", main, "-i", ending, "-filter_complex", graph, "-map", "[out]",
+           "-c:v", "libx264", "-preset", "slow", "-crf", "23", "-profile:v", "high", "-pix_fmt", "yuv420p",
            "-movflags", "+faststart", "-an", out)
-
-
-def make_gif(video, gif):
-    """A 10 fps copy at the width the README shows it, to keep it small enough to load there."""
-    gif.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg("-i", video, "-vf", "fps=10,scale=860:-1:flags=lanczos,split[a][b];"
-           "[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
-           "-loop", "0", gif)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--tagline", default="Every bridge. Every tunnel.")
+    parser.add_argument("--tagline", default="See inside Waterloo.")
     parser.add_argument("--out", type=pathlib.Path, default=WORK / "watpath-demo.mp4")
-    parser.add_argument("--gif", type=pathlib.Path, help="also write the README's animated preview here")
     args = parser.parse_args()
     phone, spans = cut_phone(scene_times())
     stage, mask, captions = stage_and_captions(spans)
-    main_clip = compose_main(phone, spans, stage, mask, captions)
-    intro, outro = intro_and_outro(args.tagline)
-    finish(intro, main_clip, outro, args.out.resolve())
+    finish(flight(), compose_main(phone, spans, stage, mask, captions), outro(args.tagline), args.out.resolve())
     print(f"{args.out}: {duration(args.out):.1f} s, {args.out.stat().st_size / 1e6:.1f} MB")
-    if args.gif:
-        make_gif(args.out.resolve(), args.gif.resolve())
-        print(f"{args.gif}: {args.gif.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

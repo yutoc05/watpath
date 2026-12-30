@@ -1,6 +1,6 @@
 # WatPath: Project Plan
 
-*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 165 floors traced from floor plans, joined by stairs. On an iPhone 12 it's close to 60 fps. Next are the rest of polish and the door survey · Last updated 2026-12-29*
+*Status: version 1.0. Street Map, Path Map, search, routing and scrub navigation work, over a 3D campus with every building's own exterior and 165 floors traced from floor plans. Next is the door survey · Last updated 2026-12-29*
 
 WatPath is an iPhone app for getting around the University of Waterloo main campus while staying indoors. It's closely modeled on *Toronto PATH Navigation* (Area 43 Labs). It has two map modes that share one camera, so switching between them feels like x-ray vision:
 
@@ -62,7 +62,7 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] Laurel Creek runs through campus between its banks, with every bridge over it drawn the way it really looks.
 - [x] The map moves to a picked place at once, and a finger on it takes over at any point on the way.
 - [x] Canada geese, somewhere else every time the app is opened: one looking out over campus from the corner of a roof, and a few small flocks on lawns and ponds, with one goose among them that has only one leg.
-- [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading).
+- [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading). When location isn't allowed, that button says so and offers Settings.
 - [x] Door markers, only where they're useful: within 300 to 400 m of the camera, and only those it can see, so none shows through a building. One look for every way in, a white door on black, and gold for the one that's picked. The doors of a selected building show from further off. Doors that only lead out aren't marked: they're on their building's card, and marked once picked there.
 - [x] Tapping a door opens a place card with its name, building, floor, whether it's step-free, and photos with their credits. Whatever isn't known is left out.
 - [x] Tapping a building opens its place card: name, code, aliases, every floor, its entrances, the doors that are only exits, and "Did you know?", a few things about it that most students haven't heard. Each fact links to the page it's from. A place nobody has written anything reliable about has none.
@@ -90,7 +90,8 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] One tap switches modes with a cross-fade of ≤ 250 ms. **The camera does not move.**
 
 ### 3.4 Search (both modes)
-- [x] A top search bar. Results come from our own index (buildings with aliases like "Dana Porter" → DP, "E7" → PSE and "Davis Centre" → DC, and doors), merged with Apple's `MKLocalSearchCompleter` results for anything else.
+- [x] A top search bar. Results come from our own index (buildings with aliases like "Dana Porter" → DP, "E7" → PSE and "Davis Centre" → DC, and doors), merged with Apple's `MKLocalSearchCompleter` results for anything else within about 15 km.
+- [x] A room number finds its building ("MC 4045"), without saying which floor it's on, since the plans' room numbers haven't been read. So does what's inside a building, like the gym or co-op (`within` in the inventory).
 - [x] Ranking tolerates typos (prefix, token and edit-distance scoring).
 - [x] **Popular Locations** (curated) and **Recent** places (saved on the phone, newest first, de-duplicated).
 - [x] The keyboard drops the moment you leave the search, by any route, rather than after the panel slides away.
@@ -120,8 +121,8 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 ### 3.7 Look and demo
 - [x] The app icon is a hallway that turns three corners, which makes a W, and ends in the head of a Canada goose, in white and the University's gold on black. Its source is `design/app-icon.svg`. It was picked on 2026-12-29. The wordmark is in Quicksand.
 - [x] The University of Waterloo's [own colors](https://uwaterloo.ca/brand/how-express-our-brand/colour). Gold and black mark the way: the picked route, the main buttons, the progress bar, doors, bridges and stairs. Each building's floors on the Path Map are in its faculty's or college's colors, toned down to a quarter of their vibrancy (`vibrancy` in `looks.json`) so the route stands out, and so are its icons in lists, its floor picker and its label while navigating. What the whole university shares is gold and gray, tunnels are pale gray, and the pin, the End button and your location keep the colors iOS gives them.
-- [x] A short demo video in the README, shown as a GIF that links to the MP4. A UI test (`AppUITests/DemoTour.swift`) plays the tour while the Simulator records, and `tools/demo` cuts it, trims the waits and adds the intro and captions (`make demo`). Debug builds draw a circle under each finger when launched with `-showTouches`, so the recording shows the gestures.
-- [x] README clips and images (`make readme-media`), in `docs/media/readme`. A second tour (`DemoTour.testFeatures`) records the x-ray switch in 3D, a search with a typo, the three routes from SLC to E5 and a walk with an outdoor stretch. `tools/demo/make_readme_media.py` cuts one GIF per feature, each beside its steps on a stage, and renders the designed images from `design/readme`: the hero, the whole network, the route choices, an annotated navigation screen, the build pipeline and the measured numbers. The network and the routes are drawn from the compiled bundle and the real router (`RoutingTests/ReadmeRoutes`), so rerunning it keeps them true.
+- [x] One recorded tour (`make demo`). A UI test (`AppUITests/DemoTour.swift`) finds a room in E5, looks around the building and walks there from the SLC while the Simulator records. `tools/demo/make_video.py` trims the waits and adds a flight over campus, captions and the icon at the end. Debug builds draw a circle under each finger when launched with `-showTouches`, so the recording shows the gestures.
+- [x] The README's pictures (`make readme-media`), in `docs/media/readme`. The wide ones are drawn by the app's own renderer, through `tools/scene_preview`, and the phones are cut from the tour. The routes from SLC to E5 come from the real router (`RoutingTests/ReadmeRoutes`), so rerunning it keeps them true.
 
 ## 4. Architecture
 
@@ -202,7 +203,7 @@ Hand-authored and generated files are kept apart, so re-importing from OSM never
 ```
 data/
   campus/campus.json        # map origin, the boundary the 3D campus ends at, and what's left out inside it
-  campus/inventory.json     # in-scope buildings: code, names, aliases, priority, OSM match, floors, label
+  campus/inventory.json     # in-scope buildings: code, names, aliases, what's inside, priority, OSM match, floors, label
   campus/popular.json       # curated Popular Locations
   campus/facts.json         # what the cards tell about a building, and the page each fact is from
   campus/doors.json         # hand edits to doors, plus doors OSM lacks
@@ -229,7 +230,7 @@ data/
 
 ### 5.3 Map compiler (`tools/compiler`, Python + pytest)
 
-`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, names each door after the hall it's on, attaches `lines.geojson` to connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors and their heights (`floors.py`, `heights.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), makes the walls inside plain and opens them wherever people walk (`open_floor.py`, `smooth.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) and the city around it (`scene_beyond.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac (`--wide` for landscape).
+`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, names each door after the hall it's on, attaches `lines.geojson` to connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors and their heights (`floors.py`, `heights.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), makes the walls inside plain and opens them wherever people walk (`open_floor.py`, `smooth.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) and the city around it (`scene_beyond.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac (`--size 900x470` for a wide one).
 
 It also writes two generated docs: `docs/coverage.md`, each building's progress and what routing can't reach yet, and `docs/survey.md`, the checklist of every unverified door and connection, with map links.
 
@@ -297,8 +298,8 @@ watpath/
   tools/osm_import/      # OSM importer + tests
   tools/floor_plans/     # traces halls from floor plans + tests
   tools/pan_lag/         # measures how far the campus trails Apple's map in a recording
-  tools/demo/            # records the tours; cuts the demo video and the README's clips and images
-  design/                # app icon source; readme/ holds the pages the README's images are drawn from
+  tools/demo/            # records the tour, cuts the demo video and makes the README's pictures
+  design/                # app icon source
   docs/                  # this plan, decision records, generated coverage and survey, media
   Makefile               # make project · data · plans · test · uitest · sim · device · demo · readme-media
 ```
@@ -318,8 +319,8 @@ watpath/
 | **Routing** ✅ | Footpaths, graph, `Routing` package and tests, DirectionsFlow, both origin flows, route list | Any door or building to any other gives plausible, distinct routes with correct metrics |
 | **Survey** | Tier 1 for all 64 (`docs/survey.md`), then line fixes. Runs alongside the rest, on site | Every door and connection verified |
 | **Navigation** ✅ | Scrub gesture and momentum, camera rig, dotted route, progress bar, ETA card, arrival | 60 fps scrub along a route through 3 or more buildings: **app complete end-to-end** |
-| **3D campus** | ✅ Every exterior, every floor, stairs, the floor picker, and navigation that changes floors. Measured on the phone. Still to do: the last late frames, new demo video and README clips | 60 fps on iPhone 12 |
-| **Polish** | ✅ App icon, colors and demo video. Still to do: animations, haptics, empty/error/permission states, onboarding, accessibility audit, performance pass | No known crashes; meets the performance budget; demo video recorded |
+| **3D campus** | ✅ Every exterior, every floor, stairs, the floor picker, and navigation that changes floors. Measured on the phone. Still to do: the last late frames | 60 fps on iPhone 12 |
+| **Polish** | ✅ App icon, colors, demo video, large text, and what shows when there's nothing to find, no route or no location. Still to do: haptics, onboarding, a full accessibility audit | No known crashes; meets the performance budget; demo video recorded |
 
 ## 10. Risks
 

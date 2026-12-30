@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- WatPath app icon: a hallway that turns three corners, which makes a W, and ends in the head of
+     a Canada goose. White and the University of Waterloo's gold on black. Its corners are rounded here, as iOS does on a phone. -->
+<defs><clipPath id="goose"><path d="M630 608L692 549.65V240C692 182 738 136 796 136H804C822 136 838 143 851 156L892 197L974 240V262H866C829 262 800 291 800 328V684L630 844Z"/></clipPath></defs>
+<rect width="1024" height="1024" rx="230" fill="#111111"/>
+<g transform="translate(512 512) scale(0.8102) translate(-552 -486)">
+<g fill="#FFFFFF" stroke="#FFFFFF"><path d="M120 448L290 608V844L120 684Z"/><path d="M460 448L630 608V844L460 684Z"/></g>
+<g fill="#EAAB00"><path d="M290 608L460 448V684L290 844Z"/><path d="M630 608L692 549.65V240C692 182 738 136 796 136H804C822 136 838 143 851 156L892 197L974 240V262H866C829 262 800 291 800 328V684L630 844Z"/></g>
+<path d="M738 182L900 334.5V420.5L738 268Z" fill="#FFFFFF" clip-path="url(#goose)"/>
+</g>
+</svg>

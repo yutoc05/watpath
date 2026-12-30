@@ -5,7 +5,7 @@ import Testing
 
 @testable import Routing
 
-/// Writes the routes from SLC to E5 as JSON for the README's route banner
+/// Writes the routes from SLC to E5 as JSON for the README's picture of them
 /// (tools/demo/make_readme_media.py). It isn't a check: it runs only when README_ROUTES
 /// names the file to write.
 struct ReadmeRoutes {
@@ -32,6 +32,7 @@ struct ReadmeRoutes {
                 "inside": route.insideLength,
                 "outside": route.outsideLength,
                 "buildings": route.buildings,
+                "floors": route.mainFloors,
                 "spans": spans,
             ])
         }
