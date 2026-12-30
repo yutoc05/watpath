@@ -37,7 +37,7 @@ final class CampusOverlayView: UIView {
     private static let doorTapRadius = 22.0
 
     /// What the map looks like now.
-    struct Frame {
+    struct Frame: Equatable {
         var projector: PinholeProjector
         /// The camera's, in meters.
         var distance: Double
@@ -52,6 +52,18 @@ final class CampusOverlayView: UIView {
         /// The floors it runs between, and nil outdoors.
         var from: WalkGraph.Level?
         var to: WalkGraph.Level?
+    }
+
+    /// Everything that decides where things go on screen, for telling when nothing has to move.
+    private struct Layout: Equatable {
+        var frame: Frame
+        var bounds: CGRect
+        var selection: Place?
+        var userLocation: GeoCoordinate?
+        var accuracy: Double?
+        var hidesDoors: Bool
+        /// Counts the changes to the routes and the badges.
+        var contents: Int
     }
 
     private struct BuildingLabel {
@@ -106,6 +118,10 @@ final class CampusOverlayView: UIView {
     private var badges: [FloorBadge] = []
     private var doorMarkers: [DoorMarker] = []
     private var lastUpdate: CFTimeInterval?
+    private var shownLayout: Layout?
+    private var contents = 0
+    /// Whether any door is partway through appearing or going.
+    private var doorsAreFading = false
     private let alternativeRoutesEdge = CAShapeLayer()
     private let alternativeRoutes = CAShapeLayer()
     private let selectedRouteEdge = CAShapeLayer()
@@ -176,6 +192,7 @@ final class CampusOverlayView: UIView {
 
     /// The routes to draw: the picked one over the others.
     func show(route: Route?, alternatives: [Route], plane: MapPlane) {
+        contents += 1
         func place(_ point: RoutePoint) -> SIMD3<Double> { SIMD3(plane.planar(point.coordinate), point.height) }
         selectedLines = route?.spans.filter { $0.points.count > 1 }.map { span in
             RouteLine(points: span.points.map(place), from: span.from, to: span.to)
@@ -187,13 +204,23 @@ final class CampusOverlayView: UIView {
         }
     }
 
-    /// Repositions everything for the current camera. `height` gives how high part of a
+    /// Repositions everything for the current camera, if anything has changed. `height` gives how high part of a
     /// building stands now, `standing` how high the floor showing at a spot on the map is, and
     /// `isHidden` whether a building is in front of a spot on the ground.
     func update(
         _ frame: Frame, plane: MapPlane, selection: Place?, userLocation: CLLocation?,
         height: (String, Int) -> Double, standing: (SIMD2<Double>) -> Double, isHidden: (SIMD2<Double>) -> Bool
     ) {
+        let now = CACurrentMediaTime(), step = min(now - (lastUpdate ?? 0), 0.1) / Self.doorSeconds
+        lastUpdate = now
+        let layout = Layout(
+            frame: frame, bounds: bounds, selection: selection,
+            userLocation: userLocation.map { GeoCoordinate($0.coordinate) }, accuracy: userLocation?.horizontalAccuracy,
+            hidesDoors: hidesDoors, contents: contents
+        )
+        guard layout != shownLayout || doorsAreFading else { return }
+        shownLayout = layout
+
         let projector = frame.projector, distance = frame.distance, reveal = frame.reveal
         let cutaway = reveal > 0.5 ? frame.cutaway : nil
         let selectedBuilding: String? = if case .campus(.building(let code)) = selection { code } else { nil }
@@ -300,9 +327,8 @@ final class CampusOverlayView: UIView {
 
         // Doors last: like Apple Maps' markers, they give way to labels and to each other. Only ways in
         // show, since those are what anyone looks for, and each is a way out as well.
-        let now = CACurrentMediaTime(), step = min(now - (lastUpdate ?? 0), 0.1) / Self.doorSeconds
-        lastUpdate = now
         let showDoors = selectedLines.isEmpty && !hidesDoors
+        doorsAreFading = false
         for index in doorMarkers.indices where doorMarkers[index].door.id != selectedDoor {
             let marker = doorMarkers[index]
             let isPicked = marker.door.building == selectedBuilding
@@ -319,6 +345,7 @@ final class CampusOverlayView: UIView {
             }
             let presence = shows ? min(marker.presence + step, 1) : max(marker.presence - step, 0)
             doorMarkers[index].presence = presence
+            if presence != (shows ? 1 : 0) { doorsAreFading = true }
             marker.view.show(at: screen, presence: presence, size: min(max(nearness, 0), 1), isSelected: false)
         }
 
@@ -447,6 +474,7 @@ final class CampusOverlayView: UIView {
     /// Keeps only the badges of connections there's something to see of. Where two buildings touch,
     /// their halls run straight on into each other, and a badge would sit on nothing.
     func keepBadges(of drawn: Set<String>) {
+        contents += 1
         for badge in badges where !drawn.contains(badge.connection) { badge.view.removeFromSuperview() }
         badges.removeAll { !drawn.contains($0.connection) }
     }

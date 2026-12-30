@@ -46,7 +46,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private static let arrivalDistance = 400.0
     private static let controlsGap = 6.0
     /// Margin around a route shown whole, in points.
-    private static let routeMargin = CGSize(width: 64, height: 36)
+    private static let routeMargin = UIEdgeInsets(top: 60, left: 64, bottom: 36, right: 64)
     /// How close and how far to come when framing a route, in meters.
     private static let routeDistances = 180.0...3_000.0
     /// How many frames after MapKit reports a camera the street map is on screen as seen from
@@ -389,7 +389,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     /// Fits the picked route between the top of the map and the card, seen from above.
     private func frameSelectedRoute() {
         guard let preview = appliedRoutePreview, let route = preview.routes.first(where: { $0.id == preview.selected }) else { return }
-        let band = visibleBand.insetBy(dx: Self.routeMargin.width, dy: Self.routeMargin.height)
+        let band = visibleBand.inset(by: Self.routeMargin)
         guard band.height > 40, bounds.height > 0 else { return }
 
         // The route's extent along the screen's axes, which the heading turns.
@@ -405,7 +405,9 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let metersPerPoint = max((east - west) / Double(band.width), (north - south) / Double(band.height))
         let distance = metersPerPoint * Double(bounds.height) / (2 * model.altitudeScale * tan(model.verticalFieldOfView * .pi / 360))
         let clamped = min(max(distance, Self.routeDistances.lowerBound), Self.routeDistances.upperBound)
-        glide(to: camera(showing: plane.coordinate(fromPlanar: middle), distance: clamped, pitch: 0))
+        glide(to: cameraState(
+            drawing: SIMD3(middle, 0), at: SIMD2(Double(band.midX), Double(band.midY)), distance: clamped, heading: settledCamera.heading, pitch: 0
+        ))
     }
 
     // MARK: Path Map
@@ -672,7 +674,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let status = AppModel.NavigationStatus(
             place: pose.place,
             distanceRemaining: (pose.distanceRemaining / 10).rounded() * 10,
-            secondsRemaining: (pose.secondsRemaining / 15).rounded() * 15
+            // Rounded down, so it's still the same minute as in the list of routes.
+            secondsRemaining: (pose.secondsRemaining / 15).rounded(.down) * 15
         )
         guard status != reportedStatus || isAtEnd != reportedAtEnd else { return }
         reportedStatus = status

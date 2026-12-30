@@ -3,6 +3,9 @@ import SwiftUI
 /// "Choose on map": a pin fixed where the map keeps its center. The map moves; the pin doesn't.
 /// In the Street Map it can go anywhere. In the Path Map it finds somewhere to walk.
 struct LocationPickerOverlay: View {
+    /// How far up the button reaches, with a little room above it.
+    static let buttonClearance = 96.0
+
     let model: AppModel
     private let pinHeight = 44.0
 

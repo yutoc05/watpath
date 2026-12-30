@@ -43,12 +43,12 @@ def test_a_bridge_that_ends_outside_the_wall_is_met_straight_through_it():
 OUTLINES = {"AA": box(0, 0, 40, 20), "BB": box(60, 0, 100, 20), "CC": box(100.2, 0, 140, 20)}
 
 
-def joined(floors, bridges=(), mapped=(), links=(), stairs=(), ways=(), doors=()):
+def joined(floors, bridges=(), links=(), stairs=(), ways=(), doors=()):
     """Each floor's lines as one shape, by "AA 1", and the notes."""
     level = lambda name: tuple(name.split())
     ends = lambda joint: {**joint, "ends": tuple(level(end) for end in joint["ends"])}
     lines, notes = network(
-        {level(name): floor for name, floor in floors.items()}, OUTLINES, [LineString(m) for m in mapped],
+        {level(name): floor for name, floor in floors.items()}, OUTLINES,
         [ends(b) for b in bridges], [{"ends": (level(a), level(b))} for a, b in links], [ends(s) for s in stairs],
         {level(name): own for name, own in dict(ways).items()}, {level(name): own for name, own in dict(doors).items()},
     )
@@ -75,9 +75,9 @@ def test_halls_reach_the_stairs_on_both_floors():
     assert notes == []
 
 
-def test_linked_floors_meet_where_the_mapped_corridor_goes_through():
+def test_linked_floors_meet_where_their_halls_come_closest():
     floors = {"BB 1": hall(60, 100), "CC 1": hall(100.2, 140), "CC 2": hall(100.2, 140)}
-    walked, notes = joined(floors, mapped=[[(80, 10), (120, 10)]], links=[("BB 1", "CC 1")])
+    walked, notes = joined(floors, links=[("BB 1", "CC 1")])
     assert notes == []
     assert walked["BB 1"].distance(walked["CC 1"]) < 0.01
     assert walked["BB 1"].distance(walked["CC 2"]) > 0.5
@@ -90,13 +90,13 @@ def test_a_marked_way_joins_two_buildings():
     assert walked["BB 1"].distance(Point(63, 10)) < 0.1 and walked["CC 1"].distance(Point(137, 16)) < 0.1
 
 
-def test_a_marked_way_takes_the_place_of_the_mapped_corridor():
+def test_a_marked_way_takes_the_place_of_the_closest():
     halls = {"BB 1": hall(60, 100), "CC 1": hall(100.2, 140)}
-    corridor, way = [(80, 10), (120, 10)], [[(90, 9), (98, 4), (103, 4), (110, 9)]]
-    at = lambda **more: joined(halls, mapped=[corridor], links=[("BB 1", "CC 1")], **more)[0]["BB 1"]
-    assert at().distance(Point(100.1, 10)) < 0.2
-    marked = at(ways={"BB 1": way})
-    assert marked.distance(Point(100, 4)) < 0.2 and marked.distance(Point(100.1, 10)) > 0.7
+    way = [[(90, 9), (98, 4), (103, 4), (110, 9)]]
+    at = lambda **more: joined(halls, links=[("BB 1", "CC 1")], **more)[0]["BB 1"]
+    door, between = Point(100, 4), box(99.9, 8.5, 100.2, 11.5)
+    assert at().intersects(between) and at().distance(door) > 4
+    assert at(ways={"BB 1": way}).distance(door) < 0.2 and not at(ways={"BB 1": way}).intersects(between)
 
 
 def test_a_marked_way_joins_halls_of_one_floor():
@@ -124,7 +124,7 @@ def test_halls_that_open_into_each_other_are_joined_however_far_their_middles_ar
 def test_an_end_on_another_line_meets_it_even_without_a_shared_vertex():
     long = LineString([(0, 0), (30, 11)])
     spot = long.interpolate(0.37, normalized=True)
-    building = Building(("AA", "1"), OUTLINES["AA"], box(0, 0, 40, 20), box(0, 0, 0, 0), [long, LineString([spot, (spot.x, 18)])], [])
+    building = Building(("AA", "1"), OUTLINES["AA"], box(0, 0, 40, 20), box(0, 0, 0, 0), [long, LineString([spot, (spot.x, 18)])])
     assert sorted(round(p.y) for p in building.tips()) == [0, 11, 18]
 
 
@@ -181,7 +181,7 @@ def test_a_crossing_of_two_halls_stays_in_one_piece():
 
 
 def landings(shaft, *halls, lines=((1, 10), (39, 10))):
-    return Building(("AA", "1"), OUTLINES["AA"], unary_union(halls), shaft, [LineString(lines)], [])
+    return Building(("AA", "1"), OUTLINES["AA"], unary_union(halls), shaft, [LineString(lines)])
 
 
 def test_a_landing_of_its_own_gets_a_short_line_beside_the_stair():

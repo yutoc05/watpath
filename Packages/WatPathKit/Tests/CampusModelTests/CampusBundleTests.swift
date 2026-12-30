@@ -5,7 +5,7 @@ import Testing
 
 struct CampusBundleTests {
     let json = """
-    {"schemaVersion":13,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
+    {"schemaVersion":14,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
      "buildings":[{"code":"MC","name":"Mathematics & Computer","aliases":["Math & Computer"],"group":"core","priority":1,
        "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],"color":"#A2006E","facts":[{"text":"It wore a tie.","by":"A. Goose","source":"https://example.org/tie"}],
        "floors":[{"name":"B","title":"Basement","height":-9.0,"drawn":false},{"name":"1","title":"Floor 1","height":-4.8,"drawn":true},{"name":"2","title":"Floor 2","height":-0.6,"drawn":false},{"name":"3","title":"Floor 3","height":3.5,"drawn":true}],
@@ -91,7 +91,7 @@ struct CampusBundleTests {
     }
 
     @Test func rejectsOtherSchemaVersions() {
-        let old = json.replacingOccurrences(of: "\"schemaVersion\":13", with: "\"schemaVersion\":9")
+        let old = json.replacingOccurrences(of: "\"schemaVersion\":14", with: "\"schemaVersion\":9")
         #expect(throws: CampusBundle.LoadError.unsupportedSchema(9)) {
             try CampusBundle.decode(Data(old.utf8))
         }

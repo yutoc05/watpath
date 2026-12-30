@@ -40,6 +40,7 @@ struct HomeView: View {
         .overlay(alignment: .bottom) {
             if model.activity == .navigating {
                 NavigationCard(model: model)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -117,7 +118,16 @@ struct HomeView: View {
         }
         .padding(.horizontal, 2 * Self.barMargin)
         .padding(.top, Self.barMargin)
+        .padding(.bottom, bottomClearance)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Any bigger, and what's over the map would leave little of it. The cards and lists go on growing.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    /// How much of the bottom of the screen is taken, which the floor picker stops short of.
+    private var bottomClearance: Double {
+        if isShowingSheet.wrappedValue { return model.cardHeight + Self.barMargin }
+        return model.activity == .pickingLocation ? LocationPickerOverlay.buttonClearance : Self.barMargin
     }
 
     /// The building whose floors can be picked, if there's one in view with more than one.

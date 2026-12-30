@@ -105,11 +105,12 @@ final class NavigationFlowTests: XCTestCase {
     func testStartShowsTheRouteTheBarAndTheCard() {
         launch()
         openRoutes(to: ("slc", "Student Life Centre"), from: ("qnc", "Mike & Ophelia Lazaridis"))
+        let listed = app.buttons["route-0"].label.components(separatedBy: ", ").first { $0.hasSuffix(" min") }
         startRoute()
         XCTAssertEqual(progress, 0)
         XCTAssertTrue(app.buttons["endNavigation"].exists)
         XCTAssertTrue(app.staticTexts["navigationHeadline"].label.hasPrefix("Arrive "), app.staticTexts["navigationHeadline"].label)
-        XCTAssertTrue(app.staticTexts["navigationRemaining"].label.contains("min"))
+        XCTAssertEqual(app.staticTexts["navigationRemaining"].label.components(separatedBy: " · ").first, listed, "as long as the list said")
         XCTAssertTrue(place.contains("Lazaridis Quantum-Nano Centre, floor "), place)
         // Nothing else is left on the screen: no toggle, no route list.
         XCTAssertFalse(app.segmentedControls["mapModePicker"].exists)

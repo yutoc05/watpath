@@ -120,6 +120,12 @@ final class AppModel {
         locationManager.location.map { GeoCoordinate($0.coordinate) }
     }
 
+    /// Why there's no location, if there isn't.
+    var locationProblem: String? {
+        if [.denied, .restricted].contains(locationManager.authorizationStatus) { return "Turned off in Settings" }
+        return currentLocation == nil ? "Not available" : nil
+    }
+
     init(campus: CampusBundle, bundleURL: URL) {
         self.campus = campus
         self.bundleURL = bundleURL

@@ -16,12 +16,16 @@ struct SearchIndexTests {
             ("DP", "Dana Porter Library", ["Dana Porter"]),
             ("HH", "J.G. Hagey Hall of the Humanities", ["Hagey Hall"]),
             ("QNC", "Mike & Ophelia Lazaridis Quantum-Nano Centre", ["Quantum Nano Centre"]),
+            ("TC", "Tatham Centre", ["Tatham"]),
+            ("PAC", "Physical Activities Complex", []),
+            ("CIF", "Columbia Icefield", ["Icefield"]),
         ]
+        let within = ["TC": ["Co-op"], "PAC": ["Gym", "Pool"], "CIF": ["Gym"], "DC": ["Davis Centre Library"]]
         let ring = "[[-80.544,43.472],[-80.543,43.472],[-80.543,43.473],[-80.544,43.472]]"
         let buildingJSON = buildings.map { code, name, aliases in
-            let aliasList = aliases.map { "\"\($0)\"" }.joined(separator: ",")
+            let list = { (names: [String]) in names.map { "\"\($0)\"" }.joined(separator: ",") }
             return """
-            {"code":"\(code)","name":"\(name)","aliases":[\(aliasList)],"group":"core","priority":1,
+            {"code":"\(code)","name":"\(name)","aliases":[\(list(aliases))],"within":[\(list(within[code] ?? []))],"group":"core","priority":1,
              "levelsEstimated":false,"shown":"1","floors":[{"name":"1","title":"Floor 1","height":0,"drawn":true}],"parts":[{"osmId":"way/1","outline":\(ring),"holes":[]}]}
             """
         }
@@ -30,7 +34,7 @@ struct SearchIndexTests {
          "level":null,"accessible":null,"verified":false,"photos":[]}
         """
         let json = """
-        {"schemaVersion":13,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"",
+        {"schemaVersion":14,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"",
          "buildings":[\(buildingJSON.joined(separator: ","))],"corridors":[],"dividers":[],"doors":[\(doorJSON)],"connections":[],"popular":[]}
         """
         return try! CampusBundle.decode(Data(json.utf8))
@@ -54,6 +58,31 @@ struct SearchIndexTests {
     @Test(arguments: [("hagy hall", "HH"), ("quantm", "QNC"), ("engineerign 6", "E6"), ("libary", "DP")])
     func toleratesTypos(query: String, code: String) {
         #expect(top(query) == .building(code: code), "\(query) → \(String(describing: top(query)))")
+    }
+
+    @Test(arguments: [
+        ("MC 4045", "MC"), ("mc4045", "MC"), ("mc 40", "MC"), ("DC 1351", "DC"), ("davis centre 1351", "DC"),
+        ("e7 4053", "PSE"), ("E5 6004", "E5"), ("m3 1006", "M3"), ("dc 1351a", "DC"),
+    ])
+    func aRoomNumberFindsItsBuildingAndNothingElse(query: String, code: String) {
+        #expect(index.search(query).map(\.place) == [.building(code: code)], "\(query) → \(index.search(query).map(\.title))")
+    }
+
+    @Test func numbersThatArentRoomsFindNoBuilding() {
+        for query in ["4045", "mc 40455", "xx 4045", "4045 mckinley"] { #expect(index.search(query).isEmpty, "\(query)") }
+    }
+
+    @Test(arguments: [("gym", ["PAC", "CIF"]), ("coop", ["TC"]), ("co-op", ["TC"]), ("co op", ["TC"]), ("pac gym", ["PAC"]), ("pool", ["PAC"])])
+    func findsWhatsInsideABuilding(query: String, codes: [String]) {
+        #expect(Set(index.search(query).map(\.place)) == Set(codes.map { .building(code: $0) }), "\(query) → \(index.search(query).map(\.title))")
+    }
+
+    @Test func saysWhatItFoundInside() {
+        #expect(index.search("coop").first?.subtitle == "TC · Co-op")
+        #expect(index.search("tatham").first?.subtitle == "TC")
+        // Dana Porter is a library by name, so it comes first.
+        #expect(index.search("library").map(\.subtitle) == ["DP", "DC · Davis Centre Library"])
+        #expect(top("dc library") == .building(code: "DC"))
     }
 
     @Test func findsDoorsByBuildingAndDirection() {

@@ -1,10 +1,9 @@
-"""The Path Map's lines (data/campus/lines.geojson): one flat network of corridors,
-bridges and tunnels, drawn by hand from mapped routes. Where a route isn't known
-there is no line, so a connection may have none.
+"""Where bridges and tunnels run (data/campus/lines.geojson), drawn by hand along mapped routes.
+Where a route isn't known there is no line, so a connection may have none.
 
-Each feature says what it is. A bridge or tunnel also names its connection and the
-building at each end, which is where the floor numbers go; a corridor is just a line,
-and it stays inside buildings.
+Each feature says what it is. A bridge or tunnel also names its connection and the building at each
+end, which is where the floor numbers go. Halls come from the floor plans (plans.py), so a line of
+kind `corridor` is only for a building without one. It's just a line, and stays inside buildings.
 """
 
 from __future__ import annotations

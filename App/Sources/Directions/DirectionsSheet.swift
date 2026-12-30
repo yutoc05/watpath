@@ -78,7 +78,7 @@ private struct RouteList: View {
 
 private struct RouteRow: View {
     /// Room on the row's last lines for the Start button.
-    private static let startButtonWidth = 84.0
+    @ScaledMetric private var startButtonWidth = 84.0
 
     let route: Route
     let isSelected: Bool
@@ -89,10 +89,11 @@ private struct RouteRow: View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(route.label.rawValue).font(.headline)
+                    Text(route.label.rawValue).font(.headline).minimumScaleFactor(0.6)
                     Spacer()
-                    Text(route.durationText).font(.title3.bold().monospacedDigit())
+                    Text(route.durationText).font(.title3.bold().monospacedDigit()).layoutPriority(1)
                 }
+                .lineLimit(1)
                 InsideBar(fraction: route.insideFraction)
                 HStack {
                     Text("\(route.percentInside)% inside")
@@ -108,7 +109,7 @@ private struct RouteRow: View {
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .padding(.trailing, Self.startButtonWidth)
+                .padding(.trailing, startButtonWidth)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,7 +153,9 @@ private struct InsideBar: View {
 }
 
 extension Route {
-    var durationText: String {
+    var durationText: String { Self.durationText(seconds) }
+
+    static func durationText(_ seconds: Double) -> String {
         "\(max(1, Int((seconds / 60).rounded()))) min"
     }
 

@@ -6,6 +6,8 @@ import SwiftUI
 /// since the map around it already has the buildings' full names.
 struct NavigationPlaceLabel: View {
     let model: AppModel
+    /// The disc grows with the text, as the symbol on it does.
+    @ScaledMetric(relativeTo: .subheadline) private var disc = 22
 
     var body: some View {
         if let place = model.navigationStatus?.place {
@@ -14,7 +16,7 @@ struct NavigationPlaceLabel: View {
                 Image(systemName: words.symbol)
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(words.swatch.ink)
-                    .frame(width: 22, height: 22)
+                    .frame(width: disc, height: disc)
                     .background(words.swatch.fill, in: .circle)
                     .contentTransition(.symbolEffect(.replace))
                 Text(words.title).fontWeight(.bold)
@@ -25,7 +27,7 @@ struct NavigationPlaceLabel: View {
             .contentTransition(.numericText())
             .padding(.leading, 6)
             .padding(.trailing, 14)
-            .frame(minHeight: 32)
+            .padding(.vertical, 5)
             .glassEffect(.regular, in: .capsule)
             .animation(.snappy, value: place)
             .accessibilityElement(children: .ignore)

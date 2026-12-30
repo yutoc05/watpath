@@ -5,7 +5,7 @@ import Foundation
 /// every floor's halls and the stairs between them indoors, and OSM's footpaths outdoors,
 /// joined at doors.
 public struct WalkGraph: Sendable, Decodable {
-    public static let supportedSchemaVersion = 13
+    public static let supportedSchemaVersion = 14
 
     public enum LoadError: Error, Equatable {
         case unsupportedSchema(Int)

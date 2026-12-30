@@ -6,7 +6,7 @@ import Foundation
 /// high it is and a story or two about it, where people walk on each, the dividers between buildings that touch, doors,
 /// building-to-building connections with the floor at each end, and Popular places.
 public struct CampusBundle: Sendable, Decodable {
-    public static let supportedSchemaVersion = 13
+    public static let supportedSchemaVersion = 14
 
     public var schemaVersion: Int
     public var origin: GeoCoordinate
@@ -131,6 +131,8 @@ public struct Building: Sendable, Decodable, Identifiable {
     public var code: String
     public var name: String
     public var aliases: [String]
+    /// What people look for that's inside it, like "Gym". Only search uses these.
+    public var within: [String]
     public var group: Group
     /// Which label wins where labels collide, 1 (first) to 6.
     public var priority: Int
@@ -166,7 +168,7 @@ public struct Building: Sendable, Decodable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case code, name, aliases, group, priority, levelsEstimated, floors, shown, parts, label, color, facts
+        case code, name, aliases, within, group, priority, levelsEstimated, floors, shown, parts, label, color, facts
     }
 
     public init(from decoder: Decoder) throws {
@@ -174,6 +176,7 @@ public struct Building: Sendable, Decodable, Identifiable {
         code = try container.decode(String.self, forKey: .code)
         name = try container.decode(String.self, forKey: .name)
         aliases = try container.decode([String].self, forKey: .aliases)
+        within = try container.decodeIfPresent([String].self, forKey: .within) ?? []
         group = try container.decode(Group.self, forKey: .group)
         priority = try container.decode(Int.self, forKey: .priority)
         levelsEstimated = try container.decode(Bool.self, forKey: .levelsEstimated)

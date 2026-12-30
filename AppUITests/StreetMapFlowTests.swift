@@ -63,6 +63,28 @@ final class StreetMapFlowTests: XCTestCase {
         XCTAssertEqual(cardTitle(), "Dana Porter Library")
     }
 
+    /// What's on a timetable, and what's inside a building.
+    @MainActor
+    func testRoomNumbersAndServicesFindTheirBuildings() {
+        launch()
+        search(for: "MC 4045")
+        tapResult(beginningWith: "Mathematics & Computer")
+        XCTAssertEqual(cardTitle(), "Mathematics & Computer")
+        search(for: "coop")
+        tapResult(beginningWith: "Tatham Centre, TC · Co-op")
+        XCTAssertEqual(cardTitle(), "Tatham Centre")
+    }
+
+    @MainActor
+    func testSearchSaysWhereTheMapDataIsFrom() {
+        launch()
+        app.buttons["Search"].tap()
+        XCTAssertTrue(app.textFields["searchText"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(app.links["OpenStreetMap contributors"].waitForExistence(timeout: 3))
+        saveScreenshot("search-about")
+    }
+
     @MainActor
     func testBuildingCardLeadsToADoorCard() {
         launch()
@@ -154,6 +176,31 @@ final class StreetMapFlowTests: XCTestCase {
         XCTAssertTrue(floor("1").isSelected)
         app.segmentedControls.buttons["Street"].tap()
         XCTAssertTrue(floor("1").waitForNonExistence(timeout: 3))
+    }
+
+    /// Dana Porter has more floors than fit above its card.
+    @MainActor
+    func testTheFloorPickerStaysAboveTheCardWithItsFloorInSight() {
+        launch()
+        search(for: "dp")
+        tapResult(beginningWith: "Dana Porter Library")
+        app.segmentedControls.buttons["Path"].tap()
+        let first = app.buttons["floor-1"], top = app.buttons["floor-10"]
+        XCTAssertTrue(first.waitForExistence(timeout: 3))
+        XCTAssertTrue(first.isSelected && first.isHittable)
+        XCTAssertLessThan(first.frame.maxY, app.staticTexts["placeTitle"].frame.minY)
+        XCTAssertFalse(top.isHittable, "there isn't room for them all")
+        app.buttons["floor-5"].swipeDown()
+        top.tap()
+        XCTAssertTrue(top.isSelected)
+        saveScreenshot("floor-picker-tall")
+        app.buttons["Close"].tap()
+        sleep(1)  // the card slides away
+        // Without the card there's room for them all. Tapped by where it is: XCTest goes on thinking
+        // it's scrolled out of sight.
+        XCTAssertGreaterThan(first.frame.minY, top.frame.maxY)
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(first.isSelected)
     }
 
     @MainActor

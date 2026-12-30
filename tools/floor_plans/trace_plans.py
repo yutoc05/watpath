@@ -324,8 +324,7 @@ def main() -> int:
     ]
     traced = {(b.code, name): floor for b in buildings for name, floor in b.floors.items()}
     ways = {(b.code, name): found for b in buildings for name, found in b.ways.items()}
-    mapped = [LineString(campus.points(f["geometry"]["coordinates"])) for f in campus.lines if f["properties"]["kind"] == "corridor"]
-    lines, notes = network_module.network(traced, campus.outlines, mapped, bridges, links, stairs, ways, campus.entrances)
+    lines, notes = network_module.network(traced, campus.outlines, bridges, links, stairs, ways, campus.entrances)
 
     mains = {code: own["main"] for code, own in library.settings.items()}
     found = features(campus, buildings, lines, mains)

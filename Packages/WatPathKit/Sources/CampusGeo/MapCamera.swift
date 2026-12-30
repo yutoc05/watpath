@@ -70,7 +70,7 @@ public struct CameraPose: Sendable, Equatable {
 }
 
 /// Projects plane points to screen points (UIKit convention: origin top-left, y down).
-public struct PinholeProjector: Sendable {
+public struct PinholeProjector: Sendable, Equatable {
     public var pose: CameraPose
     public var viewportSize: SIMD2<Double>
 

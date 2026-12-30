@@ -32,6 +32,10 @@ struct SearchPanel: View {
     let stop: AppModel.Stop?
     @State private var query = ""
     @State private var completer: LocalSearchCompleter
+    /// The place of Apple's being looked up, which takes a moment.
+    @State private var opening: MKLocalSearchCompletion?
+    @State private var lookup: Task<Void, Never>?
+    @State private var couldNotOpen: String?
     @FocusState private var isFieldFocused: Bool
 
     init(model: AppModel, stop: AppModel.Stop?) {
@@ -90,7 +94,16 @@ struct SearchPanel: View {
         }
         .background(.regularMaterial)
         .onAppear { isFieldFocused = true }
-        .onChange(of: query) { completer.update(query: query) }
+        .onDisappear { stopOpening() }
+        .onChange(of: query) {
+            stopOpening()
+            completer.update(query: query)
+        }
+        .alert("Couldn't open \(couldNotOpen ?? "that place")", isPresented: Binding(get: { couldNotOpen != nil }, set: { if !$0 { couldNotOpen = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text("Places off campus come from Apple Maps. Check your connection and try again.")
+        }
     }
 
     /// Recent places, other than the two the directions are already between.
@@ -107,11 +120,11 @@ struct SearchPanel: View {
                 } label: {
                     PlaceRow(
                         title: "Your location",
-                        subtitle: model.currentLocation == nil ? "Not available" : "",
+                        subtitle: model.locationProblem ?? "",
                         systemImage: "location.fill"
                     )
                 }
-                .disabled(model.currentLocation == nil)
+                .disabled(model.locationProblem != nil)
             }
             Button { model.beginPickingLocation() } label: {
                 PlaceRow(title: "Choose on map", subtitle: "", systemImage: "mappin.and.ellipse")
@@ -133,12 +146,29 @@ struct SearchPanel: View {
             }
         }
         if stop == nil {
-            Section("Popular Locations") {
+            Section {
                 ForEach(model.campus.popular, id: \.self) { reference in
                     placeButton(.campus(reference))
                 }
+            } header: {
+                Text("Popular Locations")
+            } footer: {
+                about.frame(maxWidth: .infinity).padding(.top, 12)
             }
         }
+    }
+
+    private var about: some View {
+        VStack(spacing: 2) {
+            Text("Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)")
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                Text("WatPath \(version)")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .tint(.secondary)
+        .multilineTextAlignment(.center)
     }
 
     @ViewBuilder
@@ -147,28 +177,26 @@ struct SearchPanel: View {
         if !campusResults.isEmpty {
             Section("On Campus") {
                 ForEach(campusResults, id: \.place) { result in
-                    placeButton(.campus(result.place))
+                    placeButton(.campus(result.place), subtitle: result.subtitle)
                 }
             }
         }
         if !completer.results.isEmpty {
             Section("Other Places") {
                 ForEach(completer.results, id: \.self) { completion in
-                    Button {
-                        // This can take a moment, and the screen doesn't change until it's done.
-                        UIApplication.shared.dismissKeyboard()
-                        Task {
-                            if let item = await completer.resolve(completion) {
-                                choose(.mapItem(item))
+                    Button { open(completion) } label: {
+                        HStack {
+                            PlaceRow(title: completion.title, subtitle: completion.subtitle, systemImage: "mappin")
+                            if completion == opening {
+                                Spacer()
+                                ProgressView()
                             }
                         }
-                    } label: {
-                        PlaceRow(title: completion.title, subtitle: completion.subtitle, systemImage: "mappin")
                     }
                 }
             }
         }
-        if campusResults.isEmpty && completer.results.isEmpty {
+        if campusResults.isEmpty && completer.results.isEmpty && !completer.isSearching {
             ContentUnavailableView.search(text: query)
                 .listRowBackground(Color.clear)
         }
@@ -182,12 +210,35 @@ struct SearchPanel: View {
         }
     }
 
-    private func placeButton(_ place: Place) -> some View {
+    /// Looks up a place of Apple's and chooses it, unless something else happens first.
+    private func open(_ completion: MKLocalSearchCompletion) {
+        stopOpening()
+        UIApplication.shared.dismissKeyboard()
+        opening = completion
+        lookup = Task {
+            let item = await completer.resolve(completion)
+            guard !Task.isCancelled, model.activity == .searching else { return }
+            opening = nil
+            if let item {
+                choose(.mapItem(item))
+            } else {
+                couldNotOpen = completion.title
+            }
+        }
+    }
+
+    private func stopOpening() {
+        lookup?.cancel()
+        opening = nil
+    }
+
+    /// `subtitle` is for a result that has more to say than the place's own.
+    private func placeButton(_ place: Place, subtitle: String? = nil) -> some View {
         Button {
             choose(place)
         } label: {
             if let summary = place.summary(in: model.campus) {
-                PlaceRow(title: summary.title, subtitle: summary.subtitle, systemImage: summary.systemImage, swatch: summary.swatch)
+                PlaceRow(title: summary.title, subtitle: subtitle ?? summary.subtitle, systemImage: summary.systemImage, swatch: summary.swatch)
             }
         }
     }
@@ -195,6 +246,8 @@ struct SearchPanel: View {
     private func selectTopResult() {
         if let top = model.searchIndex.search(query, limit: 1).first {
             choose(.campus(top.place))
+        } else if let first = completer.results.first {
+            open(first)
         }
     }
 }

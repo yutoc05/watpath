@@ -39,7 +39,7 @@ OUTPUT_DIR = REPO / "build/CampusBundle"
 PHOTOS_DIR = REPO / "data/photos"
 COVERAGE_PATH = REPO / "docs/coverage.md"
 SURVEY_PATH = REPO / "docs/survey.md"
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 LONGEST_FACT = 260  # letters: a fact is read standing up
 DEFAULT_LEVELS = 2
 # Only the core has its halls drawn. The rest can be found and walked to, but stay closed.
@@ -107,6 +107,7 @@ def build_buildings(inventory: list[dict], features: list[dict]) -> list[dict]:
             "code": entry["code"],
             "name": entry["name"],
             "aliases": entry.get("aliases", []),
+            "within": entry.get("within", []),
             "group": entry["group"],
             "priority": entry["priority"],
             "levelsEstimated": estimated,
