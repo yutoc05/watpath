@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, fields
@@ -38,7 +37,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 HERE = Path(__file__).resolve().parent
@@ -77,6 +76,12 @@ class Campus:
             b["code"]: unary_union([self.frame.polygon([p["outline"]]).buffer(0) for p in b["parts"]])
             for b in campus["buildings"]
         }
+        self.entrances: dict[tuple[str, str], list[Point]] = {}
+        names = {b["code"]: [f["name"] for f in b["floors"]] for b in campus["buildings"]}
+        for door in campus["doors"]:
+            # One that no hall reaches yet has no floor, so any may turn out to be its own.
+            for name in [door["floor"]] if door["floor"] else names[door["building"]]:
+                self.entrances.setdefault((door["building"], name), []).append(Point(self.frame.point(door["coordinate"])))
         # Where the plans show a door on another floor than the map says.
         settings = json.loads((PLANS / "halls.json").read_text())
         self.doors = settings.get("doors", {})
@@ -96,9 +101,7 @@ class Campus:
         return [self.frame.point(p) for p in coordinates]
 
     def lonlat(self, point) -> list[float]:
-        x, y = point[:2]
-        latitude = math.degrees(2 * math.atan(math.exp(y / self.frame.scale + self.frame.y0)) - math.pi / 2)
-        return [round(self.frame.lon0 + math.degrees(x / self.frame.scale), 7), round(latitude, 7)]
+        return self.frame.lonlat(point)
 
     def crossings(self) -> tuple[list[dict], list[dict]]:
         """Every bridge and tunnel, and every link, once for each pair of floors it joins."""
@@ -145,14 +148,12 @@ class Picture:
         return np.round((np.array(points)[:, :2] - self.origin) * [self.scale, -self.scale]).astype(np.int32)
 
     def drawn(self, name: str, traced: halls_module.Traced, storeys, stairs: list[Stair], lines: list[list]) -> np.ndarray:
-        """Halls in green with red walls, pink doors and blue open edges; partitions in purple;
+        """Halls in green with red walls, pink doors and blue open edges;
         stairs up in orange and down in blue; walking lines in black; the storey's edge in gray."""
         shaded = np.full_like(self.image, 255)
         for hall in traced.halls:
             cv2.fillPoly(shaded, [self.pixels(ring.coords) for ring in (hall.exterior, *hall.interiors)], (205, 240, 205))
         image = np.minimum(self.image, shaded)
-        for shape in traced.standing:
-            cv2.fillPoly(image, [self.pixels(shape.exterior.coords)], (200, 60, 120))
         draw = lambda points, color, width, loop=False: cv2.polylines(image, [self.pixels(points)], loop, color, width, cv2.LINE_AA)
         for shape in storeys:
             draw(shape.exterior.coords, (120, 120, 120), 1)
@@ -199,11 +200,8 @@ def trace_building(job: tuple[str, dict[str, Spaces], dict, object, list]) -> Tr
         on = {n: [s for s in stairs if n in (s.lower, s.upper)] for n in names}
         shafts = {n: [Polygon(s.box_on(n)) for s in on[n]] for n in names}
         before = {n: [s.before(n, halls_module.BEFORE) for s in on[n]] for n in names}
-        clear = {n: [s.before(n, halls_module.CLEAR, halls_module.BESIDE) for s in on[n]] for n in names}
         spaces = {n: halls_module.around_stairs(spaces[n], shafts[n] + before[n]) for n in names}
-        traced = {n: halls_module.shape(spaces[n], choices[n], found[n], shafts[n], before[n], clear[n]) for n in names}
-        for lower, upper in zip(names, names[1:]):
-            traced[lower].standing = halls_module.not_overhead(traced[lower].standing, traced[upper].voids)
+        traced = {n: halls_module.shape(spaces[n], choices[n], found[n], shafts[n], before[n]) for n in names}
         return Traced(
             code,
             traced,
@@ -262,9 +260,6 @@ def features(campus: Campus, buildings: list[Traced], lines: dict[tuple[str, str
                 add("storey", "Polygon", rings(shape), code, floor=name, **main)
             for shape in halls:
                 add("hall", "Polygon", rings(shape), code, floor=name)
-            for shape in traced.standing:
-                if whole.intersects(shape):
-                    add("standing", "Polygon", rings(shape), code, floor=name)
             for shape in traced.voids:
                 if whole.distance(shape) < 1:
                     add("void", "Polygon", rings(shape), code, floor=name)
@@ -330,7 +325,7 @@ def main() -> int:
     traced = {(b.code, name): floor for b in buildings for name, floor in b.floors.items()}
     ways = {(b.code, name): found for b in buildings for name, found in b.ways.items()}
     mapped = [LineString(campus.points(f["geometry"]["coordinates"])) for f in campus.lines if f["properties"]["kind"] == "corridor"]
-    lines, notes = network_module.network(traced, campus.outlines, mapped, bridges, links, stairs, ways)
+    lines, notes = network_module.network(traced, campus.outlines, mapped, bridges, links, stairs, ways, campus.entrances)
 
     mains = {code: own["main"] for code, own in library.settings.items()}
     found = features(campus, buildings, lines, mains)

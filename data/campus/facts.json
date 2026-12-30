@@ -1,0 +1,542 @@
+{
+  "comment": "Stories about buildings for their cards: a building code, then what's said, who says so and the page it's on. Each one was checked against that page, and is in our own words. Leave a building out rather than guess.",
+  "facts": {
+    "MC": [
+      {
+        "text": "An 85-foot pink tie hung down the outside when it opened, in honour of math professor Stanton and the ties he wore. It's been the faculty's mascot ever since.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/anniversary-celebrations/class-of-1968"
+      },
+      {
+        "text": "Of the $7.5 million it cost to build, $4.5 million went on a single computer, called the biggest and fastest in Canada. It lived in the Red Room.",
+        "by": "Waterloo Math",
+        "source": "https://uwaterloo.ca/math/news/historical-additions-look-back-construction-waterloo-math"
+      }
+    ],
+    "DC": [
+      {
+        "text": "It ran a year late, so when the library finally moved over in September 1987, it came through a tunnel made of plywood.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/35"
+      },
+      {
+        "text": "Days after its grand opening in November 1988, people were already throwing paper airplanes off the mezzanine. It was a contest.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/36"
+      }
+    ],
+    "DP": [
+      {
+        "text": "No, it isn't sinking under the weight of its books. What's true is that it opened with seven storeys, and the other three were added on top later.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/anniversary-celebrations/class-of-1968"
+      },
+      {
+        "text": "When it opened in 1965, some 65,000 books got here from the Physics building by way of a greased slide.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/13"
+      },
+      {
+        "text": "The New Oxford English Dictionary Centre opened in the basement in 1985, to help put the whole dictionary on a computer.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/33"
+      }
+    ],
+    "SLC": [
+      {
+        "text": "One night in October 1968, students carried the manager's furniture out of his office, and their federation took over running the place.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/16"
+      },
+      {
+        "text": "It opened in 1968 as the Campus Centre, with a barber shop, a bank and a pub in the basement. The pub had no liquor licence.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/16"
+      }
+    ],
+    "PAC": [
+      {
+        "text": "Neil Diamond played here on February 6, 1970.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/anniversary-celebrations/class-of-1970"
+      },
+      {
+        "text": "A freak rainstorm in August 1968 ruined the hardwood floor of the gym when it was almost finished, and the opening had to wait.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/16"
+      }
+    ],
+    "QNC": [
+      {
+        "text": "The cleanroom stands on its own foundation, apart from the rest of the building, so that it never shakes by more than a thousandth of a millimetre.",
+        "by": "Waterloo Institute for Nanotechnology",
+        "source": "https://uwaterloo.ca/institute-nanotechnology/research-waterloo-institute-nanotechnology/facilities-equipment/quantum-nano-centre"
+      }
+    ],
+    "SCH": [
+      {
+        "text": "The plaque out front says that the university is a historic site. It got it in 1969, when it was twelve years old.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/anniversary-celebrations/class-of-1969"
+      }
+    ],
+    "NH": [
+      {
+        "text": "It was put up in 1972 without any light switches. Electricians had to come back and add them.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/21"
+      },
+      {
+        "text": "A squirrel once raised her family on the president's balcony.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/19"
+      }
+    ],
+    "HH": [
+      {
+        "text": "When Paul Henderson scored to beat the Soviets in 1972, the cheering is said to have shaken this building on its foundations, and knocked plaster loose in the farmhouse next door.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/20"
+      },
+      {
+        "text": "The four sculptures in the courtyard are officially \"A Sculpture Environment\", by Ron Baird. Everyone calls them the pickle forks.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/anniversary-celebrations/class-of-1971"
+      }
+    ],
+    "ML": [
+      {
+        "text": "The bronze boar out front is Porcellino, a copy of a famous one in Florence. Rub his nose for luck. Engineers kidnapped him in 1991 and dressed him up as a dog.",
+        "by": "Waterloo Arts",
+        "source": "https://uwaterloo.ca/arts/about/meet-porcellino-arts-mascot"
+      },
+      {
+        "text": "The head of the Stratford Festival, Michael Langham, helped design the Theatre of the Arts.",
+        "by": "Waterloo Archives",
+        "source": "https://archives.uwaterloo.ca/index.php/modern-languages"
+      }
+    ],
+    "AL": [
+      {
+        "text": "The spiral that runs through the tunnel between here and South Campus Hall was new in 1970.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/18"
+      }
+    ],
+    "B2": [
+      {
+        "text": "It wasn't only for biology. When this wing was new, in 1967, an optics laboratory opened in it.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/15"
+      }
+    ],
+    "EV1": [
+      {
+        "text": "The Dorney Garden outside, from 1988, was one of the first naturalized gardens on any Canadian campus.",
+        "by": "Waterloo Ecology Lab",
+        "source": "https://uwaterloo.ca/ecology-lab/naturalized-gardens/robert-s-dorney-ecology-garden"
+      }
+    ],
+    "EV2": [
+      {
+        "text": "The university expected complaints about the salmon-pink brick before the building was even up. It opened in 1981.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/28"
+      }
+    ],
+    "EV3": [
+      {
+        "text": "It's built on top of EV2. There was no room beside it, so steel trusses carry the upper floors right over the older building.",
+        "by": "Daily Commercial News",
+        "source": "https://canada.constructconnect.com/dcn/news/projects/2014/02/steel-truss-the-heart-of-waterloos-e3-dcn058932w"
+      },
+      {
+        "text": "The toilets are flushed with rain. It runs off the roof, through a wetland beside the building, and into a tank underneath it.",
+        "by": "Waterloo Ecology Lab",
+        "source": "https://uwaterloo.ca/ecology-lab/naturalized-gardens/constructed-wetland"
+      },
+      {
+        "text": "It was the first building at an Ontario university to be certified LEED Canada Platinum.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloos-environment-3-building-earns-leed-platinum-certification"
+      }
+    ],
+    "PAS": [
+      {
+        "text": "The jokes about rats in a maze started the day it opened, in 1973. It has 670 rooms.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/21"
+      },
+      {
+        "text": "The story goes that it was first sketched on a cocktail napkin, with separate wings for people and mice.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/19"
+      }
+    ],
+    "PHY": [
+      {
+        "text": "In 1973 the new fibreglass benches outside gave people an itchy rash. The safety director made sure by trying one on his own arm.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/21"
+      },
+      {
+        "text": "Waterloo's first computer was installed here, in 1960.",
+        "by": "Waterloo Computer Science",
+        "source": "https://cs.uwaterloo.ca/40th/Chronology/printable.shtml"
+      },
+      {
+        "text": "There was an observatory on the roof. The astronomer who ran it watched Halley's Comet from up there in 1986.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/34"
+      }
+    ],
+    "DWE": [
+      {
+        "text": "This was the first permanent building on campus, in 1958. The engineers came from two tin-roofed portables, which were cut in half, trucked over the hill, and used as drafting halls and cafeterias.",
+        "by": "Waterloo Engineering",
+        "source": "https://uwaterloo.ca/engineering/about/our-history"
+      }
+    ],
+    "RCH": [
+      {
+        "text": "The ground here was so wet that two pumps ran for two weeks, at 70,000 gallons an hour, before it could be built on.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/13"
+      },
+      {
+        "text": "Prime Minister Brian Mulroney gave a speech here in March 1987. He came by helicopter.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/35"
+      }
+    ],
+    "CPH": [
+      {
+        "text": "The grassy hills around the Village residences came out of this hole: 40,000 cubic yards of earth, dug up in 1970.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/anniversary-celebrations/class-of-1971"
+      },
+      {
+        "text": "There was supposed to be a Japanese garden on the roof. There wasn't enough money, so it got a wooden sculpture instead.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/20"
+      }
+    ],
+    "C2": [
+      {
+        "text": "When the minister of colleges and universities came to open it officially in 1972, protesters were waiting for him.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/20"
+      }
+    ],
+    "ESC": [
+      {
+        "text": "The rock garden outside started in 1986 with a two-tonne boulder from a gravel pit. The crane sent to get it sank into the sand, and the owner was surprised that a university wanted a rock.",
+        "by": "Wat on Earth",
+        "source": "https://uwaterloo.ca/wat-on-earth/news/university-waterloo-rock-garden"
+      }
+    ],
+    "EIT": [
+      {
+        "text": "There's a mine tunnel in here, modelled on a silver mine in Cobalt, Ontario. It's part of the Earth Sciences Museum, which is free.",
+        "by": "Earth Sciences Museum",
+        "source": "https://uwaterloo.ca/earth-sciences-museum/museum-exhibits"
+      }
+    ],
+    "B1": [
+      {
+        "text": "In 1992 a well was drilled by the greenhouses, because the animals in the aquatic labs can't live in water with chlorine in it.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/40"
+      }
+    ],
+    "E2": [
+      {
+        "text": "Ever wondered where Engineering 1 is? It's DWE. It was renamed for Douglas Wright, the first dean of engineering and later the president.",
+        "by": "Waterloo Engineering",
+        "source": "https://uwaterloo.ca/engineering/about/our-history"
+      }
+    ],
+    "E3": [
+      {
+        "text": "The premier, John Robarts, opened E2 and E3 together in April 1962. The university was not quite five years old.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/10"
+      }
+    ],
+    "E5": [
+      {
+        "text": "The Sedra Student Design Centre is the biggest of its kind in North America. More than 20 student teams work in it, and most of it is behind glass, so you can watch.",
+        "by": "Sedra Student Design Centre",
+        "source": "https://uwaterloo.ca/sedra-student-design-centre/about"
+      }
+    ],
+    "E6": [
+      {
+        "text": "Chemical engineering was the faculty's first department, and it started out in the oldest building on campus, DWE. This one became its home in 2011.",
+        "by": "Waterloo Engineering",
+        "source": "https://uwaterloo.ca/engineering/news/e6-opens-new-home-chemical-engineering"
+      }
+    ],
+    "PSE": [
+      {
+        "text": "One of the bridges to E5 has sensors built into it that record the forces on it.",
+        "by": "Waterloo Engineering",
+        "source": "https://uwaterloo.ca/engineering/news/e7-opens-bang-reveal-and-special-delivery"
+      },
+      {
+        "text": "At the grand opening in 2018, when this was still Engineering 7, the cake was delivered by a robot.",
+        "by": "Waterloo Engineering",
+        "source": "https://uwaterloo.ca/engineering/news/e7-opens-bang-reveal-and-special-delivery"
+      }
+    ],
+    "ERC": [
+      {
+        "text": "The roof is a lab too. It has test platforms for solar heating, and for the noise that wind turbines make.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloo-opens-world-class-energy-research-centre-appoints-top-researcher-hydro-one"
+      }
+    ],
+    "EC1": [
+      {
+        "text": "The East Campus buildings used to be BlackBerry's offices. The university bought five of them in one deal, at the end of 2013, for $41 million.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloo-buys-five-blackberry-buildings"
+      }
+    ],
+    "EC2": [
+      {
+        "text": "The East Campus buildings used to be BlackBerry's offices. The university bought five of them in one deal, at the end of 2013, for $41 million.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloo-buys-five-blackberry-buildings"
+      }
+    ],
+    "EC3": [
+      {
+        "text": "The East Campus buildings used to be BlackBerry's offices. The university bought five of them in one deal, at the end of 2013, for $41 million.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloo-buys-five-blackberry-buildings"
+      }
+    ],
+    "EC4": [
+      {
+        "text": "The East Campus buildings used to be BlackBerry's offices. The university bought five of them in one deal, at the end of 2013, for $41 million.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloo-buys-five-blackberry-buildings"
+      }
+    ],
+    "EC5": [
+      {
+        "text": "The East Campus buildings used to be BlackBerry's offices. The university bought five of them in one deal, at the end of 2013, for $41 million.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/news/university-waterloo-buys-five-blackberry-buildings"
+      }
+    ],
+    "ECH": [
+      {
+        "text": "This was a factory until the university bought it in 1984. It was named East Campus Hall because it wasn't on campus.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/32"
+      }
+    ],
+    "AVR": [
+      {
+        "text": "The first self-driving car tested on public roads in Canada was Waterloo's, and it was called Autonomoose. Its successor, UW Moose, lives in here.",
+        "by": "WISE Lab",
+        "source": "https://uwaterloo.ca/waterloo-intelligent-systems-engineering-lab/projects/wise-automated-driving-system-and-uw-moose"
+      }
+    ],
+    "BMH": [
+      {
+        "text": "It's named after Burt Matthews, the president who put on a borrowed hard hat to unplug the giant old computer in MC.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/28"
+      },
+      {
+        "text": "Waterloo had the world's first department of kinesiology. The Senate approved it in 1967.",
+        "by": "Waterloo Health",
+        "source": "https://uwaterloo.ca/health/about/history"
+      }
+    ],
+    "LHI": [
+      {
+        "text": "Lyle Hallman came home from the air force in 1945 and started building houses. He ended up as the biggest private owner of apartment buildings in southwestern Ontario.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/node/44"
+      }
+    ],
+    "EXP": [
+      {
+        "text": "It was built to house the School of Anatomy, one of the few anatomy labs in Ontario that aren't part of a medical school.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/waterloo-breaks-ground-new-applied-health-sciences-building"
+      }
+    ],
+    "M3": [
+      {
+        "text": "A giant pink tie hung from it when it opened in 2011, just as one had hung from MC more than forty years before.",
+        "by": "Waterloo Math",
+        "source": "https://uwaterloo.ca/math/news/historical-additions-look-back-construction-waterloo-math"
+      }
+    ],
+    "TC": [
+      {
+        "text": "Co-op students paid for this building, at $25 a term. It was meant to take 25 years. There were so many of them that it took 10.",
+        "by": "The Iron Warrior",
+        "source": "https://iwarrior.uwaterloo.ca/?p=30337"
+      }
+    ],
+    "OPT": [
+      {
+        "text": "The minister who came to open it in 1974 arrived by helicopter, which hopped around campus looking for somewhere to land.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/22"
+      },
+      {
+        "text": "Before this was built, the clinic opened in Waterloo's old post office on King Street, which went by the name of Westminster Towers for a while.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/15"
+      }
+    ],
+    "CIF": [
+      {
+        "text": "The name is a joke. There's a real Columbia Icefield in the Rockies, and this one is on Columbia Street.",
+        "by": "Stadium Journey",
+        "source": "https://www.stadiumjourney.com/stadiums/columbia-icefield-arena-waterloo-warriors"
+      }
+    ],
+    "V1": [
+      {
+        "text": "In orientation week of 1985, 1,334 students did the Bird Dance on the green here, and claimed a world record.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/33"
+      },
+      {
+        "text": "In the winter of 1972, trays from the cafeteria were popular as sleds on the hills by the creek.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/20"
+      }
+    ],
+    "REV": [
+      {
+        "text": "It opened as Village 2, barely in time for September 1969. The Ron Eydt it's now named for was the warden of residences for 30 years.",
+        "by": "Waterloo Alumni",
+        "source": "https://uwaterloo.ca/alumni/news/once-rons-donalways-rons-don"
+      }
+    ],
+    "MKV": [
+      {
+        "text": "William Lyon Mackenzie King, Canada's longest-serving prime minister, was born in Kitchener back when it was called Berlin. He secretly used mediums to talk to the dead.",
+        "by": "Wikipedia",
+        "source": "https://en.wikipedia.org/wiki/William_Lyon_Mackenzie_King"
+      }
+    ],
+    "MHR": [
+      {
+        "text": "It was the first residence on campus to be named after a woman.",
+        "by": "Daily Bulletin",
+        "source": "https://uwaterloo.ca/daily-bulletin/2017-11-02"
+      },
+      {
+        "text": "Three more residences like it could have gone up behind it in 1980. The land became a parking lot instead.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/28"
+      }
+    ],
+    "UWP": [
+      {
+        "text": "Work started on it in 1969, and it wasn't for just anyone: it was called the Married Student Apartments.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/17"
+      }
+    ],
+    "CMH": [
+      {
+        "text": "Claudette Millar became the first mayor of Cambridge in 1974, and stayed for ten years.",
+        "by": "Daily Bulletin",
+        "source": "https://uwaterloo.ca/daily-bulletin/2017-11-02"
+      }
+    ],
+    "NEWRES": [
+      {
+        "text": "It was designed with Two Row, an Indigenous-owned architecture firm, and will have a healing garden of traditional medicine plants.",
+        "by": "Waterloo News",
+        "source": "https://uwaterloo.ca/news/media/university-waterloo-build-new-500-bed-residence-prioritizing"
+      }
+    ],
+    "CLN": [
+      {
+        "text": "Columbia Lake isn't a natural lake. It was made in 1967, by damming the creek at Columbia Street.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/15"
+      }
+    ],
+    "CLV": [
+      {
+        "text": "When building started up here in 1987, it seemed so far from everything that one campus historian placed it somewhere near the Arctic Circle.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/35"
+      }
+    ],
+    "STJ": [
+      {
+        "text": "It's older than Canada. It began in 1865 as a school in a log cabin near St. Agatha, two years before Confederation.",
+        "by": "Wikipedia",
+        "source": "https://en.wikipedia.org/wiki/St._Jerome%27s_University"
+      }
+    ],
+    "REN": [
+      {
+        "text": "The mascot is a moose called Reni, because the college is named after Robert Renison, the Archbishop of Moosonee.",
+        "by": "Renison",
+        "source": "https://uwaterloo.ca/renison/about-us/history"
+      }
+    ],
+    "CGR": [
+      {
+        "text": "The college also looks after a farmhouse, Brubacher House on north campus. Magdalena and John Brubacher raised fourteen children in it.",
+        "by": "Waterloo Innovation 60",
+        "source": "https://uwaterloo.ca/innovation60/blog/post/brubacher-farmhouse"
+      }
+    ],
+    "UTD": [
+      {
+        "text": "This is its third name. It was St. Paul's United College, then St. Paul's University College, and it's been United College since September 2022.",
+        "by": "United College",
+        "source": "https://uwaterloo.ca/united-college/news/new-name-same-mission-waterloos-st-pauls-university-college"
+      }
+    ],
+    "FED": [
+      {
+        "text": "It was built as a student nightclub, and mostly paid for by students. They finished paying it off in 2004.",
+        "by": "The Iron Warrior",
+        "source": "https://iwarrior.uwaterloo.ca/?p=30337"
+      }
+    ],
+    "GH": [
+      {
+        "text": "This farmhouse was here before the university was. It's the only building on south campus that can say so.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/20"
+      },
+      {
+        "text": "It held offices in the 1960s, along with a raccoon that had been adopted as the university's pet.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/6"
+      }
+    ],
+    "HS": [
+      {
+        "text": "During the streaking craze of 1974, two men paddled down Laurel Creek in a rubber boat with nothing on. They capsized near here.",
+        "by": "Water Under the Bridge",
+        "source": "https://uwaterloo.ca/water-under-the-bridge/node/22"
+      }
+    ],
+    "ION": [
+      {
+        "text": "After the last train, freight trains take over the same tracks. They're wider, so there's a second pair of rails by the platform that steers them clear of it.",
+        "by": "Wikipedia",
+        "source": "https://en.wikipedia.org/wiki/University_of_Waterloo_station"
+      }
+    ]
+  }
+}

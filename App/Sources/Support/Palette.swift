@@ -2,8 +2,9 @@ import CampusModel
 import SwiftUI
 
 /// The University of Waterloo's colors, from its brand guide. Gold and black mark the way: the
-/// route, the buttons, the doors and the bridges. A faculty's color marks its buildings, here in the
-/// softer tone it has on the Path Map. On gold the ink is always black, since white can't be read on it.
+/// route, the buttons, the bridges and the door that's picked. A faculty's color marks its
+/// buildings, here in the softer tone it has on the Path Map. On gold the ink is always black,
+/// since white can't be read on it.
 enum Palette {
     static let gold = UIColor(rgb: 0xFED34C)
     static let paleGold = UIColor(rgb: 0xF2EDA8)

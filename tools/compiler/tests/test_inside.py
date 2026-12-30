@@ -4,11 +4,12 @@ import json
 from pathlib import Path
 
 import numpy as np
+import open_floor
 import pytest
 import scene
 import scene_buildings
 import scene_inside
-from scene_mesh import COVER, Mesh, mix, rgb
+from scene_mesh import COVER, Mesh, rgb
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
@@ -31,7 +32,13 @@ def floor_area(mesh, height=0.0):
 
 
 def storey(traced=False, z=0.0, **parts):
-    return scene_inside.Storey("AA", 0, z, box(0, 0, 40, 40), traced, **parts)
+    """A floor of a 40 m square building, ready to be drawn."""
+    one = scene_inside.Storey("AA", 0, z, box(0, 0, 40, 40), traced, **parts)
+    if traced:
+        one.free = open_floor.gathered(one)
+        one.voids = open_floor.plain_voids(one)
+        one.free = open_floor.with_passages(one)
+    return one
 
 
 def drawn(one):
@@ -83,9 +90,9 @@ BETWEEN = LineString([(2, 10), (38, 10)])
 
 def test_a_plan_says_how_wide_the_halls_are():
     one = storey(traced=True, halls=HALLS, lanes=[BETWEEN])
-    walk = scene_inside.carve(one)
-    # Two 4 m halls, and only the 10 m between them carved at a guess.
-    assert walk.area == pytest.approx(2 * 14 * 4 + 10 * scene_inside.LINK_WIDTH, rel=0.03)
+    walk = scene_inside.cut_open(one).walk
+    # Two halls 4 m wide, and the 10 m between them just as wide: a narrower way would only be ragged.
+    assert walk.area == pytest.approx(38 * 4, rel=0.03)
     mesh, source = drawn(one)
     assert source == "plan"
     assert floor_area(mesh) == pytest.approx(walk.area, rel=0.01)
@@ -98,7 +105,7 @@ def test_the_shadow_stays_at_the_foot_of_the_walls():
     spots = raw[:, :12].copy().view("<f4").reshape(-1, 3)
     shadow = np.abs(spots[:, 2] - 0.03) < 1e-4
     assert shadow.any()
-    walk = scene_inside.carve(one)
+    walk = scene_inside.cut_open(one).walk
     walls, middle = box(0, 0, 40, 40).difference(walk), LineString([(3, 10), (37, 10)])
     for (x, y, _), alpha in zip(spots[shadow], raw[shadow, 19]):
         assert walk.distance(Point(x, y)) < 0.01
@@ -145,20 +152,23 @@ def test_the_ground_hides_a_stair_that_goes_down_outside_the_building():
 
 
 OUTLINE = box(0, 0, 40, 40)
-BODY = OUTLINE.buffer(-0.5, join_style="mitre")
 
 
-def test_stubs_and_slots_are_tidied_away():
-    hall = box(5, 5, 35, 15)
-    stub, slot = box(20, 5, 20.4, 7), box(10, 15, 10.6, 16.5)
-    tidied = scene_inside.tidied(hall.difference(stub).union(slot), OUTLINE, BODY)
-    assert tidied.symmetric_difference(hall).area < 0.1
+def test_a_wall_that_people_walk_through_opens():
+    halls = [box(5, 5, 20, 15), box(20.4, 5, 35, 15)]
+    wall = Point(20.2, 10)
+    assert not scene_inside.cut_open(storey(True, halls=halls)).walk.contains(wall)
+    assert scene_inside.cut_open(storey(True, halls=halls, lanes=[LineString([(6, 10), (34, 10)])])).walk.contains(wall)
 
 
-def test_a_thin_wall_between_two_halls_is_kept():
-    wall = box(20, 5, 20.4, 15)
-    tidied = scene_inside.tidied(box(5, 5, 35, 15).difference(wall), OUTLINE, BODY)
-    assert tidied.intersection(wall).area < 0.1
+def test_a_wall_left_across_a_way_is_a_mistake():
+    one = storey(True, halls=HALLS)
+    one.lanes = [BETWEEN]  # too late for anything to have opened for it
+    one.outline = one.outline.difference(box(19, 9, 21, 11))
+    assert scene_inside.cut_open(one).walk.contains(Point(17, 10))
+    one.free, one.outline = one.free.difference(box(4, 7, 5, 13)), box(0, 0, 40, 40)
+    one.flights = [box(18, 0, 22, 40)]
+    scene_inside.cut_open(one)
 
 
 def test_a_door_whose_wall_is_gone_goes_with_it():
@@ -206,15 +216,16 @@ def test_fins_left_where_two_sources_dont_meet_are_cut_off():
 
 
 def ways_in(spread):
-    """A hall 6 m behind the outer wall, and the ways into it from two doors beside each other."""
-    ways = [LineString([(20 + s * spread, 32), (20 + s * 1.3, 40)]) for s in (-1, 1)]
-    return storey(traced=True, halls=[box(5, 30, 35, 34)], ways=ways, entrances=[Point(w.coords[-1]) for w in ways])
+    """A hall 6 m behind the outer wall, and passages to it from two doors."""
+    passages = [LineString([(20 + s * spread, 33), (20 + s * spread, 40.5)]).buffer(1.1, cap_style="flat") for s in (-1, 1)]
+    return storey(traced=True, halls=[box(5, 30, 35, 34)], lanes=[LineString([(6, 32), (34, 32)])], passages=passages)
 
 
-def test_a_scrap_of_wall_between_two_ways_in_is_floor():
-    between = Point(20, 34.5)
-    assert scene_inside.carve(ways_in(2.4)).contains(between)
-    assert not scene_inside.carve(ways_in(9)).contains(between)
+def test_each_door_has_its_own_way_in():
+    one = ways_in(9)
+    walk = scene_inside.cut_open(one).walk
+    assert all(walk.contains(passage.intersection(OUTLINE).buffer(-0.02)) for passage in one.passages)
+    assert not walk.contains(Point(20, 37))
 
 
 def test_a_way_in_that_starts_off_the_floor_isnt_floor():
@@ -233,8 +244,8 @@ VOID = box(10, 8, 20, 15)
 
 
 def over(**more):
-    """A floor 4 m up with an opening in it, drawn a hand's width smaller than the hall leaves it."""
-    return storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(VOID)], voids=[VOID.buffer(-0.2, join_style="mitre")], **more)
+    """A floor 4 m up with an opening in it."""
+    return storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(VOID)], voids=[VOID], **more)
 
 
 def rails(mesh):
@@ -268,18 +279,10 @@ def test_no_rail_stands_under_a_stair_that_climbs_over_the_opening():
     assert rails(drawn(over(up=[crossing]))[0]).intersection(crossing.shape.buffer(-0.1)).area < 0.01
 
 
-def test_a_small_step_in_a_wall_is_taken_out():
-    stepped = unary_union([box(5, 5, 20, 15), box(20, 5, 35, 15.3)])
-    assert len(scene_inside.lined_up(stepped, []).exterior.coords) == 5
-    recess = unary_union([box(5, 5, 20, 15), box(20, 5, 35, 17)])
-    assert scene_inside.lined_up(recess, []).equals(recess)
-
-
-def test_walls_come_to_a_stair_and_never_the_other_way_around():
-    stair = flight(box=[(5, 15.3), (5, 13.3), (11, 13.3), (11, 15.3)])
-    walk = unary_union([box(5, 5, 35, 15), stair.shape])
-    straight = scene_inside.lined_up(walk, [stair])
-    assert straight.contains(stair.shape.buffer(-0.01)) and straight.contains(Point(30, 15.2))
+def test_an_opening_is_as_plain_as_the_walls():
+    ragged = VOID.union(box(13, 15, 14, 15.8)).difference(box(17, 8, 18, 8.7))
+    one = storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(ragged)], voids=[ragged])
+    assert scene_inside.cut_open(one).hole.symmetric_difference(VOID).area < 0.6
 
 
 def test_floor_shut_in_behind_a_stair_isnt_floor():
@@ -291,16 +294,13 @@ def test_floor_shut_in_behind_a_stair_isnt_floor():
     assert scene_inside.behind_stairs(hall, walked) == []
 
 
-def test_a_partition_is_open_where_people_walk_through_it():
-    hall, wall = box(5, 5, 35, 15), box(20, 5, 20.3, 15)
-    pieces, _ = scene_inside.partitions(storey(standing=[wall], lanes=[LineString([(6, 10), (34, 10)])]), hall, OUTLINE.difference(hall), Polygon())
-    assert wall.difference(pieces).bounds == pytest.approx((20, 10 - scene_inside.PASSAGE / 2, 20.3, 10 + scene_inside.PASSAGE / 2), abs=0.01)
-
-
-def test_a_slit_between_a_partition_and_the_wall_is_closed():
-    hall = box(5, 5, 35, 15)
-    slits = lambda gap: scene_inside.partitions(storey(standing=[box(20, 5 + gap, 20.3, 12)]), hall, OUTLINE.difference(hall), Polygon())[1]
-    assert slits(0.4).area == pytest.approx(0.4 * 0.3, abs=0.03) and slits(1.5).is_empty
+def test_the_tops_of_walls_never_lie_over_a_hall(monkeypatch):
+    mesh, _ = drawn(storey(True, halls=HALLS))
+    tops = triangles(mesh, lambda position, *_: abs(position[2] - scene_inside.WALL) < 1e-6)
+    assert not any(tops.intersects(hall.buffer(-0.1)) for hall in HALLS)
+    monkeypatch.setattr(scene_inside, "grown", lambda shape, by: box(0, 0, 40, 40))  # as if its holes had been filled in
+    with pytest.raises(ValueError, match="the tops of its walls"):
+        drawn(storey(True, halls=HALLS))
 
 
 def test_a_door_drawn_beside_its_wall_moves_onto_it():
@@ -309,12 +309,13 @@ def test_a_door_drawn_beside_its_wall_moves_onto_it():
     assert moved.bounds == pytest.approx((10, 15, 11, 15))
 
 
-def test_a_column_has_no_room_in_it_and_a_closed_room_does():
+def test_a_column_is_left_out_and_a_closed_room_stands():
     column, block = box(15, 9, 16.2, 10.2), box(22, 7, 28, 13)
-    mesh, _ = drawn(storey(traced=True, halls=[box(5, 5, 35, 15).difference(block)], standing=[column]))
+    one = storey(traced=True, halls=[box(5, 5, 35, 15).difference(unary_union([column, block]))])
+    mesh, _ = drawn(one)
     room = rgb(INSIDE["room"])
     rooms = triangles(mesh, lambda position, normal, rgba, *_: position[2] == scene_inside.WALL and tuple(rgba[:3]) == room)
-    assert rooms.intersection(column).area < 0.01
+    assert scene_inside.cut_open(one).walk.contains(column)
     assert rooms.intersection(block).area == pytest.approx((6 - 2 * scene_inside.WALL_WIDTH) ** 2, rel=0.05)
 
 

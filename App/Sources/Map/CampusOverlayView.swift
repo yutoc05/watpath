@@ -13,8 +13,11 @@ import UIKit
 /// It never takes touches, so every gesture reaches the map underneath, even one that
 /// starts on a door marker; the map controller asks `door(at:)` when it sees a tap.
 final class CampusOverlayView: UIView {
-    /// Doors appear below this camera distance; above it they'd clutter the map.
-    private static let doorsVisibleBelowDistance = 900.0
+    /// Doors fade in over these distances from the camera, in meters, the nearest first. A building
+    /// that's picked is seen whole, from further off, and its doors show from there.
+    private static let doorsFade = 300.0...400.0, pickedDoorsFade = 1_000.0...1_200.0
+    /// How long a door takes to appear, or to go when something gets in front of it.
+    private static let doorSeconds = 0.18
     /// Gold edged in black, which shows on the floors of every faculty, and on grass.
     static let routeColor = Palette.gold, routeEdgeColor = UIColor.black
     /// Routes not picked.
@@ -27,7 +30,9 @@ final class CampusOverlayView: UIView {
     private static let floorBadgesVisibleBelowDistance = 900.0
     /// Gap between a floor badge and its line, in points.
     private static let lineClearance = 5.0
-    private static let doorMarkerRadius = 13.0
+    private static let doorMarkerRadius = 12.0
+    /// Markers keep this far apart, in points, so they never look like a row of buttons.
+    private static let doorGap = 10.0
     /// Taps this close to a door marker's center (in points) select the door.
     private static let doorTapRadius = 22.0
 
@@ -84,11 +89,23 @@ final class CampusOverlayView: UIView {
         let view: UILabel
     }
 
+    private struct DoorMarker {
+        let door: Door
+        /// Where it is, on the ground: whatever floor it opens onto, that's where it's reached from.
+        let point: SIMD3<Double>
+        /// Just outside, where a wall it's set into doesn't hide it.
+        let outside: SIMD2<Double>
+        let view: DoorMarkerDot
+        /// How much of it shows, from 0 to 1.
+        var presence = 0.0
+    }
+
     private var labels: [BuildingLabel] = []
     /// The text each label shows now, so it's only reset when it changes.
     private var shownLabelTexts: [String: NSAttributedString] = [:]
     private var badges: [FloorBadge] = []
-    private var doorMarkers: [(door: Door, point: SIMD3<Double>, view: DoorMarkerDot)] = []
+    private var doorMarkers: [DoorMarker] = []
+    private var lastUpdate: CFTimeInterval?
     private let alternativeRoutesEdge = CAShapeLayer()
     private let alternativeRoutes = CAShapeLayer()
     private let selectedRouteEdge = CAShapeLayer()
@@ -108,7 +125,7 @@ final class CampusOverlayView: UIView {
     private let userDot = UserLocationDot()
     private let pin = UIImageView(image: UIImage(systemName: "mappin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34, weight: .semibold)))
 
-    init(campus: CampusBundle, plane: MapPlane) {
+    init(campus: CampusBundle, plane: MapPlane, picker: BuildingPicker) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         for (route, color, width) in [
@@ -127,12 +144,12 @@ final class CampusOverlayView: UIView {
         for building in campus.buildings {
             addLabel(for: building, plane: plane)
         }
-        for door in campus.doors {
-            let marker = DoorMarkerDot(door: door)
+        // A main entrance goes ahead of the others where there isn't room for all.
+        for door in campus.doors.filter({ $0.kind == .main }) + campus.doors.filter({ $0.kind != .main }) {
+            let marker = DoorMarkerDot(door: door), point = plane.planar(door.coordinate)
             marker.isHidden = true
             addSubview(marker)
-            // Whatever floor it opens onto, a way in is reached from the ground.
-            doorMarkers.append((door, SIMD3(plane.planar(door.coordinate), 0), marker))
+            doorMarkers.append(DoorMarker(door: door, point: SIMD3(point, 0), outside: picker.openGround(by: point) ?? point, view: marker))
         }
         pin.tintColor = .systemRed
         pin.isHidden = true
@@ -148,7 +165,7 @@ final class CampusOverlayView: UIView {
     /// The door whose marker is under `point` (in this view), if any.
     func door(at point: CGPoint) -> String? {
         doorMarkers
-            .filter { !$0.view.isHidden }
+            .filter { !$0.view.isHidden && $0.presence > 0.5 }
             .map { ($0.door.id, hypot($0.view.center.x - point.x, $0.view.center.y - point.y)) }
             .filter { $0.1 <= Self.doorTapRadius }
             .min { $0.1 < $1.1 }?.0
@@ -171,10 +188,11 @@ final class CampusOverlayView: UIView {
     }
 
     /// Repositions everything for the current camera. `height` gives how high part of a
-    /// building stands now, and `standing` how high the floor showing at a spot on the map is.
+    /// building stands now, `standing` how high the floor showing at a spot on the map is, and
+    /// `isHidden` whether a building is in front of a spot on the ground.
     func update(
         _ frame: Frame, plane: MapPlane, selection: Place?, userLocation: CLLocation?,
-        height: (String, Int) -> Double, standing: (SIMD2<Double>) -> Double
+        height: (String, Int) -> Double, standing: (SIMD2<Double>) -> Double, isHidden: (SIMD2<Double>) -> Bool
     ) {
         let projector = frame.projector, distance = frame.distance, reveal = frame.reveal
         let cutaway = reveal > 0.5 ? frame.cutaway : nil
@@ -246,14 +264,11 @@ final class CampusOverlayView: UIView {
         }
 
         // The selected door always shows, ahead of everything else.
-        if let selected = doorMarkers.first(where: { $0.door.id == selectedDoor }) {
-            let screen = projector.project(selected.point)
-            selected.view.isHidden = screen == nil
-            selected.view.isSelectedMarker = true
-            if let screen {
-                selected.view.center = CGPoint(x: screen.x, y: screen.y)
-                placed.append(selected.view.frame)
-            }
+        if let index = doorMarkers.firstIndex(where: { $0.door.id == selectedDoor }) {
+            let screen = projector.project(doorMarkers[index].point)
+            doorMarkers[index].presence = screen == nil ? 0 : 1
+            doorMarkers[index].view.show(at: screen, presence: 1, size: 1, isSelected: true)
+            if let screen { placed.append(Self.square(around: screen, radius: Self.doorMarkerRadius * 1.4)) }
         }
 
         // Floor badges beside each end of a line,
@@ -283,20 +298,28 @@ final class CampusOverlayView: UIView {
             badge.view.center = CGPoint(x: center.x, y: center.y)
         }
 
-        // Doors last: like Apple Maps' markers, they give way to labels and to each other.
-        let showDoors = distance < Self.doorsVisibleBelowDistance && selectedLines.isEmpty && !hidesDoors
-        for (door, point, marker) in doorMarkers where door.id != selectedDoor {
-            marker.isSelectedMarker = false
-            guard showDoors, let screen = projector.project(point) else {
-                marker.isHidden = true
-                continue
+        // Doors last: like Apple Maps' markers, they give way to labels and to each other. Only ways in
+        // show, since those are what anyone looks for, and each is a way out as well.
+        let now = CACurrentMediaTime(), step = min(now - (lastUpdate ?? 0), 0.1) / Self.doorSeconds
+        lastUpdate = now
+        let showDoors = selectedLines.isEmpty && !hidesDoors
+        for index in doorMarkers.indices where doorMarkers[index].door.id != selectedDoor {
+            let marker = doorMarkers[index]
+            let isPicked = marker.door.building == selectedBuilding
+            let fade = isPicked ? Self.pickedDoorsFade : Self.doorsFade
+            let toEye = marker.point - projector.pose.eye
+            let nearness = (fade.upperBound - (toEye * toEye).sum().squareRoot()) / (fade.upperBound - fade.lowerBound)
+            let screen = nearness > 0 && !marker.door.kind.isWayOut ? projector.project(marker.point) : nil
+            var shows = false
+            if showDoors, let screen {
+                let frame = Self.square(around: screen, radius: Self.doorMarkerRadius)
+                let room = frame.insetBy(dx: -Self.doorGap, dy: -Self.doorGap)
+                shows = bounds.intersects(frame) && !placed.contains { $0.intersects(room) } && !isHidden(marker.outside)
+                if shows { placed.append(frame) }
             }
-            let frame = CGRect(x: screen.x - Self.doorMarkerRadius, y: screen.y - Self.doorMarkerRadius, width: 2 * Self.doorMarkerRadius, height: 2 * Self.doorMarkerRadius)
-            let fits = bounds.intersects(frame) && !placed.contains { $0.intersects(frame) }
-            marker.isHidden = !fits
-            guard fits else { continue }
-            placed.append(frame)
-            marker.center = CGPoint(x: screen.x, y: screen.y)
+            let presence = shows ? min(marker.presence + step, 1) : max(marker.presence - step, 0)
+            doorMarkers[index].presence = presence
+            marker.view.show(at: screen, presence: presence, size: min(max(nearness, 0), 1), isSelected: false)
         }
 
         func stand(_ coordinate: GeoCoordinate) -> SIMD3<Double> {
@@ -323,6 +346,10 @@ final class CampusOverlayView: UIView {
         default:
             pin.isHidden = true
         }
+    }
+
+    private static func square(around center: SIMD2<Double>, radius: Double) -> CGRect {
+        CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
     }
 
     private func placePin(at screen: SIMD2<Double>?) {
@@ -451,27 +478,24 @@ final class CampusOverlayView: UIView {
     }
 }
 
-/// A round door marker, styled like an Apple Maps point of interest: black and gold for a way
-/// in, and gray where you can only leave.
+/// A round door marker, styled like an Apple Maps point of interest: white on black, and black on
+/// gold once it's picked. Its card says in words what kind of door it is.
 private final class DoorMarkerDot: UIView {
-    var isSelectedMarker = false {
+    private let icon = UIImageView(image: UIImage(systemName: "door.left.hand.open", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)))
+    private var isSelected = false {
         didSet {
-            guard isSelectedMarker != oldValue else { return }
-            transform = isSelectedMarker ? CGAffineTransform(scaleX: 1.4, y: 1.4) : .identity
-            layer.borderWidth = isSelectedMarker ? 2.5 : 1.5
+            guard isSelected != oldValue else { return }
+            color()
         }
     }
 
     init(door: Door) {
-        super.init(frame: CGRect(x: 0, y: 0, width: 26, height: 26))
-        backgroundColor = door.kind.isWayOut ? Palette.gray : .black
-        let icon = UIImageView(image: UIImage(systemName: "door.left.hand.open", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
-        icon.tintColor = door.kind.isWayOut ? .white : Palette.gold
-        icon.center = CGPoint(x: 13, y: 13)
+        super.init(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
+        icon.center = CGPoint(x: 12, y: 12)
         addSubview(icon)
-        layer.cornerRadius = 13
-        layer.borderColor = UIColor.white.cgColor
+        layer.cornerRadius = 12
         layer.borderWidth = 1.5
+        color()
         isAccessibilityElement = true
         accessibilityLabel = door.name
         accessibilityIdentifier = "door-\(door.id)"
@@ -479,6 +503,23 @@ private final class DoorMarkerDot: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func color() {
+        backgroundColor = isSelected ? Palette.gold : .black
+        icon.tintColor = isSelected ? .black : .white
+        layer.borderColor = (isSelected ? UIColor.black : .white).cgColor
+    }
+
+    /// `presence` is how far it has faded in, and `size` is smaller for a door further away.
+    func show(at screen: SIMD2<Double>?, presence: Double, size: Double, isSelected: Bool) {
+        isHidden = screen == nil || presence == 0
+        guard let screen, presence > 0 else { return }
+        self.isSelected = isSelected
+        alpha = presence
+        let scale = (isSelected ? 1.4 : 0.75 + 0.25 * size) * (0.6 + 0.4 * presence)
+        transform = CGAffineTransform(scaleX: scale, y: scale)
+        center = CGPoint(x: screen.x, y: screen.y)
+    }
 }
 
 /// Apple Maps' blue dot, with a translucent halo for horizontal accuracy.

@@ -17,6 +17,14 @@ struct PolygonGeometryTests {
         #expect(PolygonGeometry.nearestPoint(onLines: [], to: [0, 0]) == nil)
     }
 
+    @Test func aLineMeetsAShapeItEndsInOrGoesThrough() {
+        #expect(PolygonGeometry.meets(square, from: [-5, 5], to: [15, 5]))
+        #expect(PolygonGeometry.meets(square, from: [5, 5], to: [50, 50]) && PolygonGeometry.meets(square, from: [4, 5], to: [6, 5]))
+        #expect(!PolygonGeometry.meets(square, from: [-5, 5], to: [-1, 5]) && !PolygonGeometry.meets(square, from: [-5, 8], to: [5, 18]))
+        // Inside the courtyard, and out of it.
+        #expect(!PolygonGeometry.meets(courtyard, from: [6, 10], to: [14, 10]) && PolygonGeometry.meets(courtyard, from: [10, 10], to: [10, 30]))
+    }
+
     @Test func containmentHandlesHoles() {
         #expect(PolygonGeometry.contains(courtyard, [2, 2]))
         #expect(!PolygonGeometry.contains(courtyard, [10, 10]))

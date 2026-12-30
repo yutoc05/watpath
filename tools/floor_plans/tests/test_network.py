@@ -9,11 +9,11 @@ for needed in ("cv2", "networkx", "pymupdf", "skimage"):
 
 import networkx as nx
 import numpy as np
-from detours import out_of_walls, with_shortcuts, without_dead_ends
 from halls import Traced, middle_lines
 from network import Building, apart, network, passage, straight_in, untie, weld
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
+from shortcuts import with_shortcuts
 from tidy import PIXELS_PER_METER
 
 
@@ -43,14 +43,14 @@ def test_a_bridge_that_ends_outside_the_wall_is_met_straight_through_it():
 OUTLINES = {"AA": box(0, 0, 40, 20), "BB": box(60, 0, 100, 20), "CC": box(100.2, 0, 140, 20)}
 
 
-def joined(floors, bridges=(), mapped=(), links=(), stairs=(), ways=()):
+def joined(floors, bridges=(), mapped=(), links=(), stairs=(), ways=(), doors=()):
     """Each floor's lines as one shape, by "AA 1", and the notes."""
     level = lambda name: tuple(name.split())
     ends = lambda joint: {**joint, "ends": tuple(level(end) for end in joint["ends"])}
     lines, notes = network(
         {level(name): floor for name, floor in floors.items()}, OUTLINES, [LineString(m) for m in mapped],
         [ends(b) for b in bridges], [{"ends": (level(a), level(b))} for a, b in links], [ends(s) for s in stairs],
-        {level(name): own for name, own in dict(ways).items()},
+        {level(name): own for name, own in dict(ways).items()}, {level(name): own for name, own in dict(doors).items()},
     )
     return {" ".join(name): unary_union([LineString(line) for line in own]) for name, own in lines.items()}, notes
 
@@ -139,36 +139,6 @@ def test_lines_are_cut_wherever_another_one_meets_them():
     assert len(apart([[(0, 0), (5, 0), (10, 0)]], [[(5, 0), (5, -9)]])) == 2
 
 
-def test_lines_go_around_what_stands_in_a_hall():
-    wall = box(19.8, 8.5, 20.2, 11)
-    walked, notes = joined({"AA 1": Traced([box(0, 5, 40, 11)], [LineString([(1, 9.5), (39, 9.5)])], standing=[wall])})
-    assert notes == [] and not walked["AA 1"].intersects(wall)
-    assert walked["AA 1"].distance(Point(1, 9.5)) < 0.01 and walked["AA 1"].distance(Point(39, 9.5)) < 0.01
-    assert walked["AA 1"].geom_type == "LineString" and walked["AA 1"].length < 42
-
-
-def test_a_wall_right_across_a_hall_has_a_door():
-    wall = box(19.8, 8.5, 20.2, 11.5)
-    walked, _ = joined({"AA 1": Traced([box(0, 8.5, 40, 11.5)], [LineString([(1, 10), (39, 10)])], standing=[wall])})
-    assert walked["AA 1"].intersection(wall).length == pytest.approx(0.4, abs=0.05)
-
-
-def test_a_wall_with_another_way_around_it_has_no_door():
-    wall = box(4.8, -1, 5.2, 1)
-    through, around = [(0, 0), (10, 0)], [(0, 0), (0, 5), (10, 5), (10, 0)]
-    cut = without_dead_ends([through, around], [wall])
-    assert around in cut and through not in cut and not any(LineString(line).intersects(wall) for line in cut)
-    assert without_dead_ends([through], [wall]) == [through]
-
-
-def test_lines_that_meet_in_a_wall_meet_beside_it():
-    wall, nothing = box(9.9, 8.5, 10.2, 11.5), box(0, 0, 0, 0)
-    lines = [[(1, 10), (10, 10)], [(10, 10), (39, 10)]]
-    before, after = out_of_walls(lines, box(0, 8.5, 40, 11.5), wall, nothing, set())
-    assert before[-1] == after[0] == pytest.approx((9.6, 10), abs=0.01)
-    assert out_of_walls(lines, box(0, 8.5, 40, 11.5), wall, nothing, {(10, 10)}) == lines
-
-
 def walk(lines, a, b):
     ways = nx.Graph()
     for line in lines:
@@ -180,24 +150,23 @@ def test_lines_that_pass_close_by_in_open_floor_are_joined():
     room, nothing = box(0, 0, 40, 12), box(0, 0, 0, 0)
     # Two sides of one wide hall, which only meet at its far end.
     lines = [[(1, 4), (39, 4)], [(39, 4), (39, 8), (1, 8)]]
-    joined = with_shortcuts(lines, room, [], nothing, [])
+    joined = with_shortcuts(lines, room, nothing, [])
     assert walk(joined, (1, 4), (1, 8)) == pytest.approx(4)
-    # Not through a wall, over an opening or through a stair, or where it's no shorter.
+    # Not through a stair, over an opening, or where it's no shorter.
     wall = box(0, 5.9, 38, 6.1)
-    assert with_shortcuts(lines, room, [wall], nothing, []) == lines
-    assert with_shortcuts(lines, room, [], wall, []) == lines
-    assert with_shortcuts(lines, room, [], nothing, [wall]) == lines
+    assert with_shortcuts(lines, room, wall, []) == lines
+    assert with_shortcuts(lines, room, nothing, [wall]) == lines
     corner = [[(1, 4), (4, 4)], [(4, 4), (4, 8)]]
-    assert with_shortcuts(corner, room, [], nothing, []) == corner
+    assert with_shortcuts(corner, room, nothing, []) == corner
 
 
 def test_lines_that_touch_share_a_point():
     room, nothing = box(0, 0, 40, 40), box(0, 0, 0, 0)
-    tee = with_shortcuts([[(1, 5), (39, 5)], [(20, 5.02), (20, 30)]], room, [], nothing, [])
+    tee = with_shortcuts([[(1, 5), (39, 5)], [(20, 5.02), (20, 30)]], room, nothing, [])
     assert walk(tee, (1, 5), (20, 30)) == pytest.approx(44, abs=0.1)
     # A line that comes back past a point it already goes through.
     loop = [(20, 5), (39, 5), (39, 30), (1, 30), (1, 5.02), (30, 5.02)]
-    around = with_shortcuts([loop], room, [], nothing, [])
+    around = with_shortcuts([loop], room, nothing, [])
     assert walk(around, (1, 5.02), (20, 5)) < 20
 
 
@@ -231,5 +200,5 @@ def test_nobody_squeezes_through_a_gap_too_narrow_to_walk():
     room, nothing = box(0, 0, 40, 12), box(0, 0, 0, 0)
     lines = [[(1, 4), (39, 4)], [(39, 4), (39, 8), (1, 8)]]
     gap = lambda wide: [box(0, 5.9, 1 - wide / 2, 6.1), box(1 + wide / 2, 5.9, 38, 6.1)]
-    assert with_shortcuts(lines, room, gap(0.3), nothing, []) == lines
-    assert walk(with_shortcuts(lines, room, gap(1.2), nothing, []), (1, 4), (1, 8)) < 20
+    assert with_shortcuts(lines, room, nothing, gap(0.3)) == lines
+    assert walk(with_shortcuts(lines, room, nothing, gap(1.2)), (1, 4), (1, 8)) < 20

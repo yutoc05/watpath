@@ -21,7 +21,6 @@ import floors as floors_module
 import heights as heights_module
 import lines as lines_module
 import plans as plans_module
-import scene_beyond
 import scene_bridges
 import scene_creek
 import scene_inside
@@ -31,7 +30,7 @@ from dividers import dividers
 from doors import apply_overrides, assign_names, attach_photos, base_doors, named_parts
 from graph import build_graph, crossings
 from issues import Issue
-from scene import build_scene, toned_looks
+from scene import build_scene, lay_out, toned_looks
 from scene import validate as validate_looks
 from shapely.geometry import Point, Polygon
 
@@ -40,7 +39,8 @@ OUTPUT_DIR = REPO / "build/CampusBundle"
 PHOTOS_DIR = REPO / "data/photos"
 COVERAGE_PATH = REPO / "docs/coverage.md"
 SURVEY_PATH = REPO / "docs/survey.md"
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
+LONGEST_FACT = 260  # letters: a fact is read standing up
 DEFAULT_LEVELS = 2
 # Only the core has its halls drawn. The rest can be found and walked to, but stay closed.
 GROUPS = {"core", "residence", "college", "service", "transit"}
@@ -123,6 +123,24 @@ def build_buildings(inventory: list[dict], features: list[dict]) -> list[dict]:
             ],
         })
     return buildings
+
+
+def attach_facts(buildings: list[dict], facts: dict[str, list[dict]], issues: list[Issue]) -> None:
+    """Puts data/campus/facts.json on the buildings. A fact needs a page that says so."""
+    codes = {b["code"]: b for b in buildings}
+    for code, entries in facts.items():
+        if code not in codes:
+            issues.append(Issue("error", f"facts.json: no building {code}"))
+            continue
+        for fact in entries:
+            missing = [field for field in ("text", "by", "source") if not fact.get(field)]
+            if missing:
+                issues.append(Issue("error", f"facts.json: a fact about {code} needs its {', '.join(missing)}"))
+            elif len(fact["text"]) > LONGEST_FACT:
+                issues.append(Issue("error", f"facts.json: a fact about {code} is {len(fact['text'])} letters long, over {LONGEST_FACT}"))
+            elif not fact["source"].startswith("https://"):
+                issues.append(Issue("error", f"facts.json: {fact['source']} isn't a web page"))
+        codes[code]["facts"] = [{field: fact.get(field) for field in ("text", "by", "source")} for fact in entries]
 
 
 def assign_floors(buildings: list[dict], connections: list[dict], issues: list[Issue]) -> None:
@@ -280,6 +298,7 @@ def main() -> int:
     connection_features = load_json(REPO / "data/osm/connections.geojson")["features"]
     connection_overrides = load_json(REPO / "data/campus/connections.json")
     popular = load_json(REPO / "data/campus/popular.json")["places"]
+    facts = load_json(REPO / "data/campus/facts.json")["facts"]
     lines = load_json(REPO / "data/campus/lines.geojson")["features"]
     scenery = load_json(REPO / "data/campus/surroundings.json")
     footpaths = surroundings.rerouted(load_json(REPO / "data/osm/footpaths.geojson")["features"], scenery["ways"])
@@ -303,6 +322,7 @@ def main() -> int:
     issues += [Issue("error", f"surroundings.json: {problem}") for problem in surroundings.validate(scenery, scene_sources["surroundings"], scene_sources["looks"])]
     issues += [Issue("error", f"creek.json: {problem}") for problem in scene_creek.validate(scene_sources["creek"], scene_sources["landscape"])]
     buildings = build_buildings(inventory, features)
+    attach_facts(buildings, facts, issues)
     doors = apply_overrides(base_doors(entrances), door_overrides, codes, issues)
     assign_names(doors, {
         entry["code"]: named_parts(entry["name"], [f for f in features if f["properties"]["code"] == entry["code"]]) for entry in inventory
@@ -329,8 +349,9 @@ def main() -> int:
     remove_bridge_arms(buildings, connections, frame)
     heights = heights_module.solve(buildings, connections)
     bridges = crossings(connections, heights, {b["code"]: b["shown"] for b in buildings}, traced)
+    layout = lay_out(campus, buildings, bridges, traced, heights, scene_sources)
     walking_graph, routing = build_graph(
-        buildings, doors, connections, bridges, corridors, traced, heights, footpaths, frame, campus["origin"]["latitude"], issues
+        buildings, doors, connections, bridges, corridors, traced, heights, footpaths, frame, campus["origin"]["latitude"], issues, layout.way_in
     )
     for issue in issues:
         if issue.message.startswith("graph:"):
@@ -370,7 +391,7 @@ def main() -> int:
             hall, door = nodes[edge["a"]], nodes[edge["b"]]
             level = levels[hall[3]]
             entries.append((level["building"], level["floor"], [hall[:2], door[:2]]))
-    scene, scene_stats = build_scene(campus, buildings, doors, bridges, corridors, entries, traced, heights, scene_sources)
+    scene, scene_stats = build_scene(campus, buildings, doors, layout, corridors, entries, traced, scene_sources)
     (OUTPUT_DIR / "scene.bin").write_bytes(scene)
     for source, bundle_path in photo_copies:
         destination = OUTPUT_DIR / bundle_path

@@ -20,8 +20,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import shapely
 import strips
-from arms import polygons, snapped
-from scene_mesh import COVER, FACADE, STEP, MapFrame, Mesh, mix, rgb
+from arms import grown, polygons, snapped
+from scene_mesh import COVER, FACADE, STEP, Mesh, mix, rgb
 from shapely import set_precision
 from shapely.geometry import LineString, MultiLineString, Point, Polygon
 from shapely.ops import unary_union
@@ -31,11 +31,11 @@ WALL_WIDTH = 0.32
 OUTER_WALL = 0.5
 LEAST_OUTER_WALL = 0.28  # where a plan shows the hall behind it
 CORRIDOR_WIDTH = 3.2  # where no plan says
-LINK_WIDTH = 2.2      # a way between two halls that a plan leaves open
+LINK_WIDTH = 2.4      # a way between two halls that a plan leaves open
+LEAST_WAY = 1.6       # and one through whatever is still left standing
 DOOR_WIDTH = 2.2
 DOOR_WIDTHS = (DOOR_WIDTH, 1.8, 1.4, 1.1)  # what fits between two corners may be less
 DOOR_STRAYS = 3.5      # how far along the wall from where it's mapped a door may be drawn
-BESIDE_DOOR = 1.5      # a hall within this of a door is right behind it
 CORNER = 0.35          # how much wall stays between a door and the corner beside it
 NOTCH = 0.6            # an outer wall steps in and out by more than this, or it's where two sources don't quite meet
 DOOR_PROUD = 0.07     # how far a door stands out from its wall, so it's never lost in it
@@ -52,15 +52,12 @@ STEP_RISE = 0.28
 LANDING = 1.4           # how deep the landing is where a stair turns
 FLIGHT = 0.35           # how thick a flight is, under its steps
 BESIDE_STAIR = 0.65     # floor beside a stair that's narrower than this is only where two drawings don't quite meet
-WEDGE = 8.0             # square meters: less than this left between two ways in from doors is floor too
 SHUT_IN = 16            # square meters of floor a stair may leave shut in behind it
-JOG = 0.45              # a wall that steps aside by less than this carries on where it was
-JOG_AT = 0.5            # and takes no longer than this to do it
-SLIT = 0.6              # a gap beside a partition that's narrower than this isn't a way through
 REST = 2.5              # how wide a part of the building beside a floor has to be to be drawn
 THIN_ROOM = 0.4         # a closed room narrower than this between its walls is just a thick wall
-PASSAGE = 1.7           # how wide the way through a partition is, where people walk through it
-OFF_WALL = 0.5          # how far a door may be drawn from the wall it's in
+OFF_WALL = 0.5          # how far a door may be drawn from the wall it's in,
+MOVED_WALL = 2.6        # or be from it once that wall is a plain one
+BETWEEN_DOORS = 0.3
 RAIL = 0.95
 BY_OPENING = 0.6      # floor stops this close to an opening over the floor below only where two lines don't quite meet
 LEDGE = 3.0             # square meters of floor by an opening that nobody walks on, and is part of it
@@ -68,9 +65,6 @@ STAIR_STEPS = 9
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 CLOSED_KINDS = {"room", "toilet", "lecture", "conference", "equipment", "common"}
-# Clutter in a traced hall, in meters: stubs of walls and slots in them no larger than this.
-STUB_WIDTH, STUB_LENGTH = 0.75, 2.6
-SLOT_WIDTH, SLOT_LENGTH = 0.8, 1.8
 
 
 @dataclass
@@ -176,14 +170,17 @@ class Storey:
     traced: bool
     high: float = WALL  # its walls
     halls: list = field(default_factory=list)
+    free: object = None  # those and all else that's open on it, as open_floor.py has it
+    shut: list = field(default_factory=list)  # what stays closed next to it
     lanes: list[LineString] = field(default_factory=list)  # where people walk
-    ways: list[LineString] = field(default_factory=list)  # from its doors to its corridors
+    links: list[LineString] = field(default_factory=list)  # what comes in from bridges and tunnels
+    ways: list[LineString] = field(default_factory=list)  # from its corridors to its doors
+    passages: list[Polygon] = field(default_factory=list)  # what's open for them, through its walls
     entrances: list[Point] = field(default_factory=list)
     openings: list[Polygon] = field(default_factory=list)  # through the outer walls
     mouths: list[Polygon] = field(default_factory=list)  # what bridges and tunnels cover of those walls
     doors: list[LineString] = field(default_factory=list)
     bare: list[LineString] = field(default_factory=list)  # edges of halls with no wall
-    standing: list[Polygon] = field(default_factory=list)
     voids: list[Polygon] = field(default_factory=list)  # openings over the floor below
     below: float | None = None  # how high that floor is
     hole: Polygon = field(default_factory=Polygon)  # those openings as they were built
@@ -373,64 +370,15 @@ def entrances(storey: Storey) -> list[tuple[LineString | None, Point]]:
 
 
 def carve(storey: Storey) -> Polygon:
-    """Everywhere on the floor you can walk, stairs included."""
+    """Everywhere you can walk on a floor that no plan shows. Its corridors are as wide as most."""
     outline = storey.outline
-    stairs = [s.shape for s in (*storey.up, *storey.down)]
-    lanes = [line.intersection(outline) for line in storey.lanes]
-    if storey.halls:
-        # The plan says how wide its halls are. Only what joins them still has to be carved.
-        known = unary_union([*storey.halls, *stairs]).buffer(0.2)
-        lanes = [piece for lane in lanes for piece in getattr(lane.difference(known), "geoms", [lane.difference(known)]) if piece.length > 0.1]
-    width = LINK_WIDTH if storey.halls else CORRIDOR_WIDTH
-    lanes = [lane.buffer(width / 2, cap_style="square", join_style="mitre") for lane in lanes]
-    # Traced halls have walls as thin as real ones between them, which closing gaps would lose.
-    walk = unary_union([*storey.halls, *lanes, *stairs])
-    walk = walk if storey.traced else closed(walk)
+    walk = closed(unary_union([line.intersection(outline).buffer(CORRIDOR_WIDTH / 2, cap_style="square", join_style="mitre") for line in storey.lanes]))
     # A room beside a corridor whose width is only a guess keeps its own walls.
-    if storey.rooms and not storey.halls:
+    if storey.rooms:
         walk = unary_union([walk.difference(unary_union(storey.rooms).buffer(-0.05)), *(line.buffer(1.1) for line in storey.lanes)])
-    # A door in a wall with a hall right behind it needs no way of its own.
-    beside = walk.intersection(storey.body).difference(unary_union(stairs))
-    ways = [way for way, door in entrances(storey) if way and not doorway(outline, beside, door, BESIDE_DOOR)]
-    ways = unary_union([w.buffer(DOOR_WIDTH / 2, cap_style="square", join_style="mitre") for w in ways])
-    walk = unary_union([walk, ways])
-    left = outline.buffer(-OUTER_WALL, join_style="mitre").difference(walk).buffer(-SLIVER / 2, join_style="mitre").buffer(SLIVER / 2, join_style="mitre")
-    wedges = [p for p in polygons(left) if p.area < WEDGE and p.buffer(0.1).intersection(ways).area > 0.05]
-    walk = unary_union([walk, *(p.buffer(SLIVER / 2, join_style="mitre") for p in wedges)]).intersection(outline)
-    walk = unary_union([walk.intersection(storey.body), unary_union(storey.openings).intersection(outline), *stairs])
+    ways = [way.buffer(DOOR_WIDTH / 2, cap_style="square", join_style="mitre") for way, _ in entrances(storey) if way]
+    walk = unary_union([unary_union([walk, *ways]).intersection(storey.body), unary_union(storey.openings).intersection(outline)])
     return unary_union([p for p in polygons(walk) if p.area > 2]).buffer(0)
-
-
-def extent(shape) -> float:
-    """How long a shape is, whichever way it lies."""
-    ring = shape.minimum_rotated_rectangle
-    if ring.geom_type != "Polygon":
-        return ring.length
-    a, b, c = ring.exterior.coords[:3]
-    return max(math.dist(a, b), math.dist(b, c))
-
-
-def thin_ends(shape, width: float, length: float) -> list[Polygon]:
-    """The bits of a shape narrower than `width` and shorter than `length` that lead nowhere:
-    they touch the rest of it in one place, or not at all."""
-    bulk = shape.buffer(-width / 2, join_style="mitre").buffer(width / 2 + 0.02, join_style="mitre")
-    ends = []
-    for piece in polygons(shape.difference(bulk)):
-        if piece.area < 0.02 or extent(piece) > length:
-            continue
-        contact = piece.buffer(0.04).intersection(bulk)
-        if len(polygons(contact)) <= 1:
-            ends.append(piece)
-    return ends
-
-
-def tidied(walk, outline, body):
-    """The hall without what only clutters it: stubs of partitions standing out into it, and
-    slots in its walls too narrow to step into. Walls between two spaces are never touched."""
-    stubs = thin_ends(outline.difference(walk), STUB_WIDTH, STUB_LENGTH)
-    walk = unary_union([walk, *(s.buffer(0.03, join_style="mitre") for s in stubs)]).intersection(unary_union([walk, body]))
-    slots = thin_ends(walk, SLOT_WIDTH, SLOT_LENGTH)
-    return walk.difference(unary_union([s.buffer(0.03, join_style="mitre") for s in slots])).buffer(0)
 
 
 def beside_stairs(walk, stairs: list[Stair]) -> list[Polygon]:
@@ -440,7 +388,7 @@ def beside_stairs(walk, stairs: list[Stair]) -> list[Polygon]:
         return []
     free = walk.difference(unary_union([s.shape for s in stairs]).buffer(0.01, join_style="mitre"))
     half = BESIDE_STAIR / 2
-    wide = free.buffer(-half, join_style="mitre").buffer(half + 0.02, join_style="mitre")
+    wide = grown(free.buffer(-half, join_style="mitre"), half + 0.02)
     found = []
     for piece in polygons(free.difference(wide)):
         near = piece.buffer(0.05, join_style="mitre")
@@ -471,61 +419,6 @@ def behind_stairs(walk, storey: Storey) -> list[Polygon]:
     ]
 
 
-def lined_up(walk, stairs: list[Stair]):
-    """The hall with the small steps taken out of its walls, which are only where two drawings
-    of one wall don't quite meet. Stairs stay where they are, and the walls come to them."""
-    sides = unary_union([s.shape.exterior for s in stairs]).buffer(0.03) if stairs else Polygon()
-
-    def straightened(ring) -> list:
-        points = [np.array(p[:2]) for p in ring.simplify(0.015).coords[:-1]]
-        for _ in range(len(points)):
-            count = len(points)
-            if count < 6:
-                break
-            best = None
-            for i in range(count):
-                a, b, c, d = (points[(i + k) % count] for k in range(4))
-                before, step, after = b - a, c - b, d - c
-                sizes = [float(np.linalg.norm(v)) for v in (before, step, after)]
-                if sizes[1] > JOG_AT or min(sizes) < 1e-6 or float(before @ after) < 0.99 * sizes[0] * sizes[2]:
-                    continue
-                way = before / sizes[0]
-                aside = abs(float(way[0] * step[1] - way[1] * step[0]))
-                if aside > JOG or min(sizes[0], sizes[2]) < sizes[1]:
-                    continue
-                if best is None or sizes[1] < best[0]:
-                    best = (sizes[1], i)
-            if best is None:
-                break
-            i = best[1]
-            z, a, b, c, d, e = (points[(i + k) % count] for k in range(-1, 5))
-            held = [LineString([p, q]).intersection(sides).length > 0.3 for p, q in ((a, b), (c, d))]
-            first_moves = held[1] and not held[0] or held[0] == held[1] and np.linalg.norm(b - a) < np.linalg.norm(d - c)
-            # The one that moves slides along the wall at its other end.
-            onto, way, end, beyond = (c, d - c, a, z) if first_moves else (b, b - a, d, e)
-            slide = end - beyond
-            square = float(way[0] * slide[1] - way[1] * slide[0])
-            if abs(square) < 0.3 * np.linalg.norm(way) * np.linalg.norm(slide):
-                moved = onto + way * float((end - onto) @ way) / float(way @ way)
-            else:
-                gone = onto - end
-                moved = end + slide * float(way[0] * gone[1] - way[1] * gone[0]) / square
-            keep = {(i + k) % count for k in ((0,) if first_moves else (3,))}
-            drop = {(i + k) % count for k in (1, 2)}
-            points = [moved if k in keep else p for k, p in enumerate(points) if k not in drop]
-            points = [p for k, p in enumerate(points) if np.linalg.norm(p - points[k - 1]) > 1e-3]
-        return points
-
-    done = []
-    for piece in polygons(walk):
-        rings = [straightened(ring) for ring in (piece.exterior, *piece.interiors)]
-        shape = Polygon(rings[0], [r for r in rings[1:] if len(r) > 2]).buffer(0)
-        # If that moved anything further than a small step, two walls crossed.
-        moved = shape.symmetric_difference(piece).difference(piece.boundary.buffer(1.5 * JOG))
-        done.append(shape if moved.area < 0.5 else piece)
-    return unary_union(done)
-
-
 def opening_below(storey: Storey, walk):
     """The openings over the floor below, right up to the floor beside them, and the stairs that
     go down through them."""
@@ -553,79 +446,68 @@ def add_opening(mesh: Mesh, storey: Storey, hole, walk, wall, floor, rail, floor
     mesh.flat(bar, storey.z + RAIL, mix(rail, WHITE, 0.8), **plain)
 
 
-def way_through(shape: Polygon, lane: LineString) -> Polygon:
-    """The gap in a partition where people walk through it, square to it."""
-    a, b, c = (np.array(p) for p in shape.minimum_rotated_rectangle.exterior.coords[:3])
-    way = max((b - a, c - b), key=np.linalg.norm)
-    way = way / np.linalg.norm(way)
-    middle = np.array(lane.intersection(shape).centroid.coords[0])
-    side = np.array([-way[1], way[0]])
-    return Polygon([tuple(middle + way * s * PASSAGE / 2 + side * t * PASSAGE) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-
-
-def partitions(storey: Storey, walk, solid, taken) -> tuple:
-    """What stands in the hall, open where people walk through it, and the slits left between it
-    and the walls. Nothing stands on the stairs in `taken`."""
-    pieces = []
-    for shape in storey.standing:
-        across = [lane for lane in storey.lanes if lane.intersects(shape)]
-        if across:
-            shape = shape.difference(unary_union([way_through(shape, lane) for lane in across]))
-        pieces += [p for p in polygons(shape.intersection(walk).difference(taken)) if not across or extent(p) > SLIT]
-    if not pieces:
-        return Polygon(), Polygon()
-    pieces = unary_union(pieces)
-    near = pieces.buffer(SLIT, join_style="mitre")
-    around = unary_union([pieces, solid.intersection(near)])
-    slits = around.buffer(SLIT / 2, join_style="mitre").buffer(-SLIT / 2 - 0.001, join_style="mitre").difference(around)
-    touching = pieces.buffer(0.02, join_style="mitre")
-    slits = [s.buffer(0.02, join_style="mitre") for s in polygons(slits.intersection(walk).difference(taken)) if s.area > 0.002 and s.intersects(touching)]
-    return pieces, unary_union(slits).difference(taken) if slits else Polygon()
-
-
 def on_walls(lines: list[LineString], walk) -> list[LineString]:
-    """Each door on the wall it's in, which may have been drawn a little to one side of it."""
+    """Each door on the wall it's in, which may have been drawn a little to one side of it, or been
+    moved to make it plainer. One that has no wall like it near by any more is left out, and so is
+    one that would end up on top of another."""
     edges = unary_union([p.boundary for p in polygons(walk)])
-    found = []
-    for line in lines:
-        (ax, ay), (bx, by) = line.coords[0][:2], line.coords[-1][:2]
-        way = np.array([bx - ax, by - ay])
-        length = float(np.linalg.norm(way)) or 1.0
-        way /= length
-        beside = []
-        near = edges.intersection(line.buffer(OFF_WALL, cap_style="flat"))
-        for part in getattr(near, "geoms", [near]):
-            if part.geom_type != "LineString":
-                continue
-            for p, q in zip(part.coords, part.coords[1:]):
-                run = np.array(q[:2]) - np.array(p[:2])
-                size = float(np.linalg.norm(run))
-                if size > 0.25 and abs(float(run @ way)) > 0.94 * size:
-                    beside.append(LineString([p, q]))
-        nearest = min((edge.distance(line) for edge in beside), default=0)
-        found += [edge for edge in beside if edge.distance(line) < nearest + 0.12]
-    return found
+    placed = [alongside(line, edges, OFF_WALL) for line in lines]
+    taken = [edge for found in placed for edge in found]
+    for line, found in zip(lines, placed):
+        if not found:
+            moved = alongside(line, edges, MOVED_WALL)
+            if moved and not (taken and unary_union(taken).distance(unary_union(moved)) < BETWEEN_DOORS):
+                taken += moved
+    return taken
 
 
-def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, int]) -> str:
-    """One floor, cut open. Returns what it was made from."""
-    name, inside = colors(storey.code, looks)
-    floor, wall, fill, stair_color = *(rgb(inside[k]) for k in ("floor", "wall", "room")), rgb(looks["stairs"])
-    floor_style = {"look": look_index[f"floor:{name}"], "building": storey.index}
-    plain = {"look": 0, "building": storey.index}
-    outline, body, z = storey.outline, storey.body, storey.z
-    walk = tidied(carve(storey), outline, body) if storey.traced else carve(storey)
-    stairs = [*storey.up, *storey.down]
-    steps = unary_union([s.shape for s in stairs]) if stairs else Polygon()
+def alongside(line: LineString, edges, reach: float) -> list[LineString]:
+    """The stretches of wall right beside a line that run the same way, the nearest ones only."""
+    (ax, ay), (bx, by) = line.coords[0][:2], line.coords[-1][:2]
+    way = np.array([bx - ax, by - ay])
+    way /= float(np.linalg.norm(way)) or 1.0
+    beside = []
+    near = edges.intersection(line.buffer(reach, cap_style="flat"))
+    for part in getattr(near, "geoms", [near]):
+        if part.geom_type != "LineString":
+            continue
+        for p, q in zip(part.coords, part.coords[1:]):
+            run = np.array(q[:2]) - np.array(p[:2])
+            size = float(np.linalg.norm(run))
+            if size > 0.25 and abs(float(run @ way)) > 0.94 * size:
+                beside.append(LineString([p, q]))
+    nearest = min((edge.distance(line) for edge in beside), default=0)
+    return [edge for edge in beside if edge.distance(line) < nearest + 0.12]
+
+
+@dataclass
+class Cut:
+    """A floor's shapes as they're drawn: what's walked on, and what's solid around it."""
+
+    walk: object  # stairs up included
+    solid: object  # walls and closed rooms
+    rim: object  # the walls alone
+    rooms: object
+    hole: object  # openings over the floor below
+    wells: object  # those, and the stairs down
+    stairs: object
+
+
+def cut_open(storey: Storey) -> Cut:
+    """Works out a floor: its halls carved from what's solid, up to its stairs, doors and bridges."""
+    outline = storey.outline
+    steps = unary_union([s.shape for s in (*storey.up, *storey.down)]) if storey.up or storey.down else Polygon()
     if storey.traced:
-        walk = walk.difference(unary_union(beside_stairs(walk, stairs)))
-        walk = lined_up(unary_union([walk, steps]), stairs).intersection(unary_union([walk, body])).union(steps)
-        walk = walk.difference(unary_union(behind_stairs(walk, storey))).union(steps)
-    doorways = unary_union([gap.intersection(outline) for gap in (doorway(outline, walk.difference(steps), door) for _, door in entrances(storey)) if gap])
-    if not doorways.is_empty:
-        # Crumbs of the wall it goes through aren't left standing beside it.
-        walk = unary_union([walk, doorways])
-        walk = unary_union([walk, *(p.buffer(0.02, join_style="mitre") for p in polygons(outline.difference(walk)) if p.area < CRUMB and p.distance(doorways) < 0.5)]).intersection(outline)
+        ways = unary_union([passage.intersection(outline) for passage in (*storey.passages, *storey.openings)])
+        walk = unary_union([storey.free.difference(unary_union(storey.voids)), steps, ways])
+        # Wherever people walk, they see that they can.
+        walk = unary_union([walk, *(line.intersection(outline).difference(walk).buffer(LEAST_WAY / 2, cap_style="square", join_style="mitre").intersection(outline) for line in (*storey.lanes, *storey.links, *storey.ways))])
+        # Crumbs of the walls around a way aren't left standing beside it.
+        walk = unary_union([walk, *(p.buffer(0.02, join_style="mitre") for p in polygons(outline.difference(walk)) if p.area < CRUMB)]).intersection(outline)
+    else:
+        walk = carve(storey)
+        gaps = [doorway(outline, walk, door) for _, door in entrances(storey)]
+        walk = unary_union([walk, *(gap.intersection(outline) for gap in gaps if gap)])
     walk = unary_union([walk, *storey.mouths])
     shafts = unary_union([*storey.flights, *storey.lifts]) if storey.flights or storey.lifts else Polygon()
     hole = storey.hole = opening_below(storey, walk)
@@ -640,21 +522,26 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
     def edges():
         return unary_union([outline.difference(outline.buffer(-OUTER_WALL, join_style="mitre")), unary_union([walk, hole]).buffer(WALL_WIDTH, join_style="mitre"), shafts.buffer(WALL_WIDTH * 0.7, join_style="mitre")]).intersection(solid)
 
-    rim, standing = edges(), Polygon()
-    pieces, slits = partitions(storey, walk, solid, steps)
-    if not pieces.is_empty:
-        solid = unary_union([solid, pieces, slits]).buffer(0)
-        walk = set_precision(walk.difference(unary_union([pieces, slits])), 0.001)
-        rim, standing = edges(), unary_union([pieces, slits])
-    beside = unary_union(beside_stairs(walk, stairs)).difference(steps) if storey.traced else Polygon()
-    if not beside.is_empty:
-        solid, walk = unary_union([solid, beside]).buffer(0), walk.difference(beside)
-        rim = edges()
+    rim = edges()
     rooms = solid.difference(rim)
     rooms = rooms.buffer(-THIN_ROOM / 2, join_style="mitre").buffer(THIN_ROOM / 2 + 0.01, join_style="mitre").intersection(rooms)
-    # Nor does a column have a room in it, however thick.
-    rooms = unary_union([p for p in polygons(rooms) if p.area > CRUMB or p.intersection(standing).area < p.area / 2])
+    rooms = unary_union([p for p in polygons(rooms) if p.area > CRUMB])
     rim = solid.difference(rooms)
+    if storey.traced:
+        for line in (*storey.lanes, *storey.links, *storey.ways):
+            if (through := line.intersection(solid)).length > 0.05:
+                raise ValueError(f"{storey.code}: a wall stands across a way people walk, near {through.centroid.wkt}, {storey.z:.0f} m up")
+    return Cut(walk, solid, rim, rooms, hole, wells, steps)
+
+
+def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, int]) -> str:
+    """One floor, cut open. Returns what it was made from."""
+    name, inside = colors(storey.code, looks)
+    floor, wall, fill, stair_color = *(rgb(inside[k]) for k in ("floor", "wall", "room")), rgb(looks["stairs"])
+    floor_style = {"look": look_index[f"floor:{name}"], "building": storey.index}
+    plain = {"look": 0, "building": storey.index}
+    z, cut = storey.z, cut_open(storey)
+    walk, solid, rim, rooms, hole, wells = cut.walk, cut.solid, cut.rim, cut.rooms, cut.hole, cut.wells
 
     mesh.flat(walk.difference(wells), z, floor, **floor_style)
     # A soft shadow at the foot of the walls, and only there: not across a doorway.
@@ -666,7 +553,9 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
     mesh.flat(rooms, z + storey.high, fill, **plain)
     # A hair wider than the walls, which stop just under it. Where two buildings touch, the top edge
     # of a wall between them would otherwise show through as a line of dots.
-    top = unary_union([rim, rim.buffer(EAVE, join_style="mitre").difference(solid)])
+    top = unary_union([rim, grown(rim, EAVE).difference(solid)])
+    if top.area > rim.area + 2 * EAVE * rim.length + 0.1:
+        raise ValueError(f"{storey.code}: the tops of its walls lie over its halls too, {z:.0f} m up")
     mesh.flat(top, z + storey.high, mix(wall, WHITE, 0.72), **plain)
     mesh.walls(solid, z, z + storey.high - EAVE / 2, wall, shade=(150, 255), **plain)
 

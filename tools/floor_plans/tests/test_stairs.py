@@ -115,4 +115,3 @@ def test_the_floor_before_a_stair_is_where_people_step_onto_it():
     turned, straight = by_hand("1", "2", Shown(FOOT_WEST, True)), by_hand("1", "2", Shown(FOOT_WEST))
     assert turned.before("1", 1).bounds == turned.before("2", 1).bounds == pytest.approx((-1, 0, 0, 3))
     assert straight.before("2", 1).bounds == pytest.approx((6, 0, 7, 3))
-    assert straight.before("2", 1, inset=0.5).bounds == pytest.approx((6, 0.5, 7, 2.5))

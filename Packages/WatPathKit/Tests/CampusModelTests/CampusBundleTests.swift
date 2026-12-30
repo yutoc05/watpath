@@ -5,9 +5,9 @@ import Testing
 
 struct CampusBundleTests {
     let json = """
-    {"schemaVersion":12,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
+    {"schemaVersion":13,"origin":{"latitude":43.472,"longitude":-80.544},"attribution":"© OpenStreetMap contributors",
      "buildings":[{"code":"MC","name":"Mathematics & Computer","aliases":["Math & Computer"],"group":"core","priority":1,
-       "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],"color":"#A2006E",
+       "levelsEstimated":false,"shown":"3","label":[-80.5436,43.4723],"color":"#A2006E","facts":[{"text":"It wore a tie.","by":"A. Goose","source":"https://example.org/tie"}],
        "floors":[{"name":"B","title":"Basement","height":-9.0,"drawn":false},{"name":"1","title":"Floor 1","height":-4.8,"drawn":true},{"name":"2","title":"Floor 2","height":-0.6,"drawn":false},{"name":"3","title":"Floor 3","height":3.5,"drawn":true}],
        "parts":[{"osmId":"way/1","outline":[[-80.544,43.472],[-80.543,43.472],[-80.543,43.473],[-80.544,43.472]],"holes":[]}]}],
      "corridors":[{"building":"MC","floor":"3","points":[[-80.5436,43.4723],[-80.5435,43.4723],[-80.5435,43.4724]]},{"points":[[-80.5436,43.4723],[-80.5435,43.4723]]}],
@@ -31,6 +31,7 @@ struct CampusBundleTests {
         #expect(mc.parts[0].outline[1] == .init(latitude: 43.472, longitude: -80.543))
         #expect(mc.label == .init(latitude: 43.4723, longitude: -80.5436))
         #expect(mc.color == "#A2006E")
+        #expect(mc.facts == [.init(text: "It wore a tie.", by: "A. Goose", source: URL(string: "https://example.org/tie")!)])
     }
 
     @Test func decodesFloorsBottomToTop() throws {
@@ -90,7 +91,7 @@ struct CampusBundleTests {
     }
 
     @Test func rejectsOtherSchemaVersions() {
-        let old = json.replacingOccurrences(of: "\"schemaVersion\":12", with: "\"schemaVersion\":9")
+        let old = json.replacingOccurrences(of: "\"schemaVersion\":13", with: "\"schemaVersion\":9")
         #expect(throws: CampusBundle.LoadError.unsupportedSchema(9)) {
             try CampusBundle.decode(Data(old.utf8))
         }
@@ -104,6 +105,9 @@ struct CampusBundleTests {
         #expect(bundle.buildings.count == 64)
         #expect(bundle.buildings.allSatisfy { !$0.parts.isEmpty && $0.parts.allSatisfy { $0.outline.count >= 4 } })
         #expect(bundle.buildings.allSatisfy { !$0.floors.isEmpty })
+        // Most have a story to tell, short enough for a card and with a page to read more on.
+        #expect(bundle.buildings.count { !$0.facts.isEmpty } > 50)
+        #expect(bundle.buildings.flatMap(\.facts).allSatisfy { !$0.by.isEmpty && $0.text.count < 260 && $0.source.scheme == "https" })
         // Basements are always "B".
         #expect(!bundle.buildings.contains { $0.floors.contains { $0.name == "0" } })
         #expect(bundle.doors.allSatisfy { bundle.building(code: $0.building) != nil })

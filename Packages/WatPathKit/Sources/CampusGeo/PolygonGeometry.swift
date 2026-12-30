@@ -17,6 +17,22 @@ public enum PolygonGeometry {
         return inside
     }
 
+    /// Whether any of the straight line from `a` to `b` is inside.
+    public static func meets(_ rings: [[SIMD2<Double>]], from a: SIMD2<Double>, to b: SIMD2<Double>) -> Bool {
+        if contains(rings, a) || contains(rings, b) { return true }
+        func side(_ p: SIMD2<Double>, _ q: SIMD2<Double>, _ r: SIMD2<Double>) -> Bool {
+            (q.x - p.x) * (r.y - p.y) > (q.y - p.y) * (r.x - p.x)
+        }
+        return rings.contains { ring in
+            guard var from = ring.last else { return false }
+            for to in ring {
+                if side(a, b, from) != side(a, b, to), side(from, to, a) != side(from, to, b) { return true }
+                from = to
+            }
+            return false
+        }
+    }
+
     /// Closest point on any ring edge to `point`.
     public static func nearestEdgePoint(_ rings: [[SIMD2<Double>]], _ point: SIMD2<Double>) -> SIMD2<Double> {
         var best = point

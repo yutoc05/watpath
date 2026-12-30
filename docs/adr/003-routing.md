@@ -17,7 +17,7 @@ Routes also have to trade time against time outside. Someone choosing between wa
 - **Indoors:** the Path Map's own lines, on the floor each belongs to, so a route can only go where the map shows a hall. Two lines meet only where they share a vertex and a floor.
 - **Between floors:** stairs, bridges, tunnels, and links where a hall runs on into the next building.
 - **Outdoors:** OSM footpaths. Ring Road and bigger roads are left out, because their sidewalks and crossings are mapped separately.
-- **Doors:** the join. A straight stub reaches the nearest corridor, as long as it stays inside the building, and another reaches the nearest footpath, as long as it doesn't cross a building.
+- **Doors:** the join. Indoors, the way from the nearest walking line goes around corners, over floor that the Path Map shows open (`way_in` in `open_floor.py`). Where the plan leaves out a vestibule, a way is cut square to the walls, through at most 9 m of them. If it's further, only rooms lead to that door, and it has no way in. Outdoors, a straight stub reaches the nearest footpath, as long as it doesn't cross a building.
 
 Exits and stairwell doors have a one-way stub, because they may be locked from outside. You can still walk up to one: it just doesn't let you in. One that's far from every hall on its floor has no stub indoors at all. It leaves from rooms the map doesn't show, and a line to it would cut through their walls.
 
@@ -64,7 +64,7 @@ On an iPhone 12, in a Debug build, off the main thread, with the smaller graph f
 ## Consequences
 
 - **Times are estimates.** A stair takes the same time however it's built, and nobody waits for an elevator.
-- **Stubs are the one place a route goes where the Path Map shows no hall.** A route through a door has to reach the corridor somehow, and the straight line is a stand-in for a vestibule or hallway nobody has mapped. Past 15 m, the building stays closed there.
+- **A route never goes through a wall that's drawn.** At first, stubs to doors did, for up to 15 m, and it looked broken. Now the compiler opens the way it sends people, or doesn't send them, and stops at a line that runs through something solid. The price is a few side doors, 34 of 314, that lead nowhere on the map.
 - **Buildings with no lines** (CIF, DP, ERC, LHI, M3, OPT, PAC and PAS, without [the floor plans](005-3d-campus.md)) can be reached but not crossed: routes end at their doors. Giving them lines later is a data change.
 - **ESC–EIT tunnel:** it has no line, so routes can't use it until it's mapped.
 - **Nothing is known about hours, locks or accessibility.** A route may use a door that's locked at night, or stairs someone can't climb.

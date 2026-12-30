@@ -109,7 +109,7 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
     private var controlsTop: NSLayoutConstraint?
     private let campusScene = CampusSceneView()
     private let overlay: CampusOverlayView
-    private var picker: BuildingPicker
+    private let picker: BuildingPicker
     /// Which floor every building is cut open at, once the 3D scene has loaded.
     private var cutaway: Cutaway?
     /// Where the roofs of each building's parts are, in meters, by code.
@@ -185,13 +185,13 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
         let plane = MapPlane(origin: campus.origin)
         self.campus = campus
         self.plane = plane
-        overlay = CampusOverlayView(campus: campus, plane: plane)
         outlines = campus.buildings.flatMap { building in
             building.parts.enumerated().map { index, part in
                 BuildingPicker.Footprint(code: building.code, part: index, rings: ([part.outline] + part.holes).map { $0.map(plane.planar) })
             }
         }
         picker = BuildingPicker(footprints: outlines)
+        overlay = CampusOverlayView(campus: campus, plane: plane, picker: picker)
         usualFloors = Dictionary(uniqueKeysWithValues: campus.buildings.map { ($0.code, $0.shown) })
         let lines = campus.corridors.map { (corridor: Corridor?.some($0), points: $0.points.map(plane.planar)) }
             + campus.connections.flatMap(\.paths).map { (corridor: nil, points: $0.points.map(plane.planar)) }
@@ -540,7 +540,8 @@ final class CampusMapController: UIView, MKMapViewDelegate, UIGestureRecognizerD
             selection: selection,
             userLocation: mapView.userLocation.location,
             height: height(of:part:),
-            standing: standingHeight(at:)
+            standing: standingHeight(at:),
+            isHidden: { [picker] in picker.hides($0, from: projector.pose.eye, height: height(of:)) }
         )
         if let pose { navigationOverlay.update(projector: projector, pose: pose, cutaway: reveal > 0.5 ? cutaway : nil) }
     }

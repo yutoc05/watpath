@@ -62,7 +62,9 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scene
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
     sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}, "beyond": {"colors": BEYOND["colors"], "tiles": AROUND, "stops": [], "features": list(beyond)}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
-    return scene.build_scene({"origin": ORIGIN, "boundary": lonlat(EDGE), "leftOut": [lonlat(ring) for ring in left_out]}, buildings, [], [bridge], [lonlat(c) for c in corridors], ways, plans or Plans(), heights, sources)
+    campus, traced = {"origin": ORIGIN, "boundary": lonlat(EDGE), "leftOut": [lonlat(ring) for ring in left_out]}, plans or Plans()
+    layout = scene.lay_out(campus, buildings, [bridge], traced, heights, sources)
+    return scene.build_scene(campus, buildings, [], layout, [lonlat(c) for c in corridors], ways, traced, sources)
 
 
 def read(data):

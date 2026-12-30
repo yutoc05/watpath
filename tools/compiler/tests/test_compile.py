@@ -1,4 +1,4 @@
-from compile import assign_floors, build_buildings, floor_summary, validate
+from compile import LONGEST_FACT, assign_floors, attach_facts, build_buildings, floor_summary, validate
 
 
 def entry(code, aliases=(), **extra):
@@ -75,3 +75,20 @@ def test_floor_summary_shortens_runs_of_numbered_floors():
     assert floor_summary(floors("B", "1", "2", "3", "4", "5", "6", "P")) == "Basement, 1–6, Penthouse"
     assert floor_summary(floors("1", "2", "2M", "3", "4")) == "1–2, 2nd floor mezzanine, 3–4"
     assert floor_summary(floors("1")) == "1"
+
+
+def test_facts_go_on_their_buildings():
+    buildings, issues = [{"code": "MC"}, {"code": "DC"}], []
+    fact = {"text": "It wore a tie.", "by": "A. Goose", "source": "https://example.org/tie"}
+    attach_facts(buildings, {"MC": [fact]}, issues)
+    assert buildings == [{"code": "MC", "facts": [fact]}, {"code": "DC"}] and issues == []
+
+
+def test_a_fact_needs_a_page_that_says_so():
+    good = {"text": "It wore a tie.", "by": "A. Goose", "source": "https://example.org/tie"}
+    messages = lambda code, **changed: (issues := []) or attach_facts([{"code": "MC"}], {code: [{**good, **changed}]}, issues) or [i.message for i in issues if i.severity == "error"]
+    assert messages("MC") == []
+    assert "no building XX" in messages("XX")[0]
+    assert "needs its source" in messages("MC", source="")[0]
+    assert "isn't a web page" in messages("MC", source="someone told me")[0]
+    assert "letters long" in messages("MC", text="a" * (LONGEST_FACT + 1))[0]

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from arms import LocalFrame, outline
@@ -416,9 +417,11 @@ def build_graph(
     frame: LocalFrame,
     latitude: float,
     issues: list[Issue],
+    way_in: Callable[[list[float], str, str], list | None],
 ) -> tuple[dict, dict]:
     """The graph as the app reads it, and notes on it for docs/coverage.md. `corridors` are
-    the flat ones, for buildings the plans don't have, and `bridges` come from `crossings`."""
+    the flat ones, for buildings the plans don't have, and `bridges` come from `crossings`. On a
+    floor that's traced, `way_in` says how people get from its halls to a door, if they do."""
     shapes = {b["code"]: outline(b, frame) for b in buildings}
     shown = {b["code"]: b["shown"] for b in buildings}
     # Where only one floor can be seen, that's where every floor's lines are drawn.
@@ -476,7 +479,10 @@ def build_graph(
     inward: dict[str, list[int]] = {}
     outward: dict[str, int] = {}
     no_way_in, no_way_out = [], []
+    ways: dict[str, list] = {}  # the corners on the way to a door from inside,
+    outside: dict[str, list] = {}  # and from outdoors
     for door in doors:
+        mapped = door.pop("porch", door["coordinate"])
         if door["building"] in through:
             candidates = through[door["building"]]
             own = (door["building"], door["level"] if door["verified"] and door["level"] else plans.doors.get(door["id"]))
@@ -487,11 +493,22 @@ def build_graph(
                 hall = halls.get(graph.nodes[graph.edges[join[0]].a].level)
                 if hall is not None and hall.distance(Point(frame.to_meters(door["coordinate"]))) > HALL_REACH:
                     join = None
+            if join is not None and (level := graph.nodes[graph.edges[join[0]].a].level) in plans.floors:
+                way = way_in(door["coordinate"], *level)
+                if way is None:
+                    join = None
+                else:
+                    # A door is where its wall is open for it, which may be a step from where it's mapped.
+                    ways[door["id"]], door["coordinate"] = way[1:-1], way[-1]
+                    start = Point(frame.to_meters(way[0]))
+                    _, *join = min(nearest_on(i, line, start) for i, line in candidates if graph.nodes[graph.edges[i].a].level == level)
             if join is None:
                 no_way_in.append(door["id"])
             else:
                 inward[door["id"]] = on_every_floor(*join)
         join = outdoor_join(door, outdoor_lines, tree, walls, graph)
+        if join is None and door["coordinate"] != mapped and (join := outdoor_join({**door, "coordinate": mapped}, outdoor_lines, tree, walls, graph)):
+            outside[door["id"]] = [tuple(mapped)]
         if join is None:
             no_way_out.append(door["id"])
             # A door with no way in or out is still a place to go, so it joins the
@@ -531,10 +548,10 @@ def build_graph(
         graph.nodes.append(Node(point))
         for target in targets:
             # Read from inside out, so a way out lets people out but not in.
-            graph.edges.append(Edge(target, node, "door", [graph.nodes[target].point, point], door["kind"] in WAYS_OUT))
+            graph.edges.append(Edge(target, node, "door", [graph.nodes[target].point, *map(tuple, ways.get(door["id"], ())), point], door["kind"] in WAYS_OUT))
         if door["id"] in outward:
             target = nodes[outward[door["id"]]]
-            graph.edges.append(Edge(node, target, "outdoor", [point, graph.nodes[target].point]))
+            graph.edges.append(Edge(node, target, "outdoor", [point, *outside.get(door["id"], ()), graph.nodes[target].point]))
 
     kept = keep_largest_component(graph)
     lost = Counter(node.level for index, node in enumerate(graph.nodes) if node.level and index not in kept)

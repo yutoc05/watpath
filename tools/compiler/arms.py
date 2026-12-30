@@ -40,6 +40,13 @@ def snapped(shape):
     return shapely.set_precision(shape, 1e-4)
 
 
+def grown(shape, by: float):
+    """The shape, that much bigger all around. GEOS now and then fills in the hole of a thin ring with
+    four corners when it buffers both of its edges at once, so each goes on its own."""
+    edges = [ring for part in polygons(shape) for ring in (part.exterior, *part.interiors)]
+    return unary_union([shape, *(LineString(edge.coords).buffer(by, join_style="mitre") for edge in edges)])
+
+
 def polygons(geometry) -> list[Polygon]:
     """The polygons in any geometry (dropping lines and points)."""
     if geometry.is_empty:

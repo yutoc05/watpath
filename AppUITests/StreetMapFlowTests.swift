@@ -23,8 +23,36 @@ final class StreetMapFlowTests: XCTestCase {
         search(for: "mc")
         tapResult(beginningWith: "Mathematics & Computer")
         XCTAssertEqual(cardTitle(), "Mathematics & Computer")
-        XCTAssertTrue(app.staticTexts["Entrances (6)"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Entrances (5)"].waitForExistence(timeout: 2))
         saveScreenshot("building-card")
+    }
+
+    @MainActor
+    func testACardEndsWithStoriesAndWhereTheyreFrom() {
+        launch()
+        search(for: "dp")
+        tapResult(beginningWith: "Dana Porter Library")
+        XCTAssertTrue(app.staticTexts["Entrances (2)"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Exits only (1)"].exists, "a way out isn't a way in")
+        let title = app.staticTexts["placeTitle"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        title.press(forDuration: 0.05, thenDragTo: title.withOffset(CGVector(dx: 0, dy: -500)))
+        XCTAssertTrue(app.staticTexts["Did you know?"].waitForExistence(timeout: 2))
+        XCTAssertGreaterThan(app.staticTexts["Did you know?"].frame.minY, app.staticTexts["Exits only (1)"].frame.maxY)
+        XCTAssertTrue(app.links.matching(NSPredicate(format: "label BEGINSWITH 'Source: '")).firstMatch.exists)
+        saveScreenshot("building-card-facts")
+    }
+
+    @MainActor
+    func testDoorsAreMarkedOnlyUpClose() {
+        launch()
+        let marks = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'door-'"))
+        XCTAssertTrue(app.buttons["Search"].waitForExistence(timeout: 5))
+        XCTAssertEqual(marks.count, 0, "no doors on a map of the whole campus")
+        search(for: "mc")
+        tapResult(beginningWith: "Mathematics & Computer")
+        XCTAssertTrue(marks.firstMatch.waitForExistence(timeout: 3))
+        XCTAssertLessThanOrEqual(marks.count, 8, "only those that are near and in sight")
+        saveScreenshot("doors-up-close")
     }
 
     @MainActor
@@ -145,8 +173,9 @@ final class StreetMapFlowTests: XCTestCase {
     func testDraggingFromADoorMarkerStillMovesThePathMap() {
         launch()
         showMCInPathMode()
+        app.pinch(withScale: 2.5, velocity: 2)  // doors are marked up close
         let door = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'door-MC-'")).firstMatch
-        XCTAssertTrue(door.waitForExistence(timeout: 2), "MC's doors should show in Path mode")
+        XCTAssertTrue(door.waitForExistence(timeout: 2), "MC's doors should show in Path mode, up close")
         let label = pathLabel()
         let before = label.frame
         let start = door.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

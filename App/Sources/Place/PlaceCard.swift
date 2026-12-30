@@ -113,8 +113,31 @@ private struct BuildingDetails: View {
             }
         }
         let doors = model.campus.doors(of: building)
+        let entrances = doors.filter { !$0.kind.isWayOut }, exits = doors.filter(\.kind.isWayOut)
+        if entrances.isEmpty {
+            Text("No entrances mapped yet").font(.headline)
+        } else {
+            DoorList(title: "Entrances (\(entrances.count))", doors: entrances, building: building, model: model)
+        }
+        if !exits.isEmpty {
+            DoorList(title: "Exits only (\(exits.count))", doors: exits, building: building, model: model)
+        }
+        if !building.facts.isEmpty {
+            FunFacts(facts: building.facts, swatch: building.swatch)
+        }
+        SourceNote(verified: !doors.isEmpty && doors.allSatisfy(\.verified))
+    }
+}
+
+private struct DoorList: View {
+    let title: String
+    let doors: [Door]
+    let building: Building
+    let model: AppModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(doors.isEmpty ? "No entrances mapped yet" : "Entrances (\(doors.count))").font(.headline)
+            Text(title).font(.headline)
             ForEach(doors) { door in
                 Button {
                     model.select(.campus(.door(id: door.id)), focus: true)
@@ -125,7 +148,38 @@ private struct BuildingDetails: View {
                 .buttonStyle(.plain)
             }
         }
-        SourceNote(verified: !doors.isEmpty && doors.allSatisfy(\.verified))
+    }
+}
+
+/// Stories about a building, each with a link to where it was found.
+private struct FunFacts: View {
+    let facts: [Building.Fact]
+    let swatch: Swatch
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Did you know?").font(.headline)
+            ForEach(facts, id: \.text) { fact in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(fact.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("funFact")
+                    Link(destination: fact.source) {
+                        HStack(spacing: 3) {
+                            Text(fact.by).multilineTextAlignment(.leading)
+                            Image(systemName: "arrow.up.right").imageScale(.small)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                        .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Source: \(fact.by)")
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 14))
+            }
+        }
     }
 }
 
@@ -221,8 +275,8 @@ extension Door.Kind {
         switch self {
         case .main: "Main entrance"
         case .entrance: "Entrance"
-        case .exit: "Exit"
-        case .stairwell: "Stairwell door"
+        case .exit: "Exit only"
+        case .stairwell: "Exit only, from a stairwell"
         }
     }
 }

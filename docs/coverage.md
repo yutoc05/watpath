@@ -6,13 +6,13 @@ Tier 0 = shell, 1 = doors and connections verified. Inside: where the halls the 
 | Priority | Code | Name | Group | Tier | Floors | Doors (verified) | Connections (verified) | Inside | Photos |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | DC | William G. Davis Computer Research Centre | core | 0 | Basement, 1–3, Penthouse | 24 (0) | 4 (4) | traced from a plan | 8 |
-| 1 | MC | Mathematics & Computer | core | 0 | Basement, 1–6, Penthouse | 6 (0) | 3 (3) | traced from a plan | 1 |
+| 1 | MC | Mathematics & Computer | core | 0 | Basement, 1–6, Penthouse | 5 (0) | 3 (3) | traced from a plan | 1 |
 | 1 | QNC | Mike & Ophelia Lazaridis Quantum-Nano Centre | core | 0 | Concourse, Mezzanine, 1–6 | 5 (0) | 2 (2) | traced from a plan | 0 |
 | 1 | SLC | Student Life Centre | core | 0 | Basement, 1–3 | 13 (0) | 3 (2) | traced from a plan | 0 |
 | 2 | CPH | Carl A. Pollock Hall | core | 0 | Basement, 1–4 | 8 (0) | 2 (2) | traced from a plan | 1 |
 | 2 | DWE | Douglas Wright Engineering | core | 0 | Basement, 1–3 | 6 (0) | 3 (3) | traced from a plan | 2 |
 | 2 | E2 | Engineering 2 | core | 0 | Basement, 1–4 | 8 (0) | 5 (5) | traced from a plan | 0 |
-| 2 | E3 | Engineering 3 | core | 0 | 1–2, 2nd floor mezzanine, 3–4 | 12 (0) | 3 (3) | traced from a plan | 1 |
+| 2 | E3 | Engineering 3 | core | 0 | 1–2, 2nd floor mezzanine, 3–4 | 11 (0) | 3 (3) | traced from a plan | 1 |
 | 2 | E5 | Engineering 5 | core | 0 | 1–6 | 2 (0) | 2 (2) | traced from a plan | 1 |
 | 2 | E6 | Engineering 6 | core | 0 | 1–6 | 6 (0) | 1 (1) | traced from a plan | 0 |
 | 2 | ION | University of Waterloo Station | transit | 0 | 1 (estimated) | 2 (0) | 0 (0) | closed | 2 |
@@ -82,6 +82,6 @@ Buildings with no lines: routes end at their doors. Doors that are missing a joi
 still on the map, but routes can't go through them on that side.
 
 - Buildings with no lines: CGR, CLN, CLV, CMH, FED, GH, HS, ION, MHR, MKV, NEWRES, REN, REV, SJ2, STJ, TH, UTD, UWP, V1
-- Doors with no way to a corridor: AL-lower-east, BMH-northeast, BMH-west, DC-n2882855372, DC-n2882855772, DC-n2883963082, DC-n2883963085, DC-n2883963089, DC-n2883963095, DP-n7805254135, E2-northeast, E2-stair-north, E3-ramp, E3-southwest, E3-stair-east, E3-stair-south, E3-stair-southwest, E3-west, EC1-stair-west, EC2-porch, EC3-stair-southwest, EC4-northeast, EC4-south, EC4-stair-southwest, ECH-stair-south, ERC-stair-northeast, EV3-stair-south, M3-northeast, PAC-stair-northeast, PAS-stair-northwest, PHY-n6204559632, SLC-n2709845353
-- Doors with no way to a footpath: BMH-n2738049703, BMH-west, DC-n7074160863, EIT-stair-southeast, EV1-n3726203962, EXP-n3859440766, EXP-n591407990, MKV-n13706834216, OPT-north, REV-n1505808504, REV-n1670744736, REV-n542897802, REV-n9488560912, REV-n9488562618, V1-n13995898809
+- Doors with no way to a corridor: AVR-front, BMH-northeast, BMH-west, DC-n2882855372, DC-n2882855772, DC-n2883963082, DC-n2883963085, DC-n2883963089, DC-n2883963095, DP-n7805254135, E2-northeast, E2-stair-north, E3-southwest, E3-stair-east, E3-stair-south, E3-stair-southwest, E3-west, EC1-stair-west, EC2-porch, EC3-stair-southwest, EC4-northeast, EC4-south, EC4-stair-southwest, ECH-stair-south, ERC-stair-northeast, EV3-stair-south, LHI-n1551379918, M3-northeast, PAC-stair-northeast, PAS-stair-northwest, PHY-n6204559632, RCH-n1983443894, SLC-n13065747958, SLC-n2709845353
+- Doors with no way to a footpath: BMH-n2738049703, BMH-west, DC-n7074160863, EIT-stair-southeast, EV1-n3726203962, EXP-n3859440766, EXP-n591407990, MKV-n13706834216, REV-n1505808504, REV-n1670744736, REV-n542897802, REV-n9488560912, REV-n9488562618, V1-n13995898809
 - Doors cut off from everything: none

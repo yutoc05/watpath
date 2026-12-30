@@ -18,7 +18,8 @@ import numpy as np
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import linemerge, nearest_points, unary_union
 
-from detours import past_walls, with_shortcuts, without_dead_ends
+from plainer import plainer
+from shortcuts import with_shortcuts
 
 WALL_GAP = 1.5  # buildings this close can open into each other
 SAME_HALL = 9.0  # halls of one building this close are joined; further apart, something is missing
@@ -28,9 +29,12 @@ CARRIED_ON = 7.0  # a way through a door ends at most this far from the hall it 
 DOORWAY = 4.0  # two dead ends this close are two sides of a door
 REACH = 1.1  # an end this close to another line was meant to meet it
 STAIR = "the stairs"
+ENTRANCE = "an entrance"
+REACHED = {STAIR: 4.0, ENTRANCE: 8.0}  # meters: how close to one a hall's lines come if it leads there. 12 for the rest
 BESIDE_STAIR = 0.4  # a landing's middle is at least this far from its stairs
 LINK_REACH = 10.0  # how far from a hall the opening into the next building may be
 KNOT = 8.0  # a loop no longer than this goes around nothing
+MARKED = 1.6  # meters: how wide a way that someone marked is
 
 
 Level = tuple[str, str]  # a building and one of its floors
@@ -97,7 +101,7 @@ class Building:
 
     def connect_halls(self, ends: list[End]) -> None:
         """Joins the building's separate halls, nearest first. One that's far from the rest is
-        kept only if a stair, a bridge or a neighbour is there to reach it."""
+        kept only if a stair, an entrance, a bridge or a neighbour is there to reach it."""
         while True:
             groups = merged(self.lines)
             graph = nx.Graph()
@@ -118,7 +122,8 @@ class Building:
             if meeting is not None:
                 self.lines.append(meeting)
                 continue
-            reached = [h for h in rest if any(e.level == self.level and h.distance(e.point) < (4 if e.name.startswith(STAIR) else 12) for e in ends)]
+            near = lambda end: next((far for kind, far in REACHED.items() if end.name.startswith(kind)), 12)
+            reached = [h for h in rest if any(e.level == self.level and h.distance(e.point) < near(e) for e in ends)]
             self.lines = [line for line in groups if any(hall.distance(line) < 0.01 for hall in [main, *reached])]
             lost = sum(h.length for h in rest if h not in reached)
             if lost:
@@ -346,11 +351,13 @@ def network(
     links: list[dict],
     stairs: list[dict],
     ways: dict[Level, list],
+    doors: dict[Level, list[Point]],
 ) -> tuple[dict[Level, list[list]], list[str]]:
     """Each floor's walking lines, as lists of points, and what's worth a look. `traced` has each
     floor's halls and lines. A bridge has `points`, the floors at its `ends` (None where that end
     joins another bridge) and a `name`; a link has two `ends`; a stair has the `points` walked up
-    it, its `boxes` on the two floors at its `ends`. `ways` are lines through doors that nothing else goes through."""
+    it, its `boxes` on the two floors at its `ends`. `ways` are lines through doors that nothing else
+    goes through, and `doors` are each floor's own, to outdoors."""
     shapes = {level: unary_union(t.halls) for level, t in traced.items()}
     shafts = {level: unary_union([box for s in stairs for box, end in zip(s["boxes"], s["ends"]) if end == level]) for level in traced}
     buildings = {
@@ -365,6 +372,7 @@ def network(
         for side, level in zip((0, -1), joint["ends"])
         if level in buildings
     ]
+    entrances = [End(door, level, ENTRANCE) for level, found in doors.items() for door in found]
     joined = []
     for level, building in buildings.items():
         for way in ways.get(level, ()):
@@ -387,7 +395,7 @@ def network(
             ends += found
             notes += [note] if note else []
     for building in buildings.values():
-        building.connect_halls(ends)
+        building.connect_halls([*ends, *entrances])
     for end in ends:
         buildings[end.level].attach(end)
 
@@ -410,9 +418,13 @@ def network(
         joints = [*fixed, *held]
         lines = [straight_in(line, built) for line in weld(untie(weld(lines, joints), joints), joints)]
         # Last, since everything before moves the lines.
-        lines = past_walls(apart(lines, joints), shapes[level], traced[level].standing, shafts[level], {p for line in joints for p in ends_of(line)})
-        lines = [list(line.coords) for line in parts(unary_union([LineString(line) for line in lines]))]
-        lines = weld(without_dead_ends(apart(weld(lines, joints), joints), traced[level].standing), joints)
-        result[level] = with_shortcuts(lines, shapes[level], traced[level].standing, shafts[level], traced[level].voids)
+        lines = [list(line.coords) for line in parts(unary_union([LineString(line) for line in apart(lines, joints)]))]
+        lines = weld(apart(weld(lines, joints), joints), joints)
+        lines = with_shortcuts(lines, shapes[level], shafts[level], traced[level].voids)
+        # A way that someone marked is walked as it was marked, wherever it goes.
+        marked = [LineString(way).buffer(MARKED / 2) for way in ways.get(level, ())]
+        floor = unary_union([shapes[level].buffer(0.05).difference(unary_union([shafts[level], *traced[level].voids])), *marked])
+        held = {p for line in joints for p in ends_of(line)}
+        result[level] = plainer(apart(lines, joints), floor, held, doors.get(level, []))
         notes += building.notes
     return result, notes

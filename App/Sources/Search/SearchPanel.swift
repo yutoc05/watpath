@@ -204,13 +204,16 @@ struct PlaceRow: View {
     let subtitle: String
     let systemImage: String
     var swatch = Swatch.gold
+    /// The disc grows with the text, as the symbol on it does.
+    @ScaledMetric private var disc = 32
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(swatch.ink)
-                .frame(width: 32, height: 32)
+                .frame(width: disc, height: disc)
                 .background(swatch.fill, in: .circle)
             // Color.primary rather than .primary: inside a List button, the hierarchical
             // styles resolve against the tint and the text would turn blue.
@@ -220,7 +223,7 @@ struct PlaceRow: View {
                     Text(subtitle).font(.subheadline).foregroundStyle(Color.secondary)
                 }
             }
-            .lineLimit(1)
+            .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
         }
         .accessibilityElement(children: .combine)
     }

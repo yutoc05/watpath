@@ -1,6 +1,6 @@
 # WatPath: Project Plan
 
-*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 165 floors traced from floor plans, joined by stairs. On an iPhone 12 it's close to 60 fps. The demo video and the README's clips still show the flat one. After that, the rest of polish and the door survey · Last updated 2026-12-24*
+*Status: Street Map, Path Map, routing and scrub navigation work. Both maps now show a 3D campus: every building's own exterior, and 165 floors traced from floor plans, joined by stairs. On an iPhone 12 it's close to 60 fps. Next are the rest of polish and the door survey · Last updated 2026-12-29*
 
 WatPath is an iPhone app for getting around the University of Waterloo main campus while staying indoors. It's closely modeled on *Toronto PATH Navigation* (Area 43 Labs). It has two map modes that share one camera, so switching between them feels like x-ray vision:
 
@@ -63,9 +63,9 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] The map moves to a picked place at once, and a finger on it takes over at any point on the way.
 - [x] Canada geese, somewhere else every time the app is opened: one looking out over campus from the corner of a roof, and a few small flocks on lawns and ponds, with one goose among them that has only one leg.
 - [x] Compass (only appears when rotated), 2D/3D toggle, locate-me (blue dot, follow, heading).
-- [x] A door marker for every mapped entrance of an in-scope building, styled like a native Apple POI, shown only when zoomed in so the map stays uncluttered.
+- [x] Door markers, only where they're useful: within 300 to 400 m of the camera, and only those it can see, so none shows through a building. One look for every way in, a white door on black, and gold for the one that's picked. The doors of a selected building show from further off. Doors that only lead out aren't marked: they're on their building's card, and marked once picked there.
 - [x] Tapping a door opens a place card with its name, building, floor, whether it's step-free, and photos with their credits. Whatever isn't known is left out.
-- [x] Tapping a building opens its place card: name, code, aliases, every floor, entrances.
+- [x] Tapping a building opens its place card: name, code, aliases, every floor, its entrances, the doors that are only exits, and "Did you know?", a few things about it that most students haven't heard. Each fact links to the page it's from. A place nobody has written anything reliable about has none.
 - [x] Dragging a card down shrinks it to its smallest size but never closes it. That's what its X is for.
 
 ### 3.2 Path Map
@@ -73,7 +73,8 @@ The inventory lives in `data/campus/inventory.json`, so adding a building later 
 - [x] **Floors.** Each building is cut open at one floor, at first the one most people walk through. Zooming in on a building or selecting it brings up a small picker with the rest of its floors. Stairs rise past the cut to the floor above, and go down through the one below.
 - [x] Halls have floors and walls in a soft shade of their building's faculty color. Bridges are gold and tunnels pale gray, outside buildings only.
   - **A hall exists only where a route is mapped**, in `plans.geojson`, traced from UW's floor plans. A building with no plan would show OSM's indoor rooms and the corridors in `lines.geojson` instead, on one floor. A connection with no mapped route isn't drawn. `docs/coverage.md` lists those, and where each building's inside comes from.
-  - Widths are real in every building. Without a plan, a corridor is assumed to be 3.2 m wide.
+  - Widths are real in every building, to a step or so. Without a plan, a corridor is assumed to be 3.2 m wide.
+  - **Walls are plain.** Columns, recesses, jambs and bits of partition are left out, since nobody finds their way by them, and no wall stands across a way people walk.
   - Corridors stay inside buildings: the compiler rejects one that doesn't. Every corridor leads to a bridge, a tunnel, a door or an adjoining building.
   - Where OSM drew a bridge as a thin arm of a building's outline (E3's E5 bridge, SLC's MC bridge and others), the arm is cut out, so a bridge is only drawn once.
   - A bridge's sides are the color they are in Street Map, where each one is drawn the way it really looks and ends at the walls it meets.
@@ -203,6 +204,7 @@ data/
   campus/campus.json        # map origin, the boundary the 3D campus ends at, and what's left out inside it
   campus/inventory.json     # in-scope buildings: code, names, aliases, priority, OSM match, floors, label
   campus/popular.json       # curated Popular Locations
+  campus/facts.json         # what the cards tell about a building, and the page each fact is from
   campus/doors.json         # hand edits to doors, plus doors OSM lacks
   campus/connections.json   # hand edits to bridges/tunnels/links, plus ones OSM lacks
   campus/lines.geojson      # where corridors, bridges and tunnels run
@@ -227,7 +229,7 @@ data/
 
 ### 5.3 Map compiler (`tools/compiler`, Python + pytest)
 
-`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, names each door after the hall it's on, attaches `lines.geojson` to corridors and connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors and their heights (`floors.py`, `heights.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) and the city around it (`scene_beyond.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac (`--wide` for landscape).
+`make data` compiles `data/` into `build/CampusBundle`. It validates the inventory, applies hand edits to doors and connections, names each door after the hall it's on, attaches `lines.geojson` to corridors and connections (`lines.py`), rejects any corridor that leaves the buildings, assigns floors and their heights (`floors.py`, `heights.py`), cuts bridge arms out of building outlines (`arms.py`: parts narrower than 6 m, found by morphological opening, that a bridge runs along), finds the dividers between buildings that touch (`dividers.py`), makes the walls inside plain and opens them wherever people walk (`open_floor.py`, `smooth.py`), and builds the walking graph (`graph.py`), which goes in its own file, `graph.json`, so it doesn't slow launch. Last, it builds the 3D campus (`scene.py`) and the city around it (`scene_beyond.py`) into `scene.bin`. `tools/scene_preview` draws any view of that to a PNG on a Mac (`--wide` for landscape).
 
 It also writes two generated docs: `docs/coverage.md`, each building's progress and what routing can't reach yet, and `docs/survey.md`, the checklist of every unverified door and connection, with map links.
 
@@ -247,11 +249,11 @@ The output is deterministic. The Xcode build only *checks* that the bundle's sou
 
 The decisions, and why, are in [ADR-003](adr/003-routing.md).
 
-- **Graph:** built by the compiler (`graph.py`) into `graph.json`, about 7,300 nodes and 9,400 edges, on 165 floors.
+- **Graph:** built by the compiler (`graph.py`) into `graph.json`, about 6,200 nodes and 8,000 edges, on 165 floors.
   - **Indoors:** the floor plans' walking lines, or `lines.geojson` in a building without a plan. Lines share exact vertices, so they split cleanly at every junction, and only on the same floor.
   - **Between floors:** stairs, where the plans have them. Without plans, stairs right where a connection comes in upstairs.
   - **Outdoors:** footpaths imported from OSM, keeping only the largest connected network.
-  - **Doors:** each joins the nearest corridor and the nearest footpath in a straight line, if that line stays inside the building and out of other buildings. Exits and stairwell doors may be locked from outside, so they let people out but not in, and none is used if it's far from every hall on its floor: it leaves from rooms the map doesn't show.
+  - **Doors:** on a floor with a plan, each is reached from the nearest walking line around corners, over floor the Path Map shows open. If only rooms lead to a door, its way in is left out. Elsewhere, and outdoors, a door joins the nearest corridor or footpath in a straight line, if that stays inside the building and out of others. Exits and stairwell doors may be locked from outside, so they let people out but not in, and none is used if it's far from every hall on its floor: it leaves from rooms the map doesn't show.
   - **Between buildings:** where a corridor crosses into the next building, each side gets its own node, joined by a zero-length link between the floors that meet.
   - **Arrival:** a building with lines has one arrival point, the nearest point on them to its middle. A building without lines is reached at any of its doors.
   - Nodes carry a height, and indoors a building and floor. Edges carry true length (m), kind (`corridor`, `stairs`, `door`, `bridge`, `tunnel`, `link`, `outdoor`), and for stairs, how many storeys. Closed connections are left out.

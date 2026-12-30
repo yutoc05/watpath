@@ -2,11 +2,11 @@ import CampusGeo
 import Foundation
 
 /// The compiled map data the app ships with (build/CampusBundle, produced by
-/// tools/compiler). Schema v12: Tier 0 building shells with every floor they have and how
-/// high it is, where people walk on each, the dividers between buildings that touch, doors,
+/// tools/compiler). Schema v13: Tier 0 building shells with every floor they have and how
+/// high it is and a story or two about it, where people walk on each, the dividers between buildings that touch, doors,
 /// building-to-building connections with the floor at each end, and Popular places.
 public struct CampusBundle: Sendable, Decodable {
-    public static let supportedSchemaVersion = 12
+    public static let supportedSchemaVersion = 13
 
     public var schemaVersion: Int
     public var origin: GeoCoordinate
@@ -146,11 +146,27 @@ public struct Building: Sendable, Decodable, Identifiable {
     public var label: GeoCoordinate?
     /// Its faculty's or college's color, like "#5D0096". Nil if it isn't one faculty's.
     public var color: String?
+    /// Things about it that someone who walks through it every day may not know. Often none.
+    public var facts: [Fact]
 
     public var id: String { code }
 
+    /// Something worth knowing about a building, and where it was found.
+    public struct Fact: Sendable, Decodable, Equatable {
+        public var text: String
+        /// Who says so, like "Waterloo Library", and their page.
+        public var by: String
+        public var source: URL
+
+        public init(text: String, by: String, source: URL) {
+            self.text = text
+            self.by = by
+            self.source = source
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case code, name, aliases, group, priority, levelsEstimated, floors, shown, parts, label, color
+        case code, name, aliases, group, priority, levelsEstimated, floors, shown, parts, label, color, facts
     }
 
     public init(from decoder: Decoder) throws {
@@ -165,6 +181,7 @@ public struct Building: Sendable, Decodable, Identifiable {
         shown = try container.decode(String.self, forKey: .shown)
         parts = try container.decode([BuildingPart].self, forKey: .parts)
         color = try container.decodeIfPresent(String.self, forKey: .color)
+        facts = try container.decodeIfPresent([Fact].self, forKey: .facts) ?? []
         label = try container.decodeIfPresent([Double].self, forKey: .label).map {
             try GeoCoordinate.point($0, at: [CodingKeys.label])
         }

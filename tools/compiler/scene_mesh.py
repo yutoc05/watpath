@@ -53,6 +53,10 @@ class MapFrame:
     def point(self, lonlat) -> tuple[float, float]:
         return (math.radians(lonlat[0] - self.lon0) * self.scale, (self._mercator(lonlat[1]) - self.y0) * self.scale)
 
+    def lonlat(self, point) -> list[float]:
+        latitude = math.degrees(2 * math.atan(math.exp(point[1] / self.scale + self.y0)) - math.pi / 2)
+        return [round(self.lon0 + math.degrees(point[0] / self.scale), 7), round(latitude, 7)]
+
     def line(self, coordinates) -> LineString:
         return LineString([self.point(c) for c in coordinates])
 

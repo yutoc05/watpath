@@ -1,5 +1,5 @@
 {
-  "comment": "Hand edits to doors. 'doors' patches OSM entrances by id (fields: name, kind, coordinate, level, accessible, verified, hidden, note). 'added' lists doors OSM is missing (also needs id, building, coordinate [lon, lat]). Photos go in data/photos/<door id>/, credited in data/photos/credits.json.",
+  "comment": "Hand edits to doors. 'doors' patches OSM entrances by id (fields: name, kind, coordinate, porch: where the way to it from outdoors goes under cover, level, accessible, verified, hidden, note). 'added' lists doors OSM is missing (also needs id, building, coordinate [lon, lat]). Photos go in data/photos/<door id>/, credited in data/photos/credits.json.",
   "doors": {
     "B2-n3725214080": { "coordinate": [-80.5433737, 43.4710237], "note": "Placed where the building's floor plan has it." },
     "BMH-n2738049758": { "accessible": true, "note": "The university lists it as accessible." },
@@ -28,6 +28,7 @@
     "DWE-n3725214098": { "accessible": true, "note": "The university lists it as automatic." },
     "E2-n1925436646": { "accessible": true, "note": "The university lists it as ramped." },
     "E2-n3725214095": { "accessible": true, "note": "The university lists it as ramped." },
+    "E3-n12331445387": { "hidden": true, "note": "The floor plan has one set of doors here, E3-n12331445386." },
     "E3-n1926427517": { "accessible": true, "note": "The university lists it as automatic." },
     "E5-n1924311202": { "accessible": true, "note": "The university lists it as ramped, onto the second floor." },
     "E6-n3724977707": { "accessible": true, "note": "The university lists it as ramped and automatic." },
@@ -50,6 +51,7 @@
     "LHI-n11392840276": { "hidden": true, "note": "The building's floor plan has a solid wall here, and the only door on this side is LHI-n1551379918." },
     "M3-n1933039840": { "accessible": true, "note": "The university lists it as ramped and automatic." },
     "MC-n1976914986": { "hidden": true, "note": "No door here: a blank wall behind a planter." },
+    "MC-n1976915008": { "hidden": true, "note": "The floor plan has one set of doors here, MC-n1607240671." },
     "MC-n1999594196": { "accessible": false, "note": "Steps up to it from both sides, whatever OpenStreetMap says." },
     "MC-n3725159555": { "hidden": true, "note": "The same doors as MC-n9091683396, mapped leaf by leaf." },
     "ML-n1583477364": { "accessible": true, "note": "The university lists it as ramped." },
@@ -66,6 +68,7 @@
     "PAS-n7792913678": { "accessible": false, "note": "Up outdoor stairs." },
     "PHY-n1976915072": { "accessible": true, "note": "The university lists it as the Student Access Van's stop." },
     "PSE-n11987866686": { "hidden": true, "note": "Inside a link to another building, not a way outdoors." },
+    "QNC-n2878722572": { "coordinate": [-80.5438384, 43.4714825], "porch": [-80.5439128, 43.4715681], "accessible": true, "note": "Under the building, where its floor plan has the doors." },
     "QNC-n3725159559": { "accessible": true, "note": "The university lists it as automatic." },
     "QNC-n3725159560": { "accessible": true, "note": "The university lists it as ramped and automatic." },
     "RCH-n1983443870": { "accessible": false, "note": "Stairs right behind it." },

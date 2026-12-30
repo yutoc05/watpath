@@ -90,17 +90,17 @@ as they're no use without the plans.
 - **How far a floor reaches is read from outside in**, so a sheet that draws an outer wall as a thin
   line of windows, or leaves a wide gap in it, loses the rooms behind it. Those floors are marked by
   hand as filling the building (`whole`), or have the lost `rooms` drawn in.
-- **Lines go around what stands in a hall** (`detours.py`). A wall across the way with another way
-  around it has no door. With none, it has one the plan doesn't show. Two lines that pass close by in
-  open floor are joined, or a route would go all the way around. Nobody squeezes through a gap under
-  half a meter, such as between a stair and the wall beside it.
+- **Two lines that pass close by in open floor are joined** (`shortcuts.py`), or a route would go all
+  the way around. Nobody squeezes through a gap under half a meter, such as between a stair and the
+  wall beside it.
 - **The plans also say what the map can't:** which floor a door opens on where the ground slopes,
   which is in `plans.geojson` too, and which buildings touch rather than have a bridge
   between them, which is in `connections.json`.
 - **Good to a meter or two**, and 2.3 m at worst. That's how closely the plans' outer walls follow
   the mapped outlines, on average, building by building.
 - **The plans change the routes as well as the picture.** Corridors go from 3.1 km on 38 floors to
-  35.2 km on 148, and with East Campus to 36.2 km on 165, joined by 432 stairs. PAC joins SLC indoors, and LHI
+  35.2 km on 148, and with East Campus to 33 km on 165, once lines that only repeat others are left out,
+  joined by 431 stairs. PAC joins SLC indoors, and LHI
   joins BMH and EXP.
 - **Without a plan, a building shows one floor**, with a known set of corridors and no stairs to
   other floors.
@@ -168,17 +168,29 @@ as they're no use without the plans.
 - **A building is as big in one map as in the other.** Where a floor truly stops short, like TC's
   basement, the rest of the building stands beside it, closed and gray. A block that's `open`
   underneath, like ESC's link to B1, stands on its piers in both.
-- **The inside is fitted together after it's traced**, since no two sources agree to the last
-  handful of centimeters. Walls come to the stairs beside them, small steps in a wall are taken out,
-  and slits nobody could walk through are closed. A door is cut right through to the hall behind it,
-  in a straight stretch of wall and clear of its corners.
+- **The inside is plainer than the building.** Traced as they are, halls have every column, recess, jamb
+  and bit of partition in their edges, and it looks ragged. None of it helps anyone find their way. So
+  `smooth.py` takes small steps, notches and stubs out of a wall, cheapest first, by moving it onto the
+  wall beside it, for up to 14 m² at a time. What people walk along stays open, stairs keep their
+  sides, and no wall between two spaces is lost. It costs a meter or two of accuracy here and
+  there, and took out two corners in three. The walls two buildings share are made plain for both at once.
+- **No wall stands across a way people walk.** Where a walking line goes through a wall, the plan has
+  a door it doesn't show, so the wall opens (`open_floor.py`). Nor is anything drawn that
+  stands by itself inside a hall, long walls included. Walking lines are plainer too (`plainer.py`):
+  no stubs into corners, and one way around open floor instead of two. The compiler stops if a line
+  still runs through something solid, or if the tops of the walls would lie over a hall.
+- **A door stands in a straight stretch of wall**, clear of its corners, which can be a step from
+  where it's mapped. Where it's deep under the building, `porch` in `doors.json` says where the way
+  to it goes in under cover.
 - **A bridge goes with the storeys cut off below it.** Otherwise it would hang over the floor shown.
   Its floor numbers go too, and a route's dots there. Where two buildings touch there's no bridge to
   see, so no floor numbers either.
 - **Changing floors is one movement.** Halfway up, the next floor closes over together with the outer
   walls it stands on. Then its own walls and stairs rise, and the floor below goes.
 - **Labels and doors are in a separate view** over the scene, `CampusOverlayView`. The Metal
-  layer presents with Core Animation's transaction, so the two can't drift apart.
+  layer presents with Core Animation's transaction, so the two can't drift apart. A flat marker can't
+  be hidden by the scene, so `BuildingPicker.hides` works out whether a building stands between it
+  and the camera.
 - **Whatever hides the walker dissolves**, so navigation can pass under a bridge.
 - **Every floor is in one mesh, in runs.** `scene.bin` says which indices are each floor, stair and
   bridge, so changing floors only changes which runs are drawn. The storeys under a floor are one

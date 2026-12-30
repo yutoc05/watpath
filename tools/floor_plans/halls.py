@@ -21,7 +21,7 @@ from shapely.ops import linemerge, unary_union
 from skimage.morphology import skeletonize
 from spaces import PLUS, Spaces
 from stairs import Flight, between, flights, past_ends, with_ends, with_walls
-from tidy import PIXELS_PER_METER, brush, clean
+from tidy import PIXELS_PER_METER, clean
 from walls import Grain, outline
 
 DOOR_SWING = 1.35  # how far a hall runs on across the doors that open into it
@@ -31,9 +31,7 @@ MOSTLY = 0.35  # the share of a small space that the way in takes up, when all o
 REACHED = 0.85  # the share of the floor right before a stair that's hall if the hall reaches it
 SHUT_IN = 16.0  # square meters: more floor than this has a way in, whatever stands around it
 BEFORE = 1.1  # meters: how deep that floor is
-CLEAR = 0.9  # meters: how much of it no wall may stand in
 SLOT = 0.5  # meters: nobody walks between a stair and a wall this close to it
-BESIDE = 0.15  # meters: walls come this close to a stair's sides
 LANDING_WIDTH = 1.6  # how much further round than the shortest way still counts as the landing
 SKELETON = 4  # pixels per meter, for the middle line
 DOOR = (0.65, 2.7)  # a gap in a hall's wall this wide is a door
@@ -41,20 +39,7 @@ JAMB = 0.1  # how much of a gap the thickness of the lines on each side of it hi
 CORNER = 2  # steps of 0.1 m a gap may stop short of the corner it goes around
 WALL_REACH = (0.35, 0.65)  # how far in and out from a hall's edge its wall may be drawn
 FAR_WALL = 1.3  # or how far out, where the edge was straightened across recesses
-COLUMN = 0.22  # what stands in a hall and is thicker than this isn't lettering
-PARTITION = 1.8  # nor is a wall this long
-RUN = 1.4  # meters: a partition is made of straight runs at least this long
-RUN_THICKNESS = (0.18, 0.45)
-MOST_TURNING = 4.5 * np.pi  # radians
-LINE = 0.35  # and a thinner one is a line of the plan's own if it runs
-ASKEW = 12.0  # more degrees than this off the building's directions
-CURVED = 4.0  # meters: what's longer than this and mostly not in straight runs is a curved wall
 ISLAND = 14.0  # square meters in the middle of a hall that are too small for a room
-LETTERS = 1.2  # meters: what's longer than this without a line along it is a word
-LINED = 0.4  # the share of it a line has to run along
-HOLLOW = 1.8  # times its own ink that a mark encloses, and it isn't a wall
-HAIRLINE = 0.1  # meters: a line this thin isn't a wall if it's under the edge of an opening,
-OVERHEAD = 0.6  # give or take this much
 
 
 @dataclass
@@ -90,7 +75,6 @@ class Traced:
     lines: list[LineString]  # down the middle of them
     doors: list[LineString] = field(default_factory=list)  # gaps in their walls
     open: list[LineString] = field(default_factory=list)  # edges with no wall at all
-    standing: list[Polygon] = field(default_factory=list)  # columns and partitions in them
     voids: list[Polygon] = field(default_factory=list)  # openings over the floor below
 
 
@@ -386,101 +370,6 @@ def along_edge(shape: Polygon, spaces: Spaces) -> tuple[list[LineString], list[L
     return doors, bare
 
 
-def runs(own: np.ndarray, directions: list[float]) -> list[np.ndarray]:
-    """The straight walls in a ragged mark, each as four corners in its pixels. Between them
-    are the swings of doors, fixtures and lettering, which are left out."""
-    pad = int(RUN * PIXELS_PER_METER)
-    ink = cv2.copyMakeBorder(cv2.morphologyEx(own.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)), pad, pad, pad, pad, cv2.BORDER_CONSTANT)
-    found = []
-    for degrees in [d + quarter for d in directions for quarter in (0, 90)]:
-        along = np.array([math.cos(math.radians(degrees)), -math.sin(math.radians(degrees))])
-        across = np.array([-along[1], along[0]])
-        count, labels = cv2.connectedComponents(cv2.morphologyEx(ink, cv2.MORPH_OPEN, brush(RUN, 0.02, degrees)))
-        for index in range(1, count):
-            spots = np.argwhere(labels == index)[:, ::-1] - pad
-            t, s = spots @ along, spots @ across
-            length = np.ptp(t) + 1
-            thickness = np.clip(len(spots) / length / PIXELS_PER_METER, *RUN_THICKNESS) * PIXELS_PER_METER
-            middle, low, high = np.median(s), t.min() - 1.5, t.max() + 1.5
-            found.append(np.array([along * a + across * (middle + b * thickness / 2) for a, b in ((low, -1), (high, -1), (high, 1), (low, 1))]))
-    return found
-
-
-def turning(corners: np.ndarray) -> float:
-    """How much a closed outline turns in all, in radians. Going around a curved wall takes
-    little more than one turn; a row of doors left ajar zigzags."""
-    steps = np.roll(corners, -1, axis=0) - corners
-    angles = np.arctan2(steps[:, 1], steps[:, 0])
-    return float(np.abs((np.diff(angles, append=angles[:1]) + np.pi) % (2 * np.pi) - np.pi).sum())
-
-
-def not_overhead(standing: list[Polygon], voids: list[Polygon]) -> list[Polygon]:
-    """The walls without what's only the edge of an opening in the floor above, which plans draw on
-    this floor as a hairline."""
-    if not voids:
-        return standing
-    edges = unary_union([void.boundary for void in voids]).buffer(OVERHEAD)
-    return [wall for wall in standing if 2 * wall.area / wall.length > HAIRLINE or not wall.within(edges)]
-
-
-def standing(shape: Polygon, spaces: Spaces, shafts, bare: np.ndarray) -> list[Polygon]:
-    """The columns and partitions that stand in a hall, away from its walls and from what's surely
-    `bare` floor."""
-    room = np.zeros(spaces.labels.shape, np.uint8)
-    place = lambda ring: [np.round((np.array(ring.coords)[:, :2] - spaces.origin) * [PIXELS_PER_METER, -PIXELS_PER_METER]).astype(np.int32)]
-    cv2.fillPoly(room, place(shape.exterior), 1)
-    for ring in shape.interiors:
-        cv2.fillPoly(room, place(ring), 0)
-    for shaft in shafts:
-        cv2.fillPoly(room, place(shaft.exterior), 0)
-    apart = cv2.distanceTransform(room, cv2.DIST_L2, 5) / PIXELS_PER_METER
-    walls = ((spaces.walls > 0) & (bare == 0)).astype(np.uint8)
-    solid = cv2.morphologyEx(walls, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(solid & (apart > 0.12).astype(np.uint8))
-    found = []
-    for index in range(1, count):
-        x, y, w, h, area = stats[index]
-        if area < 0.05 * PIXELS_PER_METER**2:
-            continue
-        here = (slice(y, y + h), slice(x, x + w))
-        own = labels[here] == index
-        if apart[here][own].max() < 0.45:
-            continue
-        (_, _), sides, _ = box = cv2.minAreaRect(np.argwhere(own)[:, ::-1].astype(np.float32))
-        thin, long = sorted((side + 1) / PIXELS_PER_METER for side in sides)
-        if LETTERS < long < CURVED and (own & (spaces.lines[here] > 0)).sum() < LINED * long * PIXELS_PER_METER:
-            continue  # a word whose letters touch
-        full = area / PIXELS_PER_METER**2 / (thin * long)
-        a, b = cv2.boxPoints(box)[:2]
-        way = math.degrees(math.atan2(a[1] - b[1], b[0] - a[0]))
-        askew = min(abs((way - known + 45) % 90 - 45) for known in spaces.directions)
-        if thin < LINE and long > PARTITION and askew > ASKEW:
-            continue  # one line of the cross over an opening in the floor
-        if full > 0.7 and (thin > COLUMN or long > PARTITION):
-            outlines = [cv2.boxPoints((box[0], tuple(max(side + 1, 2) for side in sides), box[2]))]
-        elif long > PARTITION:
-            contour = max(cv2.findContours(own.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
-            around = cv2.contourArea(contour)
-            if around > HOLLOW * area and around < 0.8 * (thin * long) * PIXELS_PER_METER**2:
-                continue  # lines around nothing: tables and chairs, or the cross over an opening in the floor
-            outlines = runs(own, spaces.directions)
-            straight = sum(np.linalg.norm(o[1] - o[0]) for o in outlines) / PIXELS_PER_METER
-            if long > CURVED and straight < 0.6 * long:
-                curve = cv2.approxPolyDP(contour, 2.4, True)[:, 0]
-                outlines = [curve] if turning(curve) < MOST_TURNING else []
-        else:
-            continue
-        left, top = spaces.origin
-        pieces = [
-            Polygon([(left + (x + cx + 0.5) / PIXELS_PER_METER, top - (y + cy + 0.5) / PIXELS_PER_METER) for cx, cy in corners]).buffer(0)
-            for corners in outlines
-            if len(corners) > 2
-        ]
-        piece = unary_union(pieces)
-        found += [p for p in getattr(piece, "geoms", [piece]) if p.area > 0.04]
-    return found
-
-
 def up_to(before: list[Polygon], well: np.ndarray, halls: np.ndarray, spaces: Spaces, choice: Choice) -> np.ndarray:
     """The floor `before` each stair that the halls don't reach yet, and the way there."""
     added = np.zeros_like(halls)
@@ -526,9 +415,9 @@ def around_stairs(spaces: Spaces, stairs: list[Polygon]) -> Spaces:
     return replace(spaces, inside=spaces.inside | room)
 
 
-def shape(spaces: Spaces, choice: Choice, found: Read, shafts: list[Polygon], before: list[Polygon] = (), clear: list[Polygon] = ()) -> Traced:
+def shape(spaces: Spaces, choice: Choice, found: Read, shafts: list[Polygon], before: list[Polygon] = ()) -> Traced:
     """The halls with straight walls and room for the stairs in `shafts`, up to the floor right
-    `before` each of them. No wall stands where it's `clear`: a line there is the first step."""
+    `before` each of them."""
     well = drawn(spaces, [[to_picture(spaces, p) for p in shaft.exterior.coords] for shaft in shafts])
     # A landing belongs to the hall if its stair turned out to be one.
     real = [f for f in found.flights if any(f.box.intersection(shaft).area > 0.3 * f.box.area for shaft in shafts)]
@@ -555,16 +444,12 @@ def shape(spaces: Spaces, choice: Choice, found: Read, shafts: list[Polygon], be
     islands = [Polygon(on_map(spaces, piece)) for piece in choice.around] + shafts + polygons(core, spaces.origin, 0.3)
     result = Traced(walled, middle_lines(whole, spaces.origin, unary_union(rough).difference(unary_union(islands)), blocked))
     result.voids = openings(spaces, choice)[1]
-    # What's filled in by hand is all floor, but for the walls that surely are ones.
-    floor = drawn(spaces, choice.fill) & (1 - drawn(spaces, choice.core))
-    floor |= drawn(spaces, [[to_picture(spaces, p) for p in c.exterior.coords] for c in clear])
     for hall in walled:
         doors, bare = along_edge(hall, spaces)
         # Where a hall ends at the side of a stair or an opening there's a wall or a rail, never a door.
         beside = unary_union([*shafts, *result.voids]).buffer(0.35)
         result.doors += [d for d in doors if d.intersection(beside).length < d.length / 2]
         result.open += [b for b in bare if b.intersection(beside).length < b.length / 2]
-        result.standing += standing(hall, spaces, shafts, floor)
     result.halls += [Polygon(on_map(spaces, e)) for e in choice.extra]
     return result
 

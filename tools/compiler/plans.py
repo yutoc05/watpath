@@ -13,7 +13,7 @@ from issues import Issue
 
 PATH = "data/campus/plans.geojson"
 # What a floor can have, and how each is drawn.
-KINDS = {"storey": "Polygon", "hall": "Polygon", "standing": "Polygon", "void": "Polygon", "door": "LineString", "open": "LineString", "corridor": "LineString"}
+KINDS = {"storey": "Polygon", "hall": "Polygon", "void": "Polygon", "door": "LineString", "open": "LineString", "corridor": "LineString"}
 
 Level = tuple[str, str]  # a building and one of its floors
 
@@ -24,7 +24,6 @@ class Floor:
 
     storey: list = field(default_factory=list)  # how much of the building it covers
     hall: list = field(default_factory=list)
-    standing: list = field(default_factory=list)  # columns and partitions in the halls
     void: list = field(default_factory=list)  # openings over the floor below
     door: list = field(default_factory=list)
     open: list = field(default_factory=list)  # edges of halls with no wall

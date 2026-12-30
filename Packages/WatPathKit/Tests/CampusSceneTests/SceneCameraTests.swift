@@ -91,4 +91,24 @@ struct BuildingPickerTests {
         let flat = projector(), lawn = try #require(flat.project(SIMD3(60, 0, 0)))
         #expect(picker.building(at: lawn, projector: flat, height: standing) == nil)
     }
+
+    @Test func aBuildingHidesWhatsBehindItAndNotItsOwnFront() {
+        let south = SIMD3(0.0, -200, 150), overhead = SIMD3(0.0, 0, 300)
+        let front = SIMD2(0.0, -10.5), back = SIMD2(0.0, 10.5)
+        #expect(!picker.hides(front, from: south, height: standing))
+        #expect(picker.hides(back, from: south, height: standing))
+        #expect(!picker.hides(back, from: overhead, height: standing), "the wall it's in leans over it a little")
+        // Cut open at the ground floor, the tower is low enough to look over.
+        #expect(!picker.hides(back, from: south) { _ in 3 })
+        #expect(!picker.hides(SIMD2(60, 0), from: south, height: standing), "out in the open")
+    }
+
+    @Test func aDoorOpensOntoTheNearestOpenGround() throws {
+        let onTheWall = try #require(picker.openGround(by: SIMD2(0, -10)))
+        #expect(abs(onTheWall.x) < 0.2 && onTheWall.y < -10.4)
+        let underAnOverhang = try #require(picker.openGround(by: SIMD2(-7, 0)))
+        #expect(underAnOverhang.x < -10)
+        #expect(picker.openGround(by: SIMD2(0, 0)) != nil)
+        #expect(BuildingPicker(footprints: [.init(code: "X", rings: Self.square(-50, -50, 100))]).openGround(by: .zero) == nil)
+    }
 }

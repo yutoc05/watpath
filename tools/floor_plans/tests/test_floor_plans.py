@@ -14,7 +14,7 @@ import numpy as np
 import pymupdf
 import shapely
 import halls
-from halls import MOST_TURNING, Choice, drawn, read, runs, shape, turning
+from halls import Choice, drawn, read, shape
 from library import Floor, Library
 from settle import FEWEST, Ground, settle, together
 from shapely.affinity import rotate, translate
@@ -222,25 +222,6 @@ def test_a_floor_is_laid_over_the_one_below_it(plan):
     assert np.abs(again(corners) - placed(corners)).max() < 0.3
 
 
-def test_a_partition_is_read_as_its_straight_walls():
-    mark = np.zeros((80, 160), bool)
-    mark[10:14, 5:150] = True  # 12 m of wall along
-    mark[10:70, 80:84] = True  # and 5 m across it
-    mark[40:46, 20:26] = True  # lettering
-    walls = runs(mark, [0.0])
-    assert len(walls) == 2
-    lengths = sorted(np.linalg.norm(corners[1] - corners[0]) / PIXELS_PER_METER for corners in walls)
-    assert lengths == pytest.approx([60 / PIXELS_PER_METER, 145 / PIXELS_PER_METER], abs=0.5)
-
-
-def test_doors_ajar_turn_more_than_a_curved_wall():
-    around = np.linspace(0, math.pi, 12)
-    curve = np.concatenate([np.stack([np.cos(around), np.sin(around)], 1) * r for r in (10, 9.7)])
-    curve[12:] = curve[12:][::-1]
-    zigzag = np.array([(x, x % 2) for x in range(14)] + [(x, x % 2 + 0.2) for x in range(13, -1, -1)], float)
-    assert turning(curve) < MOST_TURNING < turning(zigzag)
-
-
 def test_a_door_swing_is_filled_and_a_doorway_cut_off():
     mask = np.zeros((20 * 12, 30 * 12), np.uint8)
     mask[5 * 12 : 8 * 12, 24:-24] = 1  # a 3 m hall
@@ -317,20 +298,6 @@ def test_a_gap_in_a_wall_is_a_door_and_a_wide_one_around_a_corner_is_no_wall():
     corner = [(1.8, 5.9, 10.3, 6.1), bottom, left, (11.9, 2, 12.1, 4.3)]
     doors, bare = halls.along_edge(box(2, 2, 12, 6), blank(14, 8, *corner))
     assert doors == [] and len(bare) == 2 and all(edge.distance(Point(12, 6)) < 0.3 for edge in bare)
-
-
-def test_a_word_in_a_hall_is_no_partition():
-    where = (6, 3.8, 8.6, 4.1)
-    find = lambda floor: halls.standing(box(2, 2, 12, 6), floor, [], np.zeros_like(floor.walls))
-    [wall] = find(blank(14, 8, *HALL_WALLS, where))
-    assert wall.symmetric_difference(box(*where)).area < 0.3
-    assert find(blank(14, 8, *HALL_WALLS, lettering=[where])) == []
-
-
-def test_the_edge_of_an_opening_overhead_is_no_wall():
-    void, hairline, wall = box(4, 4, 8, 8), box(4, 3.97, 8, 4.03), box(4, 7.85, 8, 8.15)
-    assert halls.not_overhead([hairline, wall], [void]) == [wall]
-    assert halls.not_overhead([hairline, wall], []) == [hairline, wall]
 
 
 def test_floor_shut_in_under_a_landing_is_no_hall():

@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import json
 import struct
+from collections import Counter
+from dataclasses import dataclass
 
 import numpy as np
+import open_floor
 import scene_beyond
 import scene_bridges
 import scene_buildings
@@ -102,7 +105,7 @@ def storeys_of(b: dict, outline, plans: Plans, heights: dict, sources: dict, fra
         covers = unary_union([outline.buffer(0.01).intersection(frame.polygon(rings)) for rings in floor.storey]) if floor.storey else outline
         made[name] = scene_inside.Storey(
             code, b["index"], heights[code, name], covers, bool(traced), sources["looks"]["buildings"].get(code, {}).get("high", scene_inside.WALL),
-            halls=shapes(floor.hall), lanes=lines(floor.corridor), doors=lines(floor.door), bare=lines(floor.open), standing=shapes(floor.standing), voids=shapes(floor.void),
+            halls=shapes(floor.hall), lanes=lines(floor.corridor), doors=lines(floor.door), bare=lines(floor.open), voids=shapes(floor.void),
         )
     for stair in plans.stairs:
         if stair.code == code:
@@ -204,29 +207,96 @@ def run_through(landscape: list[dict], blocks: list[scene_buildings.Block], fram
     return found
 
 
+@dataclass
+class Layout:
+    """Every floor of every building where it stands on the map, before any of it is drawn."""
+
+    frame: MapFrame
+    outlines: dict[str, object]
+    walls: dict[str, object]  # the same with plain walls where two buildings meet, for their insides
+    built: object  # all of the outlines
+    crossings: list[dict]
+    storeys: dict[str, dict[str, scene_inside.Storey]]
+    over: dict[str, tuple[str, object]]  # what's built over another building, and the ground they share
+    beside: dict[str, list[str]]  # the floors of those that stop where the other begins
+
+    def way_in(self, coordinate: list[float], code: str, name: str) -> list[list[float]] | None:
+        """How people get from the halls of a floor to a door, which then has a way through its walls."""
+        storey = self.storeys[code][name]
+        way = open_floor.way_in(Point(self.frame.point(coordinate)), storey)
+        if way is None:
+            return None
+        points = [self.frame.lonlat(p) for p in way.points]
+        storey.ways.append(self.frame.line(points))
+        storey.passages.append(way.passage)
+        return points
+
+
+def lay_out(campus: dict, buildings: list[dict], crossings: list[dict], plans: Plans, heights: dict, sources: dict) -> Layout:
+    frame = MapFrame(campus["origin"])
+    outlines = {b["code"]: unary_union([frame.polygon([p["outline"], *p["holes"]]) for p in b["parts"]]) for b in buildings}
+    built = unary_union(list(outlines.values()))
+    for crossing in crossings:
+        crossing["lines"] = [scene_inside.reaching(frame.line(points), built) for points in crossing["paths"]]
+    floors_of = {b["code"]: storeys_of({**b, "index": index}, outlines[b["code"]], plans, heights, sources, frame) for index, b in enumerate(buildings)}
+    over, standing = standing_on(outlines, floors_of), {}
+    gave = settle(outlines, floors_of)
+    # Where a line of one building ends right at a line of another, people walk from one into the other.
+    ends = Counter((end, code) for code, storeys in floors_of.items() for storey in storeys.values() for end in {p for line in storey.lanes for p in (line.coords[0], line.coords[-1])})
+    shared = {end for end, uses in Counter(end for end, _ in ends).items() if uses > 1}
+    walls = dict(outlines)
+    ends_of_bridges = [Point(end) for c in crossings for line in c["lines"] for end in (line.coords[0], line.coords[-1])]
+    open_floor.share_plain_walls(walls, floors_of, {frozenset((high, low)) for high, (low, _) in over.items()}, ends_of_bridges)
+    for code, storeys in floors_of.items():
+        outline = walls[code]
+        # Its lowest floors stop where the building it stands on begins.
+        below, ground = over.get(code, (None, Polygon()))
+        beside = standing[code] = [name for name in storeys if below and storeys[name].z < max(s.z for s in floors_of[below].values()) + 1]
+        for name in beside:
+            storeys[name].outline = storeys[name].outline.difference(ground)
+        next_door = unary_union([o for other, o in walls.items() if other != code])
+        for name, storey in storeys.items():
+            meets = [c for c in crossings if (code, name) in c["levels"] or (not storey.traced and code in dict(c["levels"]))]
+            tips = [(line, Point(end)) for c in meets for line in c["lines"] for end in (line.coords[0], line.coords[-1])]
+            tips = [(line, end) for line, end in tips if outline.distance(end) < 1.0]
+            if storey.traced:
+                storey.outline = open_floor.walled(storey, next_door, [end for _, end in tips])
+            storey.openings = [scene_inside.opening(outline, end, scene_inside.CONNECTION_WIDTH) for _, end in tips]
+            storey.mouths = [scene_inside.mouth(outline, line, end) for line, end in tips]
+            storey.links = [line for c in meets for line in c["lines"] if line.intersects(storey.outline)]
+            # Where a corridor runs on into the building next door, the wall between them opens.
+            edge = storey.outline if name in beside or (code, name) in gave else outline
+            for line in storey.lanes:
+                crossing = line.intersection(edge.boundary)
+                spots = [p for p in getattr(crossing, "geoms", [crossing]) if p.geom_type == "Point"]
+                spots += [Point(p) for p in (line.coords[0], line.coords[-1]) if p in shared and edge.boundary.distance(Point(p)) < scene_inside.OPENING_DEPTH]
+                spots = [p for p in spots if p.distance(next_door) < scene_inside.OPENING_DEPTH]
+                storey.openings += [scene_inside.opening(edge, p, scene_inside.CORRIDOR_WIDTH) for p in spots]
+            if storey.traced:
+                storey.free = open_floor.gathered(storey)
+                storey.voids = open_floor.plain_voids(storey)
+                storey.lanes = open_floor.straightened(storey)
+                plans.floors[code, name].corridor = [[frame.lonlat(p) for p in line.coords] for line in storey.lanes]
+    return Layout(frame, outlines, walls, built, crossings, floors_of, over, standing)
+
+
 def build_scene(
     campus: dict,
     buildings: list[dict],
     doors: list[dict],
-    crossings: list[dict],
+    layout: Layout,
     corridors: list,
     entries: list[tuple[str, str, list]],
     plans: Plans,
-    heights: dict,
     sources: dict,
 ) -> tuple[bytes, dict]:
-    """`crossings` are the bridges and tunnels, once for each floor they cross on, with the
-    `levels` they join; `entries` the ways from doors to corridors, each on its floor."""
-    frame = MapFrame(campus["origin"])
+    """`entries` are the ways from doors to corridors, each on its floor, in buildings with no plan."""
+    frame, outlines, built, crossings = layout.frame, layout.outlines, layout.built, layout.crossings
     looks = sources["looks"]
     table, look_index = look_table(looks)
-    outlines = {b["code"]: unary_union([frame.polygon([p["outline"], *p["holes"]]) for p in b["parts"]]) for b in buildings}
-    built = unary_union(list(outlines.values()))
     patch = frame.polygon([campus["boundary"], *campus.get("leftOut", ())])
     of = lambda features, code: [f for f in features if f["properties"].get("code") == code]
 
-    for crossing in crossings:
-        crossing["lines"] = [scene_inside.reaching(frame.line(points), built) for points in crossing["paths"]]
     # OSM maps some bridges as buildings of their own, which would cover the ones drawn here.
     spans = unary_union([line.buffer(scene_inside.CONNECTION_WIDTH / 2) for c in crossings for line in c["lines"]])
     ways = unary_union([line.buffer(sources["bridges"].get(c["id"], {}).get("width", 0) / 2) for c in crossings if c["kind"] == "bridge" for line in c["lines"]])
@@ -242,10 +312,8 @@ def build_scene(
     directory, sourcing, blocks, apart = [], {}, [], []
     run = runs(inside)
     next(run)
-    floors_of = {b["code"]: storeys_of({**b, "index": index}, outlines[b["code"]], plans, heights, sources, frame) for index, b in enumerate(buildings)}
-    over = standing_on(outlines, floors_of)
-    gave = settle(outlines, floors_of)
-    hidden = {low: outlines[high] for high, (low, _) in over.items()}  # what's built over covers it from outside
+    floors_of = layout.storeys
+    hidden = {low: outlines[high] for high, (low, _) in layout.over.items()}  # what's built over covers it from outside
     for index, b in enumerate(buildings):
         code, outline = b["code"], outlines[b["code"]]
         exterior = sources["exteriors"][code]
@@ -258,30 +326,16 @@ def build_scene(
         apart.append(own)
         storeys = floors_of[code]
         names = list(storeys)
-        # Its lowest floors stop where the building it stands on begins.
-        below, shared = over.get(code, (None, Polygon()))
-        beside = [name for name in names if below and storeys[name].z < max(s.z for s in floors_of[below].values()) + 1]
-        for name in beside:
-            storeys[name].outline = storeys[name].outline.difference(shared)
-        next_door = unary_union([o for other, o in outlines.items() if other != code])
+        _, shared = layout.over.get(code, (None, Polygon()))
+        beside = layout.beside[code]
+        next_door = unary_union([o for other, o in layout.walls.items() if other != code])
         for name, storey in storeys.items():
-            if not storey.traced:
+            if storey.traced:
+                storey.free = open_floor.with_passages(storey)
+            else:
                 storey.lanes = [line for line in flat_lines if line.intersection(outline).length > 0.5]
-            storey.ways = [frame.line(points) for owner, floor, points in entries if (owner, floor) == (code, name)]
-            storey.entrances = [Point(way.coords[-1]) for way in storey.ways]
-            if not storey.traced:
-                storey.entrances += [Point(frame.point(d["coordinate"])) for d in doors if d["building"] == code]
-            meets = [c for c in crossings if (code, name) in c["levels"] or (not storey.traced and code in dict(c["levels"]))]
-            ends = [(line, Point(end)) for c in meets for line in c["lines"] for end in (line.coords[0], line.coords[-1])]
-            ends = [(line, end) for line, end in ends if outline.distance(end) < 1.0]
-            storey.openings = [scene_inside.opening(outline, end, scene_inside.CONNECTION_WIDTH) for _, end in ends]
-            storey.mouths = [scene_inside.mouth(outline, line, end) for line, end in ends]
-            # Where a corridor runs on into the building next door, the wall between them opens.
-            edge = storey.outline if name in beside or (code, name) in gave else outline
-            for line in storey.lanes:
-                crossing = line.intersection(edge.boundary)
-                spots = [p for p in getattr(crossing, "geoms", [crossing]) if p.geom_type == "Point" and p.distance(next_door) < scene_inside.OPENING_DEPTH]
-                storey.openings += [scene_inside.opening(edge, p, scene_inside.CORRIDOR_WIDTH) for p in spots]
+                storey.ways = [frame.line(points) for owner, floor, points in entries if (owner, floor) == (code, name)]
+                storey.entrances = [Point(way.coords[-1]) for way in storey.ways] + [Point(frame.point(d["coordinate"])) for d in doors if d["building"] == code]
 
         # The closed storeys come first, lowest first, so those under any floor are one run.
         bodies = []

@@ -49,6 +49,12 @@ def traced(floors, stairs=()):
     return plans
 
 
+def way_in(door, code, name):
+    """Stands in for what a floor's walls allow: from a step inside, straight to the door."""
+    x, y = FRAME.to_meters(door)
+    return [at(x, y), door]
+
+
 def compile_graph(buildings, doors=(), connections=(), corridors=(), footpaths=(), plans=None):
     """The graph, its notes and the messages. Floors are 4 m apart, with floor 1 on the ground."""
     issues, plans = [], plans or Plans()
@@ -58,7 +64,7 @@ def compile_graph(buildings, doors=(), connections=(), corridors=(), footpaths=(
     shown = {b["code"]: b["shown"] for b in buildings}
     graph, notes = build_graph(
         list(buildings), list(doors), list(connections), crossings(list(connections), heights, shown, plans),
-        [[at(*p) for p in line] for line in corridors], plans, heights, list(footpaths), FRAME, ORIGIN["latitude"], issues,
+        [[at(*p) for p in line] for line in corridors], plans, heights, list(footpaths), FRAME, ORIGIN["latitude"], issues, way_in,
     )
     return graph, notes, [i.message for i in issues]
 
@@ -299,6 +305,16 @@ def test_a_door_wont_join_a_footpath_through_a_building():
         footpaths=[footpath((0, 100), (100, 100))],
     )
     assert notes["noWayOut"] == ["A-door"]
+
+
+def test_a_door_that_moves_onto_its_wall_is_reached_from_where_it_was_mapped():
+    # Its wall was made plainer, so it stands 2 m further in than where the footpath comes to.
+    moved = {**door("A-door", "A", 30, 48), "porch": at(30, 50)}
+    graph, notes, _ = compile_graph(
+        [building("A", 0, 0, 100, 48), building("B", 0, 48, 28, 60), building("C", 32, 48, 100, 60)],
+        doors=[moved], corridors=[[(10, 25), (90, 25)]], footpaths=[footpath((0, 70), (100, 70))],
+    )
+    assert notes["noWayOut"] == [] and "porch" not in moved
 
 
 def test_a_door_with_no_other_way_joins_the_nearest_footpath_regardless():

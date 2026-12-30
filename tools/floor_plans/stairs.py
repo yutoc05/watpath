@@ -107,9 +107,8 @@ class Stair:
     def box_on(self, floor: str) -> tuple[tuple[float, float], ...]:
         return self.above.box if self.above and floor == self.upper else self.box
 
-    def before(self, floor: str, depth: float, inset: float = 0.0) -> Polygon:
-        """The floor people step onto it from, or off it to, `depth` deep, and as wide as it is
-        but for an `inset` at each side."""
+    def before(self, floor: str, depth: float) -> Polygon:
+        """The floor people step onto it from, or off it to, `depth` deep and as wide as it is."""
         on = self.above if self.above and floor == self.upper else self
         if on.along:
             (a, b), way = strips.ends(on.along, on.width)[floor == self.upper], on.along[::-1] if floor == self.upper else on.along
@@ -119,8 +118,6 @@ class Stair:
             (a, b), (c, d) = (foot, far) if floor == self.lower or on.turns else (far, foot)
             off = np.add(a, b) - np.add(c, d)
         off = off / np.hypot(*off) * depth
-        side = np.subtract(b, a) / math.dist(a, b) * inset
-        a, b = np.add(a, side), np.subtract(b, side)
         return Polygon([tuple(a), tuple(b), tuple(b + off), tuple(a + off)])
 
 
