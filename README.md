@@ -32,7 +32,7 @@ WatPath draws every one of them and routes you through them. The campus map and 
   <img src="docs/media/readme/xray.gif" width="860" alt="Switching between the Street Map in 3D and the Path Map over the middle of campus, then turning the view">
 </p>
 
-The **Street Map** is a 3D illustration of campus over Apple Maps: every building in its own brick, glass or concrete, among its lawns, paths and trees, with a marker on every entrance. Tap a door or a building for its card.
+The **Street Map** is a 3D illustration of campus over Apple Maps: every building in its own brick, glass or concrete, among its lawns, paths and trees, with its entrances marked as you come close. Tap a door or a building for its card, which ends with a story or two about the place.
 
 The **Path Map** is the same campus cut open, with each building in a soft shade of its faculty's colors. Halls, bridges (gold) and tunnels (pale gray) are on show, stairs climb to the next floor, and the rooms you'd never walk through stay closed. Each building opens on the floor most people walk through. Zoom in and a small picker has the rest.
 
@@ -41,7 +41,7 @@ The two share one camera, so switching is like x-ray vision: a cut comes down th
 ## The whole network
 
 <p align="center">
-  <img src="docs/media/readme/network.png" width="860" alt="The Path Map of the whole campus: 45 buildings in soft shades of their faculties' colors, 14 bridges, 8 tunnels, 36 km of halls over every floor and 258 doors">
+  <img src="docs/media/readme/network.png" width="860" alt="The Path Map of the whole campus: 45 buildings in soft shades of their faculties' colors, 14 bridges, 8 tunnels, 33 km of halls over every floor and 256 doors">
 </p>
 
 The map is compiled from OpenStreetMap and hand-curated lines. A hall is drawn only where its route is mapped, and a corridor never leaves its building: the compiler refuses one that does.
@@ -63,7 +63,7 @@ Search covers every building and entrance on campus. It ranks by prefix, word an
 Every place card has **Directions**. It starts from where you are, and you can change either end: search for it, pick a recent place, or drop a pin on the map. In the Path Map, a pin slides to the nearest spot you can walk. You get up to four routes, each named for what it trades: Fastest, Balanced, Less outside and Most indoor. Each shows its time, its distance, how much of it is indoors, the buildings it passes through and the floors it climbs. Tap one to see it on the map.
 
 <p align="center">
-  <img src="docs/media/readme/route-choices.png" width="860" alt="The three routes from SLC to E5: Fastest, 8 minutes and 26% inside; Balanced, 8 minutes and 48%; Most indoor, 11 minutes and 100%">
+  <img src="docs/media/readme/route-choices.png" width="860" alt="The three routes from SLC to E5: Fastest, 7 minutes and 20% inside; Balanced, 8 minutes and 45%; Most indoor, 11 minutes and 100%">
 </p>
 
 Every floor is its own part of the graph, joined by stairs, so a route knows where it climbs and counts the time it takes. Each route it offers is the best one for some trade between minutes and minutes outside, so no route on the list is beaten on both.
@@ -176,3 +176,5 @@ make readme-media  # record the feature clips and draw this README's images
 Building shapes, entrances, footpaths, grounds and most indoor rooms come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans, with Plant Operations' permission. The plans themselves aren't included.
 
 The photos of entrances are from [Wikimedia Commons](https://commons.wikimedia.org) and [Mapillary](https://www.mapillary.com), cropped, with a few dark ones lightened. Each keeps its own open licence, listed with who took it in [`data/photos/credits.json`](data/photos/credits.json).
+
+The stories on the place cards are retold in our own words, mostly from the university's own histories. Each links to its source, listed in [`data/campus/facts.json`](data/campus/facts.json).
