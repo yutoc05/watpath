@@ -45,7 +45,7 @@ def draw_campus(out, size, views, *options, jobs=3):
     """Draws views of the 3D campus as PNGs, twice as large as size, with tools/scene_preview.
 
     views maps each picture's name to what scene-preview takes: a camera, how far the cut has
-    come down, and floors, trains and geese."""
+    come down, and floors, trains and geese. Returns what it printed, like where the geese are."""
     package = REPO / "tools/scene_preview"
     build = ["swift", "build", "-c", "release", "--package-path", package]
     run(*build, stdout=subprocess.DEVNULL)
@@ -54,7 +54,8 @@ def draw_campus(out, size, views, *options, jobs=3):
     arguments = [f"{name}={view}" for name, view in views.items()]
     batches = [batch for batch in (arguments[i::jobs] for i in range(jobs)) if batch]
     with ThreadPoolExecutor(jobs) as pool:
-        list(pool.map(lambda batch: run(tool, out, "--size", f"{size[0]}x{size[1]}", *options, *batch, stdout=subprocess.DEVNULL), batches))
+        draw = lambda batch: run(tool, out, "--size", f"{size[0]}x{size[1]}", *options, *batch, capture_output=True, text=True).stdout
+        return "".join(pool.map(draw, batches))
 
 
 def ease(t):

@@ -47,7 +47,7 @@ GPS can't tell one floor from another, so navigation doesn't rely on it: you mov
 <table>
 <tr>
 <td width="33%"><img src="docs/media/readme/lookout.webp" alt="A Canada goose on the corner of Dana Porter Library's roof, looking out over the Biology greenhouses."></td>
-<td width="33%"><img src="docs/media/readme/flock.webp" alt="Four geese on a lawn. The one in front has one leg."></td>
+<td width="33%"><img src="docs/media/readme/flock.webp" alt="Six geese on a lawn. The one on the right has one leg."></td>
 <td width="33%"><img src="docs/media/readme/train.webp" alt="An ION train comes out from under the bridge to Engineering 5 and pulls into the station."></td>
 </tr>
 <tr>
@@ -107,7 +107,7 @@ Where things are:
 
 ## Credits
 
-Building shapes, doors, paths and streets are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans with Plant Operations' permission, and the plans themselves aren't included.
+Building shapes, doors, paths and streets are from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the ODbL. Halls, doors and stairs are traced from the University of Waterloo's floor plans. The plans themselves aren't included.
 
 Entrance photos are from Wikimedia Commons and Mapillary, under the open licences listed in [`credits.json`](data/photos/credits.json). The stories are retold from the sources in [`facts.json`](data/campus/facts.json).
 

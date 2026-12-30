@@ -120,10 +120,15 @@ def details():
     going under the bridge to E5."""
     size = (440, 330)
     folder = WORK / "details"
-    draw_campus(folder, size, {
+    # The number that scatters the geese puts them elsewhere once the lawns change. Try others then.
+    flock = 43.467232, -80.541612
+    said = draw_campus(folder, size, {
         "lookout": "43.470690,-80.542699,123.6,353.6,70,0,perch:42",
-        "flock": "43.467206,-80.541650,21,340,72,0,geese:9",
+        "flock": f"{flock[0]},{flock[1]},17,300,72,0,geese:953",
     })
+    one = [tuple(map(float, line.split()[2].split(","))) for line in said.splitlines() if line.startswith("goose oneLegged")]
+    if not any(abs(lat - flock[0]) < 5e-5 and abs(lon - flock[1]) < 5e-5 for lat, lon in one):
+        raise SystemExit(f"the one-legged goose isn't in the picture: it's at {one}")
     for name in ("lookout", "flock"):
         save(Image.open(folder / f"{name}.png"), name)
     # A train takes this long from the bridge to a stop at the station, played twice as fast.
