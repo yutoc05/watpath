@@ -3,7 +3,7 @@ import Foundation
 /// The compiled 3D campus (build/CampusBundle/scene.bin, written by tools/compiler/scene.py):
 /// a 16-byte header, a JSON directory, then vertex and index buffers ready for the GPU.
 public struct SceneFile: Sendable {
-    public static let supportedVersion: UInt32 = 8
+    public static let supportedVersion: UInt32 = 9
     /// Bytes per vertex: position, normal, color, uv, params.
     public static let vertexStride = 32
     /// Where in a vertex its alpha and its kind are, and the kind of an invisible one that
@@ -31,7 +31,7 @@ public struct SceneFile: Sendable {
         public var glass: [Float]
     }
 
-    /// Part of the inside mesh: a stretch of its indices.
+    /// Part of the inside mesh, or of the outside one: a stretch of its indices.
     public struct Run: Sendable, Decodable, Equatable {
         public var start: Int
         public var count: Int
@@ -42,9 +42,8 @@ public struct SceneFile: Sendable {
         public var name: String
         /// Meters above the ground.
         public var z: Double
+        /// What there is of it inside, and what closes the building around it where it's cut off.
         public var own: Run
-        /// The closed storeys below it.
-        public var under: Run
     }
 
     /// Every stair from one floor up to the next.
@@ -69,6 +68,8 @@ public struct SceneFile: Sendable {
         public var roofs: [Double]
         /// Index of the floor to open on.
         public var shown: Int
+        /// All of it from outside.
+        public var outside: Run
         /// Bottom to top. Only the ones there's anything to see on.
         public var floors: [Floor]
         public var stairs: [Stairs]
@@ -235,9 +236,11 @@ public struct SceneFile: Sendable {
         let spans = [meshes.ground, meshes.outside, meshes.surroundings, meshes.inside, meshes.land, meshes.neighbors].flatMap { [$0.vertices, $0.indices] }
         guard (spans.map { $0.offset + $0.length } + [trees.offset + trees.length]).allSatisfy({ $0 <= payload.count }),
               tracks.allSatisfy({ $0.points.count > 1 && $0.points.allSatisfy { $0.count == 2 } }) else { throw LoadError.truncated }
-        let runs = buildings.flatMap { b in b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run) } + bridges.map(\.run)
+        let inside = buildings.flatMap { $0.floors.map(\.own) + $0.stairs.map(\.run) } + bridges.map(\.run)
         guard trees.kinds.allSatisfy({ $0 >= 0 }), trees.count * Trees.stride == trees.length else { throw LoadError.truncated }
-        guard runs.allSatisfy({ $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= meshes.inside.indexCount }) else { throw LoadError.truncated }
+        for (runs, mesh) in [(inside, meshes.inside), (buildings.map(\.outside), meshes.outside)] {
+            guard runs.allSatisfy({ $0.start >= 0 && $0.count >= 0 && $0.start + $0.count <= mesh.indexCount }) else { throw LoadError.truncated }
+        }
     }
 
     public static func load(from directory: URL) throws -> SceneFile {

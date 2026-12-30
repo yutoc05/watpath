@@ -7,7 +7,6 @@ import numpy as np
 import open_floor
 import pytest
 import scene
-import scene_buildings
 import scene_inside
 from scene_mesh import COVER, Mesh, rgb
 from shapely.geometry import LineString, Point, Polygon, box
@@ -279,6 +278,30 @@ def test_no_rail_stands_under_a_stair_that_climbs_over_the_opening():
     assert rails(drawn(over(up=[crossing]))[0]).intersection(crossing.shape.buffer(-0.1)).area < 0.01
 
 
+def test_no_strip_too_narrow_to_stand_on_is_left_beside_an_opening():
+    # 40 cm of floor between the opening and the wall south of it: nobody walks there.
+    ledge = box(10, 5.4, 20, 15)
+    one = storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(ledge)], voids=[ledge])
+    mesh, _ = drawn(one)
+    assert not scene_inside.cut_open(one).walk.intersects(box(11, 5.1, 19, 5.3))
+    assert rails(mesh).distance(Point(15, 5.4)) > 1 and rails(mesh).distance(Point(15, 15)) < 0.1
+    # One that people can walk along stays.
+    one = storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(ledge)], voids=[ledge], lanes=[LineString([(6, 5.2), (34, 5.2)])])
+    assert scene_inside.cut_open(one).walk.contains(box(11, 5.1, 19, 5.3))
+
+
+def test_no_rail_stands_against_a_wall():
+    # The opening goes right up to the wall on the west side.
+    open_side = box(5, 8, 20, 15)
+    mesh, _ = drawn(storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(open_side)], voids=[open_side]))
+    assert rails(mesh).distance(LineString([(5, 9), (5, 14)])) > 0.5 and rails(mesh).distance(Point(20, 12)) < 0.1
+
+
+def test_a_rail_too_short_to_hold_is_left_out():
+    whole, bit = LineString([(0, 0), (3, 0)]), LineString([(5, 0), (5.3, 0)])
+    assert scene_inside.rail_along(unary_union([whole, bit])).length == pytest.approx(3)
+
+
 def test_an_opening_is_as_plain_as_the_walls():
     ragged = VOID.union(box(13, 15, 14, 15.8)).difference(box(17, 8, 18, 8.7))
     one = storey(traced=True, z=4.0, below=0.0, halls=[ROOM.difference(ragged)], voids=[ragged])
@@ -342,10 +365,50 @@ def test_the_ground_never_hides_a_tunnel():
 def test_a_bridge_lies_just_under_the_floors_it_joins():
     both = box(0, 0, 40, 40).union(box(60, 0, 100, 40))
     mesh, (_, index) = Mesh(), scene.look_table(LOOKS)
-    scene_inside.add_connection(mesh, "bridge", LineString([(38, 20), (62, 20)]), 4.0, both, LOOKS, index, {})
+    scene_inside.add_connection(mesh, "bridge", [LineString([(38, 20), (62, 20)])], [3.0], 4.0, both, LOOKS, index, {})
     deck = triangles(mesh, lambda position, *_: 3.9 < position[2] < 4)
-    half = scene_inside.CONNECTION_WIDTH / 2
-    assert deck.bounds == pytest.approx((39.4, 20 - half, 60.6, 20 + half), abs=0.01)
+    assert deck.bounds == pytest.approx((39.4, 18.5, 60.6, 21.5), abs=0.01)
+
+
+def test_the_sides_of_a_tunnel_reach_the_walls_whatever_angle_they_are_at():
+    slanted = Polygon([(0, 0), (38, 0), (44, 40), (0, 40)])
+    both = slanted.union(box(60, 0, 100, 40))
+    _, sides = scene_inside.connected([LineString([(41, 20), (60, 20)])], [3.0], both)
+    pieces = scene_inside.polygons(sides)
+    assert len(pieces) == 2 and all(p.distance(slanted) < 0.01 and p.distance(box(60, 0, 100, 40)) < 0.01 for p in pieces)
+    assert sides.intersection(both).area < 0.01
+
+
+def test_a_side_that_runs_past_the_corner_of_a_building_stops_there():
+    building = box(0, 0, 40, 21)  # the bridge's left side is beyond its corner
+    _, sides = scene_inside.connected([LineString([(40, 20), (60, 20)])], [3.0], building)
+    assert sides.bounds[0] == pytest.approx(40, abs=0.1)
+
+
+def test_where_tunnels_meet_they_are_one():
+    buildings = box(0, 0, 10, 40).union(box(50, 0, 60, 40)).union(box(20, -20, 40, 0))
+    lines = [LineString([(10, 20), (30, 20), (50, 20)]), LineString([(30, 20), (30, 0)])]
+    deck, sides = scene_inside.connected(lines, [2.0, 1.6], buildings)
+    assert deck.geom_type == "Polygon" and deck.contains(Point(30, 19.2))
+    assert deck.intersection(sides).area < 0.01  # no side stands across the junction
+    assert len(scene_inside.polygons(sides)) == 3  # along the top, and around each corner below
+
+
+def test_an_opening_stops_where_the_hall_behind_the_wall_begins():
+    outline, hall = box(0, 0, 40, 40), box(2, 10, 39.5, 30)
+    deep = lambda **halls: scene_inside.opening(outline, Point(40, 20), 3.0, **halls).intersection(outline).area / 3.0
+    assert deep() == pytest.approx(scene_inside.OPENING_DEPTH)
+    assert 0.5 < deep(halls=hall) < 0.8
+    assert deep(halls=box(2, 10, 39.5, 19)) == pytest.approx(scene_inside.OPENING_DEPTH)  # it isn't behind enough of it
+
+
+def test_no_nib_of_wall_is_left_where_a_hall_and_an_opening_nearly_line_up():
+    hall, end = box(2, 18.2, 39, 21.4), Point(40, 20)
+    outline = box(0, 0, 40, 40)
+    one = storey(traced=True, halls=[hall], lanes=[LineString([(3, 20), (40, 20)])], openings=[scene_inside.opening(outline, end, 3.0, hall)])
+    walls = outline.difference(scene_inside.cut_open(one).walk).intersection(box(30, 10, 40, 30))
+    corners = sum(len(p.exterior.coords) - 1 for p in scene_inside.polygons(walls.simplify(0.02)))
+    assert corners <= 12
 
 
 def test_a_stair_along_a_line_climbs_all_the_way_around():
@@ -371,12 +434,12 @@ def stairs_mesh(stair, up):
 def test_no_wall_stands_on_the_floor_of_a_bridge_that_comes_in_at_a_slant():
     outline, end = box(0, 0, 40, 40), Point(40, 20)
     slant = LineString([(50, 30), end, (35, 15)])
-    mouth = scene_inside.mouth(outline, slant, end)
-    deck = slant.buffer(scene_inside.CONNECTION_WIDTH / 2 - 0.05, cap_style="flat")
+    mouth = scene_inside.mouth(outline, slant, 3.6, end)
+    deck = slant.buffer(3.6 / 2 - 0.05, cap_style="flat")
     wall = outline.difference(outline.buffer(-scene_inside.OUTER_WALL))
     assert deck.intersection(wall).difference(mouth).area < 0.01
     assert mouth.difference(wall).area < 0.01  # it opens the wall, and is no floor of its own
-    parts = {"lanes": [LineString([(5, 20), (40, 20)])], "openings": [scene_inside.opening(outline, end, scene_inside.CONNECTION_WIDTH)]}
+    parts = {"lanes": [LineString([(5, 20), (40, 20)])], "openings": [scene_inside.opening(outline, end, 3.6)]}
     floor = lambda **more: floor_area(drawn(storey(**parts, **more))[0])
     corner = mouth.difference(scene_inside.carve(storey(**parts))).area
     assert corner > 0.1 and floor(mouths=[mouth]) == pytest.approx(floor() + corner, abs=0.05)
@@ -388,18 +451,3 @@ def test_a_cut_wall_top_covers_the_wall_under_it():
     heights = {round(float(position[2]), 4) for position, normal, *_ in mesh.vertices if abs(normal[2]) < 64}
     tops = triangles(mesh, lambda position, *_: abs(position[2] - scene_inside.WALL) < 1e-6)
     assert max(heights) < scene_inside.WALL and tops.contains(box(0, 0, 40, 40).difference(unary_union(HALLS)).buffer(scene_inside.EAVE / 2, join_style="mitre"))
-
-
-def test_the_rest_of_a_building_stands_closed_beside_a_floor_that_stops_short():
-    def rest(floor, *blocks):
-        mesh, exterior = Mesh(), {"look": "brownBrick"}
-        one = scene_inside.Storey("AA", 0, floor[1], floor[0], True)
-        scene_inside.add_rest(mesh, one, [scene_buildings.Block(shape, bottom, top, "brownBrick", (0, 0, 0), (0, 0, 0)) for shape, bottom, top in blocks], Polygon(), exterior, LOOKS)
-        return triangles(mesh, lambda position, normal, *_: normal[2] > 64), max((v[0][2] for v in mesh.vertices), default=0)
-    half, other = box(0, 0, 20, 40), box(20, 0, 40, 40)
-    shape, top = rest((half, 0.0), (box(0, 0, 40, 40), 0, 12))
-    assert shape.symmetric_difference(other).area < 3 and top == pytest.approx(scene_inside.WALL)
-    assert rest((half, 4.0), (box(0, 0, 40, 40), 0, 12))[1] == pytest.approx(4)
-    # But nothing under what only starts higher up, or on top of what ends below this floor.
-    assert rest((half, 0.0), (half, 0, 12), (other, 4, 12))[0].is_empty
-    assert rest((half, 4.0), (half, 0, 12), (other, 0, 4))[0].is_empty

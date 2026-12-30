@@ -218,7 +218,7 @@ def test_stairs_that_miss_the_corridor_are_reported():
 
 
 def test_with_no_plans_there_are_stairs_where_a_bridge_comes_in_upstairs():
-    bridge = connection("c", "bridge", {"A": ["2"], "B": ["1"]}, paths=[{"points": [at(50, 25), at(60, 25)], "from": 0, "to": 1}])
+    bridge = connection("c", "bridge", {"A": ["2"], "B": ["1"]}, paths=[{"points": [at(50, 25), at(60, 25)], "from": 0, "to": 1, "width": 2.5}])
     graph, _, issues = compile_graph(
         [building("A", 0, 0, 50, 50), building("B", 60, 0, 100, 50)],
         connections=[bridge],
@@ -382,7 +382,7 @@ def test_a_building_with_no_doors_or_lines_is_reached_by_the_nearest_footpath():
 
 
 def test_closed_connections_arent_routed():
-    bridge = connection("c", "bridge", {"A": ["1"], "B": ["1"]}, paths=[{"points": [at(50, 25), at(60, 25)], "from": 0, "to": 1}], closed=True)
+    bridge = connection("c", "bridge", {"A": ["1"], "B": ["1"]}, paths=[{"points": [at(50, 25), at(60, 25)], "from": 0, "to": 1, "width": 2.5}], closed=True)
     graph, _, _ = compile_graph(
         [building("A", 0, 0, 50, 50), building("B", 60, 0, 100, 50)],
         connections=[bridge],
@@ -397,8 +397,8 @@ def test_a_tunnel_cut_by_a_junction_keeps_the_floors_of_its_ends():
     tunnel = connection(
         "t", "tunnel", {"A": ["1"], "B": ["B"], "C": ["2"]},
         paths=[
-            {"points": [at(50, 25), at(75, 25), at(100, 25)], "from": 0, "to": 2},
-            {"points": [at(75, 25), at(75, 60)], "from": None, "to": 1},
+            {"points": [at(50, 25), at(75, 25), at(100, 25)], "from": 0, "to": 2, "width": 2.5},
+            {"points": [at(75, 25), at(75, 60)], "from": None, "to": 1, "width": 2.5},
         ],
     )
     graph, _, _ = compile_graph(

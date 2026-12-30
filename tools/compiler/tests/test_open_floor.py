@@ -54,6 +54,13 @@ def test_the_shortest_way_is_shortest():
     assert open_floor.shortest((2.0, 1.0), box(0, 0, 4, 20), LineString([(18, 0), (18, 14)])) is None
 
 
+def test_no_wall_is_drawn_over_an_opening_to_make_it_plainer():
+    # Without the opening, the bit of hall it's in would be a nook, and go.
+    nook = box(20, 20, 23, 25)
+    assert not storey(halls=[HALL, nook]).free.contains(Point(21.5, 23))
+    assert storey(voids=[nook]).free.contains(Point(21.5, 23))
+
+
 def test_two_buildings_share_one_plain_wall():
     # Where they meet, the second is notched and the first sticks out into it.
     bump = box(40, 10, 40.8, 14)

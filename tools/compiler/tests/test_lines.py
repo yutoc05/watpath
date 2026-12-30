@@ -3,7 +3,8 @@ from lines import attach_lines, check_corridors_inside, check_lines_meet
 
 
 def line(kind, points=((0, 0), (1, 1)), **properties):
-    return {"properties": {"kind": kind, **properties}, "geometry": {"coordinates": [list(p) for p in points]}}
+    width = {} if kind == "corridor" else {"width": 2.5}
+    return {"properties": {"kind": kind, **width, **properties}, "geometry": {"coordinates": [list(p) for p in points]}}
 
 
 def connection(connection_id, kind, *buildings):
@@ -24,7 +25,7 @@ def test_a_bridge_gets_its_line_with_the_end_at_each_tip():
     bridge = connection("c", "bridge", "MC", "QNC")
     assert attach_lines([bridge], [line("bridge", connection="c", **{"from": "QNC", "to": "MC"})], issues := []) == []
     assert issues == []
-    assert bridge["paths"] == [{"points": [[0, 0], [1, 1]], "from": 1, "to": 0}]
+    assert bridge["paths"] == [{"points": [[0, 0], [1, 1]], "from": 1, "to": 0, "width": 2.5}]
 
 
 def test_a_t_shaped_tunnel_has_a_junction_end_and_a_bridge_inside_one_building_has_the_same_end_twice():
@@ -55,6 +56,8 @@ def test_bad_lines_are_errors():
         line("bridge", connection="nope"),
         line("tunnel", connection="c"),
         line("bridge", connection="c", **{"from": "DC", "to": "MC"}),
+        line("bridge", connection="c", width=None, **{"from": "QNC", "to": "MC"}),
+        line("bridge", connection="c", width=25, **{"from": "QNC", "to": "MC"}),
     ]
     attach_lines([bridge], bad, issues := [])
     messages = errors(issues)

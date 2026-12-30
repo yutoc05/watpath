@@ -258,10 +258,18 @@ def apart(lines: list[list], fixed: list[list]) -> list[list]:
     return pieces
 
 
+def without_side(line: list, side: set) -> list[list]:
+    """A line without the piece of it between two points, as what's left on either side."""
+    at = next((k for k, pair in enumerate(zip(line, line[1:])) if set(pair) == side), None)
+    return [line] if at is None else [piece for piece in (line[: at + 1], line[at + 1 :]) if len(piece) > 1]
+
+
 def untie(lines: list[list], fixed: list[list]) -> list[list]:
     """Draws tiny loops, left where several ends met at one door, into a point. `fixed` lines,
-    the bridges, don't move."""
+    the bridges, don't move. Where one ends beside stairs that the hall passes on its way, the line from
+    the bridge to the stairs goes instead: it would lead people past the stairs and back."""
     held = {p for line in fixed for p in ends_of(line)}  # as `weld` rounds them
+    bridges = {p for line in fixed for p in ends_of(line) if len(set(ends_of(line))) > 1}
     lines = [[tuple(p) for p in line] for line in lines]
     while True:
         graph = nx.Graph()
@@ -271,6 +279,10 @@ def untie(lines: list[list], fixed: list[list]) -> list[list]:
         loop = next((sorted(found) for found in loops if found and len(found & held) < 3), None)
         if loop is None:
             return lines
+        ends = set(loop) & held
+        if len(loop) == 3 and len(ends) == 2 and ends & bridges and math.dist(*ends) == max(math.dist(p, q) for p in loop for q in loop):
+            lines = [piece for line in lines for piece in without_side(line, ends)]
+            continue
         spot = next((p for p in loop if p in held), tuple(np.round(np.mean(loop, axis=0), 3)))
         lines = [[spot if p in loop and p not in held else p for p in line] for line in lines]
         lines = [[p for k, p in enumerate(line) if k == 0 or p != line[k - 1]] for line in lines]
@@ -312,6 +324,9 @@ def network(
     joins another bridge) and a `name`; a link has two `ends`; a stair has the `points` walked up
     it, its `boxes` on the two floors at its `ends`. `ways` are lines through doors that nothing else
     goes through, and `doors` are each floor's own, to outdoors."""
+    # A bridge to a floor the plans leave out isn't drawn, so no hall leads to it.
+    planned = {code for code, _ in traced}
+    bridges = [b for b in bridges if not any(end and end[0] in planned and end not in traced for end in b["ends"])]
     shapes = {level: unary_union(t.halls) for level, t in traced.items()}
     shafts = {level: unary_union([box for s in stairs for box, end in zip(s["boxes"], s["ends"]) if end == level]) for level in traced}
     buildings = {

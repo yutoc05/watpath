@@ -34,6 +34,13 @@ def test_a_tiny_loop_is_drawn_into_a_point():
     assert untie(square, []) == square
 
 
+def test_the_stairs_a_hall_passes_on_its_way_to_a_bridge_are_reached_from_the_hall():
+    bridge, stairs, passing, hall = (0.0, 6.0), (2.3, 4.1), (1.5, 3.6), (3.4, 0.5)
+    lines = [[bridge, passing, hall], [stairs, passing], [stairs, bridge]]
+    untied = untie(lines, [[(-8.0, 17.0), bridge], [stairs, stairs]])
+    assert sorted(map(sorted, untied)) == sorted(map(sorted, lines[:2]))
+
+
 def test_a_bridge_that_ends_outside_the_wall_is_met_straight_through_it():
     line = straight_in([(10.5, 5), (8, 9)], box(0, 0, 10, 10))
     assert line[0] == (10.5, 5)
@@ -66,6 +73,12 @@ def test_halls_reach_the_bridge_between_them():
     # The floor it doesn't leave from isn't drawn out to it.
     assert walked["AA 1"].distance(Point(40, 10)) > 0.5
     assert notes == []
+
+
+def test_no_hall_leads_to_a_bridge_whose_other_floor_the_plans_leave_out():
+    bridge = {"points": [(40, 10), (60, 10)], "ends": ("AA 2", "BB 4"), "name": "bridge"}
+    walked, _ = joined({"AA 2": hall(0, 36), "BB 1": hall(60, 100)}, [bridge])
+    assert walked["AA 2"].distance(Point(40, 10)) > 0.5
 
 
 def test_halls_reach_the_stairs_on_both_floors():

@@ -1,5 +1,7 @@
-"""Where bridges and tunnels run (data/campus/lines.geojson), drawn by hand along mapped routes.
-Where a route isn't known there is no line, so a connection may have none.
+"""Where bridges and tunnels run (data/campus/lines.geojson): along OpenStreetMap's ways and outlines,
+and between the mouths the floor plans show. Each line's `source` says which. Its `width` is in
+meters, from the walls the plans draw, and fits the halls at both ends. Where a route isn't known
+there is no line, so a connection may have none.
 
 Each feature says what it is. A bridge or tunnel also names its connection and the building at each
 end, which is where the floor numbers go. Halls come from the floor plans (plans.py), so a line of
@@ -18,6 +20,7 @@ KINDS = {"corridor", "bridge", "tunnel"}
 OUTSIDE_TOLERANCE = 0.3
 # A line that ends this close to another, in meters, was meant to join it.
 JOIN_TOLERANCE = 1.0
+WIDTHS = (1.5, 5.0)  # meters: what a bridge or tunnel may measure between its walls
 
 
 def attach_lines(connections: list[dict], features: list[dict], issues: list[Issue]) -> list[list]:
@@ -55,7 +58,11 @@ def attach_lines(connections: list[dict], features: list[dict], issues: list[Iss
             issues.append(Issue("error", f"{where}: {connection['id']} doesn't reach {unknown[0]}"))
             continue
         start, finish = (ends.index(code) if code is not None else None for code in (properties.get("from"), properties.get("to")))
-        connection["paths"].append({"points": points, "from": start, "to": finish})
+        width = properties.get("width")
+        if not isinstance(width, (int, float)) or not WIDTHS[0] <= width <= WIDTHS[1]:
+            issues.append(Issue("error", f"{where}: {connection['id']} needs a width between {WIDTHS[0]:g} and {WIDTHS[1]:g} m, not {width!r}"))
+            continue
+        connection["paths"].append({"points": points, "from": start, "to": finish, "width": width})
     return corridors
 
 

@@ -47,6 +47,16 @@ def grown(shape, by: float):
     return unary_union([shape, *(LineString(edge.coords).buffer(by, join_style="mitre") for edge in edges)])
 
 
+def widened(shape, by: float):
+    """The shape, that much bigger, with square corners. Where an edge has a step in it of a hair's
+    width, GEOS draws a spur a meter long, which comes off again."""
+    # Now and then what it draws crosses itself, too, or lies in itself. Snapped and joined up again, it doesn't.
+    wide, reach = (unary_union(polygons(snapped(drawn))) for drawn in (shape.buffer(by, join_style="mitre"), shape.buffer(by + 0.01)))
+    # What a corner adds to a round one: a quarter of this if it's square, and more if it's sharp.
+    spurs = [p.buffer(0.01, join_style="mitre") for p in polygons(wide.difference(reach)) if p.area > 1.5 * by ** 2]
+    return wide.difference(unary_union(spurs)).union(reach.buffer(-0.02)) if spurs else wide
+
+
 def polygons(geometry) -> list[Polygon]:
     """The polygons in any geometry (dropping lines and points)."""
     if geometry.is_empty:

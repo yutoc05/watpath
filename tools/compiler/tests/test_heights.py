@@ -37,6 +37,17 @@ def test_no_storey_is_squeezed_flat():
         assert found["A", above] - found["A", below] >= SHORTEST - 0.02
 
 
+def test_a_floor_makes_room_under_its_roof():
+    tower, joins = [building("DP", "1", "2", "3", "4")], [joined(A=["1"], B=["1"])]
+    found = solve(tower, [], {("DP", "4"): 12.0})
+    assert found["DP", "1"] == pytest.approx(0, abs=0.01) and found["DP", "4"] < 10.2
+    assert solve(tower, [], {("DP", "4"): 15.1}) == solve(tower, [])
+    # What a bridge joins stays where it is, so no other building moves.
+    pair = [building("A", "1", "2"), building("B", "1", "2")]
+    before, after = solve(pair, joins), solve(pair, joins, {("A", "1"): -10.0, ("A", "2"): 6.0})
+    assert after["A", "2"] < before["A", "2"] and all(after[level] == before[level] for level in (("A", "1"), ("B", "1"), ("B", "2")))
+
+
 def test_a_half_floor_and_a_penthouse_have_sensible_heights():
     found = solve([building("SLC", "1", "1M", "2", "P")], [])
     assert found["SLC", "1M"] - found["SLC", "1"] >= MEZZANINE * 0.9 - 0.02

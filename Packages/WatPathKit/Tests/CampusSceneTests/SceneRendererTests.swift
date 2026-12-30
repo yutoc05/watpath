@@ -51,10 +51,12 @@ struct SceneRendererTests {
     }
 
     /// One pixel of the very first frame, so whatever is missing from it would have been seen missing.
-    private func color(at place: SIMD3<Double>, pitch: Double = 0, city: Double = 1, land: Double = 1) throws -> [UInt8]? {
+    private func color(at place: SIMD3<Double>, pitch: Double = 0, reveal: Double = 0, floors: [String: Double] = [:], city: Double = 1, land: Double = 1) throws -> [UInt8]? {
         guard let scene = try compiledScene(), let device = MTLCreateSystemDefaultDevice() else { return nil }
         let projector = projector(distance: 500, heading: 265, pitch: pitch, over: SIMD2(place.x, place.y))
-        let frame = SceneRenderer.Frame(camera: SceneCamera(projector), reveal: 0, city: city, land: land)
+        var cutaway = Cutaway(scene)
+        for (code, level) in floors { cutaway[try #require(cutaway.index(of: code))] = level }
+        let frame = SceneRenderer.Frame(camera: SceneCamera(projector), reveal: reveal, cutaway: cutaway, city: city, land: land)
         let pixels = try SceneRenderer(scene: scene, device: device).image(of: frame, width: Self.width, height: Self.height)
         let point = try #require(projector.project(place))
         let start = 4 * (Int(point.y * Double(Self.height) / 844) * Self.width + Int(point.x * Double(Self.width) / 390))
@@ -62,6 +64,21 @@ struct SceneRendererTests {
     }
 
     /// 18 storeys across the road, on Lester Street.
+    /// The Path Map draws the same buildings as the Street Map does, only darker.
+    @Test func aRoofBelowTheFloorShowingLooksAsItDoesFromOutside() throws {
+        // Grass on top of the lower part of the quantum center.
+        let grass = SIMD3(15.4, -106.7, 6.4)
+        guard let scene = try compiledScene(), let qnc = scene.buildings.first(where: { $0.code == "QNC" }),
+              let above = qnc.floors.firstIndex(where: { $0.z > grass.z }), let below = qnc.floors.lastIndex(where: { $0.z < grass.z }),
+              let day = try color(at: grass), let night = try color(at: grass, reveal: 1, floors: ["QNC": Double(above)]),
+              let cut = try color(at: grass, reveal: 1, floors: ["QNC": Double(below)])
+        else { return }
+        // Blue, green, red.
+        #expect(day[1] > day[2] && day[2] > day[0])
+        #expect(night[1] > night[2] && night[2] > night[0] && night[1] < day[1])
+        #expect(cut[1] < max(cut[0], cut[2]), "it's gone where the building is cut below it")
+    }
+
     @Test func theCityAroundCampusStandsInFrontOfIt() throws {
         guard let roof = try color(at: SIMD3(927, -86, 64.8), pitch: 60) else { return }
         #expect(roof[3] == 255 && roof[0] > 200 && (roof[..<3].max() ?? 0) - (roof[..<3].min() ?? 0) < 8)

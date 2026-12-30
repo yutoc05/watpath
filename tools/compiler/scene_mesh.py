@@ -95,10 +95,10 @@ def showing(a: np.ndarray, b: np.ndarray, hidden) -> list[tuple[float, float]]:
     for piece in sorted((sorted(wall.project(Point(p)) for p in (g.coords[0], g.coords[-1])) for g in getattr(inside, "geoms", [inside]) if g.geom_type == "LineString" and not g.is_empty)):
         if piece[1] - piece[0] < 0.1:
             continue
-        if piece[0] - start > 0.05:
+        if piece[0] - start > 0.003:
             spans.append((start / length, piece[0] / length))
         start = max(start, piece[1])
-    if length - start > 0.05:
+    if length - start > 0.003:
         spans.append((start / length, 1.0))
     return spans
 
@@ -183,6 +183,8 @@ class Mesh:
                 walked += lengths[i]
                 n0 = normals[i] + before[i] if position > 0 else normals[i]
                 n1 = normals[i] + normals[j] if position < len(run) - 1 else normals[i]
+                if all(height(p, top) - height(p, bottom) < 0.001 for p in (points[i], points[j])):
+                    continue
                 for near, far in showing(points[i], points[j], hidden):
                     corners = []
                     for t in (near, far):

@@ -28,11 +28,11 @@ struct Uniforms {
     float4 walker;    // who to keep in view, and how wide to clear the way to them (0 for nobody)
 };
 
-/// How a stretch of the inside is drawn: SceneRenderer.Slice.
+/// How a stretch of the inside is drawn, or of a building's outside: SceneRenderer.Slice.
 struct Slice {
-    float base;      // the height of its floor
+    float base;      // the height of its floor, or where what's drawn of the outside begins
     float rise;      // how tall to draw its walls, against their modeled height
-    float cut;       // storeys below stop here, and stairs too
+    float cut;       // stairs stop here, and the outside
     float presence;  // less than 1 while it's appearing
 };
 
@@ -228,14 +228,11 @@ static float3 floorPattern(Look look, float2 p) {
     }
 }
 
-vertex Varying campusVertex(uint id [[vertex_id]], const device Vertex *vertices [[buffer(0)]],
-                            constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]]) {
-    Vertex v = vertices[id];
+static Varying placed(Vertex v, constant Uniforms &u, Slice slice) {
     Varying out;
     out.kind = v.params[3];
     float3 p = float3(v.position);
-    if (out.kind == FACADE) p.z = min(p.z, slice.cut);
-    else if (out.kind != STEP && p.z > slice.base) p.z = slice.base + (p.z - slice.base) * slice.rise;
+    if (out.kind != STEP && p.z > slice.base) p.z = slice.base + (p.z - slice.base) * slice.rise;
     out.world = p;
     // Stairs up climb past the walls' cut, to show that they lead somewhere, then stop.
     bool isGone = out.kind == STEP && v.uv[0] > slice.cut + STAIRS_ABOVE_CUT;
@@ -247,6 +244,34 @@ vertex Varying campusVertex(uint id [[vertex_id]], const device Vertex *vertices
     out.look = v.params[0];
     out.building = v.params[1];
     return out;
+}
+
+vertex Varying campusVertex(uint id [[vertex_id]], const device Vertex *vertices [[buffer(0)]],
+                            constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]]) {
+    return placed(vertices[id], u, slice);
+}
+
+/// Varying, and where the triangles are cut: what's below 0 in either is gone. The GPU does it, so
+/// the edge is smooth, and it still knows early what hides what.
+struct Clipped {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float4 color;
+    float2 uv;
+    float shade;
+    uint look [[flat]];
+    uint building [[flat]];
+    uint kind [[flat]];
+    float left [[clip_distance]][2];
+};
+
+/// As much of a building's outside as there is between the slice's base and its cut.
+vertex Clipped outsideVertex(uint id [[vertex_id]], const device Vertex *vertices [[buffer(0)]],
+                             constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]]) {
+    Varying all = placed(vertices[id], u, Slice { 0, 1, FLT_MAX, 1 });
+    return { all.position, all.world, all.normal, all.color, all.uv, all.shade, all.look, all.building, all.kind,
+             { slice.cut - all.world.z, all.world.z - slice.base } };
 }
 
 static float shadow(float3 world, float3 normal, float4x4 sun, depth2d<float> map) {
@@ -289,19 +314,31 @@ static bool blocksWalker(float3 world, float2 pixel, float low, constant Uniform
     return smoothstep(0.7, 1.0, away) < grain(pixel);
 }
 
-fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
-                                constant Look *looks [[buffer(3)]], constant float *tops [[buffer(4)]], depth2d<float> map [[texture(0)]]) {
-    float cut = max(tops[in.building], u.options.y);
-    if (HOLES && (in.world.z > cut || blocksWalker(in.world, in.position.xy, ANKLE, u))) discard_fragment();
+/// What a building looks like from outside under the Path Map. It steps back, so the floor that's
+/// open is what stands out, and further when another building is picked.
+static float3 steppedBack(float3 albedo, float3 normal, float sunlight, uint building, constant Uniforms &u) {
+    float presence = u.options.z < 0 || float(building) == u.options.z ? 1 : 0.45;
+    return lit(albedo, normal, mix(0.3, 1.0, sunlight), u.sun.xyz) * float3(0.216, 0.240, 0.336) * presence;
+}
+
+fragment float4 outsideFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]], constant Slice &slice [[buffer(2)]],
+                                constant Look *looks [[buffer(3)]], depth2d<float> outside [[texture(0)]], depth2d<float> inside [[texture(1)]]) {
+    if (HOLES && slice.presence < 1 && slice.presence < grain(in.position.xy)) discard_fragment();
+    if (HOLES && blocksWalker(in.world, in.position.xy, ANKLE, u)) discard_fragment();
     float3 n = normalize(in.normal);
     float night = u.options.x;
-    float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, night);
-    float grounded = 0.80 + 0.20 * saturate(in.world.z / 5.0);
-    float3 c = lit(albedo, n, shadow(in.world, n, u.sunOutside, map), u.sun.xyz) * grounded * in.shade;
-    if (float(in.building) == u.options.z) c = mix(c, GOLD * (0.6 + 0.6 * saturate(dot(n, u.sun.xyz))), 0.42);
+    // Lights go on and out again while it comes down.
+    float3 albedo = facade(looks[in.look], in.color.rgb, in.uv, n, in.building, 4 * night * (1 - night));
+    albedo *= (0.80 + 0.20 * saturate(in.world.z / 5.0)) * in.shade;
+    float3 day = 0, dark = 0;
+    if (night < 1) {
+        day = lit(albedo, n, shadow(in.world, n, u.sunOutside, outside), u.sun.xyz);
+        if (float(in.building) == u.options.z) day = mix(day, GOLD * (0.6 + 0.6 * saturate(dot(n, u.sun.xyz))), 0.42);
+    }
+    if (night > 0) dark = steppedBack(albedo, n, shadow(in.world, n, u.sunInside, inside), in.building, u);
     // The slice glows as it comes down through the building.
-    float edge = smoothstep(0.9, 0.0, cut - in.world.z) * step(n.z, 0.5) * smoothstep(0.0, 0.05, night) * smoothstep(1.0, 0.85, night);
-    return float4(mix(c, GOLD * 1.5, edge), 1);
+    float edge = smoothstep(0.9, 0.0, slice.cut - in.world.z) * step(n.z, 0.5) * smoothstep(0.0, 0.05, night) * smoothstep(1.0, 0.85, night);
+    return float4(mix(mix(day, dark, night), GOLD * 1.5, edge), 1);
 }
 
 fragment float4 surroundingsFragment(Varying in [[stage_in]], constant Uniforms &u [[buffer(1)]],
@@ -415,13 +452,12 @@ fragment float4 insideFragment(Varying in [[stage_in]], constant Uniforms &u [[b
     float3 n = normalize(in.normal);
     Look look = looks[in.look];
     float sunlight = shadow(in.world, n, u.sunInside, map);
+    if (in.kind == FACADE) {
+        float3 albedo = facade(look, in.color.rgb, in.uv, n, in.building, 0) * (0.80 + 0.20 * saturate(in.world.z / 5.0)) * in.shade;
+        return float4(steppedBack(albedo, n, sunlight, in.building, u), 1);
+    }
     // The colors say whose building it is, so the picked one keeps its own and the others step back.
     float presence = u.options.z < 0 || float(in.building) == u.options.z ? 1 : 0.45;
-    if (in.kind == FACADE) {
-        // The closed storeys below step back, so the floor that's open is what stands out.
-        float3 c = lit(facade(look, in.color.rgb, in.uv, n, in.building, 0), n, mix(0.3, 1.0, sunlight), u.sun.xyz) * 0.30;
-        return float4(c * float3(0.72, 0.80, 1.12) * presence, 1);
-    }
     float3 albedo = look.shape.z >= 16 ? floorPattern(look, in.world.xy) : in.color.rgb;
     float3 c = lit(albedo, n, mix(0.45, 1.0, sunlight), u.sun.xyz) * in.shade * 0.96;
     // Down a stairwell it gets darker.

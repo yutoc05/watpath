@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -74,13 +75,92 @@ def test_areas_turn_with_the_walls():
     assert straight.shape.bounds[0] == pytest.approx(X + 25, abs=0.01)
 
 
-def test_two_blocks_just_as_tall_have_no_wall_between_them():
-    def between(*blocks):
-        corners, _ = built(*({**b, "parapet": False} for b in blocks))
-        return [z for x, y, z in corners if abs(x - 20) < 0.05 and 1 < y < 19 or abs(x - 20) < 0.05 and z < 5.9]
-    halves = {"area": [0, 0, 20, 20]}, {"area": [20, 0, 40, 20]}
-    level, stepped = (between({**halves[0], "top": 6}, {**halves[1], "top": top}) for top in (6, 9))
-    assert len(level) < len(stepped)
+def cut(z, *blocks, next_door=(), outline=OUTLINE):
+    """The walls a level cut goes through: a line on the ground for each triangle, from the
+    outline's own corner, with its color and look."""
+    mesh, spec = Mesh(), exterior(*blocks)
+    names = {name: i + 1 for i, name in enumerate(LOOKS["looks"])}
+    outside = scene_buildings.put_together(outline, [], spec, LOOKS, FRAME)
+    scene_buildings.add_outside(mesh, 0, outside, LOOKS, names, next_door=next_door, inner=(0, 0, 0))
+    found = []
+    for face in np.array(mesh.indices).reshape(-1, 3):
+        corners = np.array([mesh.vertices[i][0] for i in face]) - [X, Y, 0]
+        ends = [tuple((a + (b - a) * (z - a[2]) / (b[2] - a[2]))[:2]) for a, b in zip(corners, np.roll(corners, -1, axis=0)) if (a[2] < z) != (b[2] < z)]
+        if len(ends) == 2 and math.dist(*ends) > 0.001:
+            found.append((LineString(ends), mesh.vertices[face[0]][2][:3], mesh.vertices[face[0]][4][0]))
+    return found
+
+
+def shut(lines, *inside):
+    """Whether these walls keep what's outside them out of the places inside. Nobody could see
+    through a gap of a centimeter or two, with the walls going on behind it."""
+    air = box(-20, -20, 60, 40).difference(unary_union([line.buffer(0.01) for line, *_ in lines]))
+    [out] = [p for p in getattr(air, "geoms", [air]) if p.contains(Point(-19, -19))]
+    return not any(out.contains(Point(p)) for p in inside)
+
+
+def test_there_is_no_wall_where_two_blocks_stand_against_each_other():
+    halves = {"area": [0, 0, 20, 20], "top": 6}, {"area": [20, 0, 40, 20], "top": 9}
+    between = LineString([(20, 1), (20, 19)])
+    low, high = (unary_union([line for line, *_ in cut(z, *halves)]) for z in (3, 7))
+    assert low.distance(between) > 0.5 and high.buffer(0.01).covers(between)
+    assert shut(cut(3, *halves), (10, 10), (30, 10)) and shut(cut(7, *halves), (30, 10))
+
+
+def test_the_corner_where_a_block_meets_a_lower_one_is_shut():
+    # Blocks whose edges are a little apart, as areas measured by eye are.
+    for off in (0.0, 0.01, 0.04, -0.03):
+        blocks = {"top": 12}, {"area": [10, -4, 20, off], "top": 6, "free": True}, {"area": [20, -2, 30, 0], "top": 9, "free": True}
+        for z in (3, 7.5, 11):
+            assert shut(cut(z, *blocks), (5, 10), (35, 10)), (off, z)
+
+
+def test_a_slot_between_two_blocks_is_closed():
+    low, tall = layout({"area": [0, 0, 19.9, 20], "top": 6}, {"area": [20.1, 0, 40, 20], "top": 9})
+    assert low.shape.distance(tall.shape) < 0.01 and low.shape.bounds[2] == pytest.approx(X + 20.1, abs=0.02)
+    # A gap that's meant to be there stays.
+    low, tall = layout({"area": [0, 0, 19, 20], "top": 6}, {"area": [20, 0, 40, 20], "top": 9})
+    assert low.shape.distance(tall.shape) == pytest.approx(1, abs=0.02)
+
+
+@pytest.mark.parametrize("shape", ["slope", "vault", "gable"])
+def test_the_walls_under_a_sloping_roof_go_right_up_to_it(shape):
+    # Set back in the middle of its low side, where the roof is already higher.
+    notched = OUTLINE.difference(box(X + 15, Y - 1, X + 25, Y + 3))
+    blocks = {"area": [0, 0, 40, 20], "top": 6, "shape": shape, "rise": 6, "toward": "+v"}, {"area": [0, 0, 5, 20], "top": 8}
+    for z in (3, 6.2, 6.6, 7.5, 9, 11):
+        under = [line for line, *_ in cut(z, *blocks, outline=notched)]
+        there = scene_buildings.layout(exterior(*blocks), scene_buildings.Site(exterior(*blocks), notched, [], FRAME), LOOKS)
+        inside = unary_union([b.solid(z) for b in there]).buffer(-0.3)
+        spots = [(p.x - X, p.y - Y) for part in getattr(inside, "geoms", [inside]) for p in [part.representative_point()]]
+        assert spots and shut([(line,) for line in under], *spots), z
+
+
+def test_a_wall_shared_with_the_building_next_door_is_plain():
+    [other] = layout({"area": [0, 0, 40, 20], "top": 5})
+    other.shape = box(X + 40, Y, X + 60, Y + 20)
+    east = LineString([(40, 1), (40, 19)])
+    looks = lambda z: {look for line, _, look in cut(z, {"top": 12}, next_door=[other]) if line.distance(east) < 0.01}
+    assert looks(3) == {0} and looks(8) == {1 + list(LOOKS["looks"]).index("brownBrick")}
+
+
+def test_a_pipe_starts_where_all_of_it_is_clear_of_the_building():
+    [wing] = layout({"area": [0, 0, 20, 20], "top": 10})
+    path = lambda *points: [(X + x, Y + 10, z) for x, z in points]
+    # Up along a wall, half in it, and away over the top.
+    start = scene_buildings.out_of(path((20.5, 0), (20.5, 6), (24, 12)), [wing], 1.0)[0]
+    assert start[0] - X > 20.7 and start[2] > 6
+    # Out of a roof, its end is only just under it.
+    straight = scene_buildings.out_of(path((10, 0), (10, 30)), [wing], 1.0)[0]
+    assert 8 < straight[2] < 10
+    clear = path((25, 0), (25, 30))
+    assert scene_buildings.out_of(clear, [wing], 1.0) == clear
+
+
+def test_the_flat_top_of_a_hip_makes_way_for_a_tower():
+    corners, _ = built({"top": 6, "shape": "hip", "rise": 4, "to": 0.6}, {"area": [15, 5, 25, 15], "top": 20})
+    level = corners[np.abs(corners[:, 2] - 10) < 0.01]
+    assert {(15, 5), (25, 15)} <= {(round(float(x)), round(float(y))) for x, y, _ in level}
 
 
 @pytest.mark.parametrize("shape", ["slope", "vault", "gable", "teeth", "hip", "dome"])

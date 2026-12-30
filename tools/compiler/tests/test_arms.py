@@ -1,5 +1,6 @@
-from arms import LocalFrame, remove_bridge_arms
-from shapely.geometry import Polygon
+import pytest
+from arms import LocalFrame, remove_bridge_arms, widened
+from shapely.geometry import Polygon, box
 
 ORIGIN = {"latitude": 43.47, "longitude": -80.54}
 FRAME = LocalFrame(ORIGIN)
@@ -51,3 +52,10 @@ def test_a_bridge_that_only_clips_an_arm_leaves_it():
     b = building()
     remove_bridge_arms([b], [connection(points=((50, 19.5), (50, 20.5)))], FRAME)
     assert abs(area(b) - 1680) < 5
+
+
+def test_a_step_of_a_hairs_width_grows_no_spur():
+    step = Polygon([(0, 4.0707), (2.0404, 0), (2.0403, 0), (-6, -3)])
+    near = step.buffer(0.6)
+    assert not near.covers(step.buffer(0.3, join_style="mitre")) and near.covers(widened(step, 0.3))
+    assert widened(box(0, 0, 40, 10), 0.3).area == pytest.approx(40.6 * 10.6, abs=0.01)

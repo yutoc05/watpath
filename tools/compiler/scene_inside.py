@@ -20,11 +20,11 @@ from dataclasses import dataclass, field
 import numpy as np
 import shapely
 import strips
-from arms import grown, polygons, snapped
-from scene_mesh import COVER, FACADE, STEP, Mesh, mix, rgb
+from arms import grown, polygons, snapped, widened
+from scene_mesh import COVER, STEP, Mesh, mix, rgb
 from shapely import set_precision
-from shapely.geometry import LineString, MultiLineString, Point, Polygon
-from shapely.ops import unary_union
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import linemerge, unary_union
 
 WALL = 1.5            # how high the cut is, through walls and closed rooms alike
 WALL_WIDTH = 0.32
@@ -40,11 +40,14 @@ CORNER = 0.35          # how much wall stays between a door and the corner besid
 NOTCH = 0.6            # an outer wall steps in and out by more than this, or it's where two sources don't quite meet
 DOOR_PROUD = 0.07     # how far a door stands out from its wall, so it's never lost in it
 ENTRANCE_LENGTH = 15.0  # a longer way from door to corridor is a straight-line stand-in, not a hall
-CONNECTION_WIDTH = 3.6
+SIDE = 0.35            # how thick the sides of bridges and tunnels are
 EAVE = 0.01             # how far the cut top of a wall reaches past its face
 DECK = 0.6              # how thick a bridge is
+UNDER_FLOOR = 0.05      # how far below a floor its walls begin, where what's under it is cut off
 OPENING_DEPTH = 1.6     # how far to each side of an outer wall an opening reaches
+MET = 0.75              # how much of its width has a hall behind it where it stops
 MAX_GAP = 12.0          # how far a mapped bridge may stop short of its building
+SET_BACK = 3.0          # and how much further the wall beside where it ends may be
 SHADOW = 1.0
 CRUMB = 0.8            # square meters
 SLIVER = 0.4            # walls thinner than this are leftovers where shapes nearly meet
@@ -61,6 +64,8 @@ BETWEEN_DOORS = 0.3
 RAIL = 0.95
 BY_OPENING = 0.6      # floor stops this close to an opening over the floor below only where two lines don't quite meet
 LEDGE = 3.0             # square meters of floor by an opening that nobody walks on, and is part of it
+TOEHOLD = 0.6           # floor between an opening and a wall that's narrower than this is part of the wall
+SHORT_RAIL = 0.5
 STAIR_STEPS = 9
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -202,23 +207,35 @@ def closed(shape):
     return shape.buffer(0.6, join_style="mitre").buffer(-0.6, join_style="mitre")
 
 
-def opening(outline, point: Point, width: float) -> Polygon:
-    """A gap through the outer wall nearest a point, square to that wall."""
+def opening(outline, point: Point, width: float, halls=None) -> Polygon:
+    """A gap through the outer wall nearest a point, square to that wall. It goes no deeper than to the
+    `halls` behind it, whose own walls take over there."""
     boundary = outline.boundary
     at = boundary.project(point)
     a, b = boundary.interpolate(max(at - 0.2, 0)), boundary.interpolate(min(at + 0.2, boundary.length))
     along = np.array([b.x - a.x, b.y - a.y])
     along /= np.linalg.norm(along) or 1
     middle, across = np.array(boundary.interpolate(at).coords[0]), np.array([-along[1], along[0]])
-    return Polygon([tuple(middle + along * s * width / 2 + across * t * OPENING_DEPTH) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    if not outline.covers(Point(middle + across * 0.1)):
+        across = -across
+    inward = OPENING_DEPTH
+    for deep in np.arange(LEAST_OUTER_WALL, OPENING_DEPTH, 0.1) if halls is not None else ():
+        edge = LineString([middle + across * deep - along * width / 2, middle + across * deep + along * width / 2])
+        if edge.intersection(halls).length > MET * width:
+            inward = deep + 0.05
+            break
+    return Polygon([tuple(middle + along * s * width / 2 + across * t) for s, t in ((-1, -OPENING_DEPTH), (1, -OPENING_DEPTH), (1, inward), (-1, inward))])
 
 
-def mouth(outline, line: LineString, end: Point):
+def strip(line: LineString, width: float) -> Polygon:
+    return line.buffer(width / 2, cap_style="flat", join_style="mitre")
+
+
+def mouth(outline, line: LineString, width: float, end: Point):
     """What a bridge or tunnel covers of the outer walls where it comes in, which may be at a
     slant or around a corner. No wall stands on its floor."""
-    deck = line.buffer(CONNECTION_WIDTH / 2, cap_style="flat", join_style="mitre")
     wall = outline.difference(outline.buffer(-OUTER_WALL, join_style="mitre"))
-    return deck.intersection(wall).intersection(end.buffer(CONNECTION_WIDTH))
+    return strip(line, width).intersection(wall).intersection(end.buffer(width))
 
 
 def doorway(outline, walk, door: Point, strays: float = DOOR_STRAYS) -> Polygon | None:
@@ -426,7 +443,7 @@ def opening_below(storey: Storey, walk):
         return Polygon()
     hole = unary_union(storey.voids).intersection(storey.body)
     both = unary_union([hole, walk])
-    gaps = both.buffer(BY_OPENING, join_style="mitre").buffer(-BY_OPENING, join_style="mitre").difference(both)
+    gaps = snapped(both).buffer(BY_OPENING, join_style="mitre").buffer(-BY_OPENING, join_style="mitre").difference(both)
     hole = unary_union([snapped(hole), snapped(gaps.intersection(hole.buffer(2 * BY_OPENING + 0.05, join_style="mitre")))])
     hole = unary_union([hole, *(s.shape for s in storey.down if s.shape.buffer(0.1).intersection(hole).area > 0.3)])
     lanes = unary_union(storey.lanes)
@@ -434,14 +451,37 @@ def opening_below(storey: Storey, walk):
     return unary_union([hole, *ledges]).buffer(0.01, join_style="mitre")
 
 
-def add_opening(mesh: Mesh, storey: Storey, hole, walk, wall, floor, rail, floor_style: dict, plain: dict) -> None:
+def toeholds(storey: Storey, walk, wells) -> list[Polygon]:
+    """The strips of floor between an opening and a wall that nobody could stand on. A rail along
+    one would only stand against the wall."""
+    if wells.is_empty:
+        return []
+    floor = unary_union(polygons(walk.difference(wells)))
+    ways = [line.buffer(0.1) for line in (*storey.lanes, *storey.links, *storey.ways)]
+    used = unary_union([*ways, *storey.passages, *storey.openings, *storey.mouths, *(s.shape for s in storey.up)])
+    used = unary_union([used, *(s.threshold(up).buffer(0.2) for up, stairs in ((True, storey.up), (False, storey.down)) for s in stairs)])
+    walls = storey.outline.difference(unary_union([walk, wells])).buffer(0.05, join_style="mitre")
+    narrow = floor.difference(floor.buffer(-TOEHOLD / 2, join_style="mitre").buffer(TOEHOLD / 2 + 0.02, join_style="mitre"))
+    beside = wells.buffer(0.05, join_style="mitre")
+    return [p.buffer(0.01, join_style="mitre") for p in polygons(narrow) if p.area > 0.02 and not p.intersects(used) and all(p.boundary.intersection(side).length > 0.25 * p.length for side in (beside, walls))]
+
+
+def rail_along(line) -> object:
+    """The rail along a line, without what's too short to be one."""
+    whole = linemerge(line) if line.geom_type == "MultiLineString" else line
+    return unary_union([part for part in getattr(whole, "geoms", [whole]) if part.length > SHORT_RAIL])
+
+
+def add_opening(mesh: Mesh, storey: Storey, hole, walk, solid, wall, floor, rail, floor_style: dict, plain: dict) -> None:
     """An opening, down to the floor below, with a rail along it wherever nobody steps onto a stair."""
     mesh.walls(hole, storey.below, storey.z, mix(wall, WHITE, 0.2), inward=True, shade=(80, 235), **plain)
     mesh.flat(hole, storey.below, mix(floor, BLACK, 0.35), **floor_style)
     steps = [s.threshold(up).buffer(0.2) for up, stairs in ((True, storey.up), (False, storey.down)) for s in stairs]
     steps += [s.shape for s in storey.up]  # nor under a stair that climbs over it
-    edge = unary_union([p.boundary for p in polygons(hole)]).intersection(walk.buffer(0.05, join_style="mitre"))
-    bar = edge.difference(unary_union(steps)).buffer(0.06, cap_style="flat", join_style="mitre")
+    # Only beside floor that's there to stand on, not a hairline of it along a wall.
+    beside = walk.buffer(-0.1, join_style="mitre").buffer(0.15, join_style="mitre")
+    edge = unary_union([p.boundary for p in polygons(hole)]).intersection(beside).difference(solid.buffer(0.02, join_style="mitre"))
+    bar = rail_along(edge.difference(unary_union(steps))).buffer(0.06, cap_style="flat", join_style="mitre")
     mesh.walls(bar, storey.z, storey.z + RAIL, mix(rail, WHITE, 0.55), **plain)
     mesh.flat(bar, storey.z + RAIL, mix(rail, WHITE, 0.8), **plain)
 
@@ -510,8 +550,12 @@ def cut_open(storey: Storey) -> Cut:
         walk = unary_union([walk, *(gap.intersection(outline) for gap in gaps if gap)])
     walk = unary_union([walk, *storey.mouths])
     shafts = unary_union([*storey.flights, *storey.lifts]) if storey.flights or storey.lifts else Polygon()
-    hole = storey.hole = opening_below(storey, walk)
+    hole = opening_below(storey, walk)
+    crumbs = [p for p in polygons(hole) if p.area < CRUMB and not p.intersects(steps)]
+    hole = storey.hole = hole.difference(unary_union(crumbs))
+    walk = unary_union([walk, *crumbs])
     wells = unary_union([hole, *(s.shape for s in storey.down)])
+    walk = walk.difference(unary_union(toeholds(storey, walk, wells)))
 
     # To the millimeter: corners left nearly on top of each other would break what follows.
     solid = set_precision(outline.difference(walk).difference(shafts).difference(hole), 0.001)
@@ -520,7 +564,7 @@ def cut_open(storey: Storey) -> Cut:
     walk = unary_union([p for p in polygons(walk) if not p.buffer(-SLIVER).is_empty])
     # The walls are a rim on the solid: along the outside, and along everything you can walk through.
     def edges():
-        return unary_union([outline.difference(outline.buffer(-OUTER_WALL, join_style="mitre")), unary_union([walk, hole]).buffer(WALL_WIDTH, join_style="mitre"), shafts.buffer(WALL_WIDTH * 0.7, join_style="mitre")]).intersection(solid)
+        return unary_union([outline.difference(outline.buffer(-OUTER_WALL, join_style="mitre")), widened(unary_union([walk, hole]), WALL_WIDTH), shafts.buffer(WALL_WIDTH * 0.7, join_style="mitre")]).intersection(solid)
 
     rim = edges()
     rooms = solid.difference(rim)
@@ -546,7 +590,8 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
     mesh.flat(walk.difference(wells), z, floor, **floor_style)
     # A soft shadow at the foot of the walls, and only there: not across a doorway.
     # A hair inside the walls, so that no two edges lie on each other: GEOS can fail where they do.
-    clear = walk.difference(wells).buffer(-0.005, join_style="mitre")
+    # The second buffer mends an edge that crosses itself after the first.
+    clear = walk.difference(wells).buffer(-0.005, join_style="mitre").buffer(0)
     for near, far in ((0, 0.45 * SHADOW), (0.45 * SHADOW, SHADOW)):
         band = clear.intersection(solid.buffer(far, join_style="mitre").buffer(0)).difference(solid.buffer(near, join_style="mitre").buffer(0))
         mesh.fade(band, solid, SHADOW, z + 0.03, (20, 18, 30), 120)
@@ -557,11 +602,11 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
     if top.area > rim.area + 2 * EAVE * rim.length + 0.1:
         raise ValueError(f"{storey.code}: the tops of its walls lie over its halls too, {z:.0f} m up")
     mesh.flat(top, z + storey.high, mix(wall, WHITE, 0.72), **plain)
-    mesh.walls(solid, z, z + storey.high - EAVE / 2, wall, shade=(150, 255), **plain)
+    mesh.walls(solid, z - UNDER_FLOOR, z + storey.high - EAVE / 2, wall, shade=(150, 255), **plain)
 
     add_doors(mesh, storey, walk, rim, looks, plain)
     if not hole.is_empty:
-        add_opening(mesh, storey, hole, walk, wall, floor, stair_color, floor_style, plain)
+        add_opening(mesh, storey, hole, walk, solid, wall, floor, stair_color, floor_style, plain)
     for stair in storey.down:
         if stair.shape.within(hole):
             continue
@@ -572,7 +617,7 @@ def add_storey(mesh: Mesh, storey: Storey, looks: dict, look_index: dict[str, in
         taken = unary_union([s.shape.buffer(0.2) for s in storey.up]) if storey.up else Polygon()
         for rail in stair.rails():
             free = rail.intersection(walk.buffer(-0.12, join_style="mitre")).difference(taken)
-            bar = free.buffer(0.06, cap_style="flat")
+            bar = rail_along(free).buffer(0.06, cap_style="flat")
             mesh.walls(bar, z, z + RAIL, mix(stair_color, WHITE, 0.55), **plain)
             mesh.flat(bar, z + RAIL, mix(stair_color, WHITE, 0.8), **plain)
     for shape in storey.flights:
@@ -603,31 +648,6 @@ def add_doors(mesh: Mesh, storey: Storey, walk, rim, looks: dict, style: dict) -
         mesh.flat(face, storey.z + WALL + 0.02, mix(color, WHITE, 0.25), **style)
 
 
-def add_body(mesh: Mesh, index: int, shape, above, bottom: float, top: float, exterior: dict, looks: dict, look_index: dict[str, int]) -> None:
-    """A storey below the one shown, still closed: its walls by night, and whatever roof the
-    smaller storey above leaves bare."""
-    if top <= max(bottom, 0) + 0.05:
-        return
-    name = exterior["look"]
-    look = looks["looks"][name]
-    mesh.walls(shape, max(bottom, 0), top, rgb(exterior.get("wall", look["wall"])), bay=look["bay"], storey=top - bottom, base=bottom, look=look_index[name], building=index, kind=FACADE)
-    mesh.flat(shape.difference(above.buffer(-0.05, join_style="mitre")), top - 0.02, rgb(exterior.get("roof", looks["roof"])), building=index, kind=FACADE)
-
-
-def add_rest(mesh: Mesh, storey: Storey, blocks: list, elsewhere, exterior: dict, looks: dict) -> None:
-    """What stands beside a floor that only covers part of its building, like a basement: closed
-    and gray, so the building is as big here as it is from outside. What's `elsewhere` is drawn
-    already, or belongs to another building. An upper storey that juts out has nothing under it."""
-    ground = max(storey.z, 0)
-    top = ground + WALL if ground < 0.3 else ground
-    standing = unary_union([b.shape for b in blocks if b.bottom < 0.5 and b.peak > ground + 1])
-    rest = standing.difference(unary_union([storey.outline, elsewhere]).buffer(0.05, join_style="mitre"))
-    rest = unary_union([p for p in polygons(rest.buffer(-REST / 2, join_style="mitre").buffer(REST / 2, join_style="mitre").intersection(rest)) if p.area > REST ** 2])
-    wall = rgb(exterior.get("wall", looks["looks"][exterior["look"]]["wall"]))
-    mesh.walls(rest, 0, top, mix(wall, BLACK, 0.25), shade=(150, 255), building=storey.index, kind=FACADE)
-    mesh.flat(rest, top - 0.02, rgb(exterior.get("roof", looks["roof"])), building=storey.index, kind=FACADE)
-
-
 def add_cover(mesh: Mesh, storey: Storey, seen) -> None:
     """The ground beside a stair that goes down into it. It's invisible, and only hides the
     steps, which would otherwise show through the ground around the floor. What's `seen` below
@@ -641,24 +661,55 @@ def add_cover(mesh: Mesh, storey: Storey, seen) -> None:
     mesh.flat(unary_union(deep).difference(unary_union([seen, *own]).buffer(0.02)), level, (0, 0, 0), alpha=0, building=storey.index, kind=COVER)
 
 
-def add_connection(mesh: Mesh, kind: str, line, z: float, built, looks: dict, look_index: dict[str, int], design: dict) -> None:
+def longer(line: LineString, offsets: list[float], built) -> LineString:
+    """The line, carried on at both ends until all that runs beside it at these offsets (to its left)
+    has met what's built. A wall may stand at a slant, or be set back. What would miss it, past a
+    corner, stops where the line does."""
+    points = [np.array(p[:2]) for p in line.coords]
+    made = list(points)
+    for end, before in ((0, 1), (-1, -2)):
+        ahead = points[end] - points[before]
+        ahead /= np.linalg.norm(ahead)
+        left = np.array([-ahead[1], ahead[0]]) * (-1 if end == 0 else 1)
+        reach = 0.0
+        for offset in offsets:
+            foot = points[end] + left * offset
+            hit = LineString([foot, foot + ahead * SET_BACK]).intersection(built)
+            if not hit.is_empty:
+                reach = max(reach, hit.distance(Point(foot)))
+        made[end] = points[end] + ahead * (reach + 0.05 if reach else 0)
+    return LineString(made)
+
+
+def connected(lines: list[LineString], widths: list[float], built) -> tuple:
+    """The floor and the sides of the lines of one bridge or tunnel. Where they meet, like at a T,
+    they're one floor, with sides only around it. Its ends open into what's `built`."""
+    decks, sides = [], []
+    for line, width in zip(lines, widths):
+        half = width / 2
+        decks.append(strip(longer(line, [-half + 0.02, 0, half - 0.02], built), width))
+        for left in (1, -1):
+            along = longer(line, [left * (half + 0.02), left * (half + SIDE - 0.02)], built)
+            outer, inner = (along.buffer(left * by, single_sided=True, join_style="mitre") for by in (half + SIDE, half))
+            sides.append(outer.difference(inner))
+    deck = unary_union(decks)
+    sides = unary_union(sides).difference(deck).difference(built)
+    return deck.difference(built.buffer(-0.6)), unary_union([p for p in polygons(sides) if p.area > 0.02])
+
+
+def add_connection(mesh: Mesh, kind: str, lines: list[LineString], widths: list[float], z: float, built, looks: dict, look_index: dict[str, int], design: dict) -> None:
     """A bridge or tunnel cut open like the buildings it joins, at the height it crosses. Its floor
-    says which it is, and a bridge's sides are the color they are outside."""
+    says which it is, and a bridge's sides are the color they are outside. `built` is what stands
+    beside it at that height, whose own walls take the place of its sides."""
     look = looks["connections"][kind]
     side, trim = rgb(look["wall"]), rgb(look["trim"])
     if "bands" in design:
         tallest = max(design["bands"], key=lambda band: band["up"])
         side = rgb(tallest.get("wall") or looks["looks"][tallest["look"]]["glass"])
         trim = rgb(design["bands"][0].get("wall", design["roof"].get("edge", look["trim"])))
-    deck = line.buffer(CONNECTION_WIDTH / 2, cap_style="flat", join_style="mitre").difference(built.buffer(-0.6))
+    deck, shell = connected(lines, widths, built)
     if deck.is_empty:
         return
-    shell = deck.buffer(0.35, cap_style="flat", join_style="mitre").difference(built).difference(deck)
-    # Only its sides: the ends open into the buildings.
-    ends = MultiLineString([line]) if isinstance(line, LineString) else line
-    for part in ends.geoms:
-        for end in (part.coords[0], part.coords[-1]):
-            shell = shell.difference(Point(end).buffer(CONNECTION_WIDTH / 2 - 0.1))
     # It goes on just under the floor of the building, which may stop short of the mapped wall.
     mesh.flat(deck, z - 0.03, rgb(look["floor"]), look=look_index[f"floor:{kind}"])
     mesh.walls(shell, z, z + WALL, side, shade=(170, 255))

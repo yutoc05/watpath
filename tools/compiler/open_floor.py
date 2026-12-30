@@ -26,9 +26,12 @@ CLEAR_WAY = 1.1    # meters: how wide the way along any walking line is
 PASSAGE = 9.0      # meters: the longest way from a door to a hall that a plan may leave out,
 TURNING = 1.5      # where a corner is as bad as this much more of it
 DOOR_WIDTH = 2.2
+AROUND = 17.0      # square meters: as smooth.GIVEN, for the walls around a building
 AT_BRIDGE = 1.7    # meters: how much of a wall stays as it is around a bridge
+BY_OPENING = 3.0   # meters: how far from an opening through the outer wall a hall still changes to meet it
 BESIDE = 3.0       # meters: how far from the other building the wall between two of them is looked for
 AROUND_IT = 20.0   # meters: what's no further around than this is small enough to leave out
+ROUNDED = 1.0      # meters: how far into an opening a plainer wall may stand
 SMALL_VOID = 2.0   # square meters: an opening this small is only a crack beside something
 SLID = 3.2         # meters: how far a door mapped at a corner is moved to stand in a wall
 FLUSH = 0.6        # meters: two buildings this close share a wall
@@ -78,7 +81,8 @@ def gathered(storey: Storey):
     # No new slit of floor beside a stair, where there's none now.
     beside = steps.buffer(BESIDE_STAIR, join_style="mitre").difference(unary_union([free, *fronts, walked]))
     outside = storey.outline.buffer(5).difference(body)
-    clear = [steps, walked, *(f.intersection(free) for f in fronts)]
+    openings = [void.buffer(-ROUNDED, join_style="mitre").intersection(free) for void in storey.voids]
+    clear = [steps, walked, *(f.intersection(free) for f in fronts), *openings]
     storey.shut = [part.difference(steps) for part in (shut_in, beside)]
     return smooth.plain(free, clear, [outside.difference(steps), *storey.shut])
 
@@ -91,7 +95,7 @@ def walled(storey: Storey, next_door, tips: list[Point]):
     stairs = [s.shape.buffer(OUTER_WALL, join_style="mitre") for s in (*storey.up, *storey.down)]
     halls = unary_union([*storey.halls, *storey.voids]).buffer(OUTER_WALL, join_style="mitre")
     keep = unary_union([halls, *stairs, at_tips, next_door.buffer(FLUSH)]).intersection(outline)
-    return smooth.plain(outline, keep, [next_door.difference(outline), at_tips.difference(outline)])
+    return smooth.plain(outline, keep, [next_door.difference(outline), at_tips.difference(outline)], given=AROUND)
 
 
 def share_plain_walls(walls: dict, storeys_of: dict[str, dict[str, Storey]], apart: set[frozenset], tips: list[Point]) -> None:
@@ -245,12 +249,26 @@ def cut_through(door: Point, storey: Storey, floor) -> list[tuple[float, float]]
 def with_passages(storey: Storey):
     """The open floor with the ways to its doors as part of it, and plain walls around those too."""
     if not storey.passages:
-        return without_specks(storey.free, storey)
+        return with_openings(without_specks(storey.free, storey), storey)
     walked = [line.buffer(CLEAR_WAY / 2) for line in (*storey.lanes, *storey.links, *storey.ways)]
     steps = [s.shape for s in (*storey.up, *storey.down)]
     free = unary_union([storey.free, *(p.buffer(0.01, join_style="mitre") for p in storey.passages)]).intersection(storey.outline)
     free = smooth.plain(free, [*walked, *steps, *storey.passages], [storey.outline.buffer(5).difference(unary_union([storey.body, *storey.passages])), *storey.shut])
-    return without_specks(free, storey)
+    return with_openings(without_specks(free, storey), storey)
+
+
+def with_openings(free, storey: Storey):
+    """The open floor with the openings to bridges, tunnels and the buildings next door as part of it, so
+    no nib of wall is left where a hall and an opening nearly line up. Only what's near one changes."""
+    openings = [o.intersection(storey.outline) for o in storey.openings]
+    if not openings:
+        return free
+    near = unary_union(openings).buffer(BY_OPENING, join_style="mitre")
+    walked = [line.buffer(CLEAR_WAY / 2) for line in (*storey.lanes, *storey.links, *storey.ways)]
+    clear = [*openings, *walked, *storey.passages, *(s.shape for s in (*storey.up, *storey.down)), free.difference(near)]
+    open_ = unary_union([storey.body, *openings, *storey.passages])
+    shut = [storey.outline.buffer(5).difference(open_), *storey.shut, storey.outline.difference(free).difference(near)]
+    return smooth.plain(unary_union([free, *openings]), clear, shut)
 
 
 def stroll(start: tuple[float, float], floor, lanes: list[LineString]) -> list[tuple[float, float]] | None:

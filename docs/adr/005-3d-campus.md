@@ -1,6 +1,6 @@
 # ADR-005: One 3D campus, whole or cut open
 
-*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings, a wider campus and trains 2026-12-24 · Geese 2026-12-29 · Supersedes [ADR-002](002-flat-path-map.md)*
+*Status: Accepted · 2026-12-22 · Real floors and new exteriors 2026-12-23 · Surroundings, a wider campus and trains 2026-12-24 · Geese 2026-12-29 · The same outsides in both maps 2026-12-30 · Supersedes [ADR-002](002-flat-path-map.md)*
 
 ## Context
 
@@ -25,7 +25,8 @@ wrong way.
   residences, colleges and a few services: they have names and routes to their doors, and no halls.
 - **Every floor is at its own height.** Stairs climb from one to the next, and a bridge leaves
   each building level with the floor it joins. A building shows one floor at a time: it's cut
-  open just above it, the floors above are gone, and the ones below are closed and dark.
+  open just above it, the floors above are gone, and what's below looks as it does in the
+  Street Map, only darker.
 - **Each building opens on one floor**, the one most people walk through: the one its bridges
   and tunnels use most, or whatever `shown` says in the inventory. Zoom in on a building and a
   small picker offers its others. Selecting a door opens the floor it's on, and a route opens
@@ -49,7 +50,7 @@ wrong way.
 | Where geese can be | Worked out by `scene_geese.py`, from the roofs, the lawns and the water |
 | Train tracks | OpenStreetMap, by the ways listed in `data/campus/train.json` |
 | Materials and colors | `data/campus/looks.json`, the same way. The insides are in the colors of the faculty each building belongs to, toned down, from the [University's brand guide](https://uwaterloo.ca/brand/how-express-our-brand/colour) |
-| Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground |
+| Floor heights | Worked out by `heights.py`: storeys of 4.2 m, bent as little as it takes to make every bridge and tunnel level and put ground floors near the ground. Then the floors no bridge joins are fitted under the roofs in `exteriors.json` |
 | Halls, doors and stairs, on 165 floors in 45 buildings | `data/campus/plans.geojson`, traced from UW's floor plans by `tools/floor_plans` |
 | A building with no plan, if one is added | OpenStreetMap's indoor rooms, and the corridors in `lines.geojson`, at an assumed width of 3.2 m |
 
@@ -158,6 +159,9 @@ as they're no use without the plans.
   a panel's hidden back isn't drawn, as it would lie on the wall next door. The inside of an outer
   wall is in the same place as its outside, so the inside is pushed back a hair as it's drawn.
   Pulling the outside forward instead brought walls seen edge-on through the roofs over them.
+- **Nor can anyone see in between them.** Blocks are measured by eye, so their edges miss each other by
+  a little. The lower one is stretched to close a gap under 25 cm, and a wall goes on for as long
+  behind the block that hides it.
 - **Shapes are put on a grid of a tenth of a millimeter before they're joined** (`snapped` in
   `arms.py`). Joining two that agree along an edge to all but the last digit can lose one of them.
 - **Nor do two buildings' floors take the same ground.** A floor that's walled in around stairs
@@ -165,15 +169,37 @@ as they're no use without the plans.
 - **A bridge ends at the walls it meets** (`scene_bridges.py`), whatever angle they're at, or where a
   curved roof is as high as it is. The compiler rejects one that runs through a building, or has no
   design. In the Path Map its floor is pale gold, and its sides take the color they have outside.
-- **A building is as big in one map as in the other.** Where a floor truly stops short, like TC's
-  basement, the rest of the building stands beside it, closed and gray. A block that's `open`
-  underneath, like ESC's link to B1, stands on its piers in both.
+- **A building is the same one in both maps.** The Path Map draws the very outside the Street Map
+  does, dimmed, and cuts it off at the floor that's showing. It used to draw plain walls of its own
+  around each floor's outline, so QNC lost its honeycomb and DP its skirt of a roof. Where the two
+  don't meet, `scene_shell.py` closes the gap:
+  - *A floor ends where its building does at that height.* A plan also draws the lower roofs around a
+    tower, and tracing took their edge for a wall: DP's upper floors came out twice as big as the tower.
+  - *Halls and stairs stay, wherever they are.* One that reaches past the building stands on more of
+    the wall it's beside. By less than 1.2 m it just sticks out, as a wall under it would hide the real one.
+  - *What stands beside a floor gets a lid*, in the color of its roof. Beside a floor on the ground, like
+    TC's basement, it's as high as the walls inside are.
+  - *An overhang stays open underneath*, on its columns or piers, like MC's upper floors.
+- **Nothing of the outside shows indoors, and no stair comes out through a wall.** The plans and the
+  exteriors come from different sources, up to 2 m apart. That shows wherever a floor is open to the
+  one below, as DC's atrium is: windows meant for the street stood in it, and its stairs ran through
+  the glass. So:
+  - *An outside wall is drawn only where it's outdoors*, not where another block of its building stands
+    against it. One against the building next door is plain, since an opening next door can show it.
+  - *A stairwell that isn't inside its building moves there*, up to 2 m, with the paths to it. The
+    flights over one another move as one. Only if that's not enough does it get narrower or shorter.
+  - *Openings stop 30 cm short of the walls* of the floors they go through.
+  - *A narrow slot or small hole in a floor is filled*, unless the plan has it too. A plan's floor is
+    whole where a sloping roof comes down beside it, and the cut left a slot there, with windows in it.
+  - *There's floor or there's wall beside an opening*, not a ledge too narrow to stand on with a rail
+    along it. A rail keeps people off an edge, so none stands against a wall.
 - **The inside is plainer than the building.** Traced as they are, halls have every column, recess, jamb
   and bit of partition in their edges, and it looks ragged. None of it helps anyone find their way. So
   `smooth.py` takes small steps, notches and stubs out of a wall, cheapest first, by moving it onto the
   wall beside it, for up to 14 m² at a time. What people walk along stays open, stairs keep their
   sides, and no wall between two spaces is lost. It costs a meter or two of accuracy here and
-  there, and took out two corners in three. The walls two buildings share are made plain for both at once.
+  there, and took out two corners in three. The walls two buildings share are made plain for both at once,
+  outside as well as in. An opening keeps its middle, so no wall is moved over one.
 - **No wall stands across a way people walk.** Where a walking line goes through a wall, the plan has
   a door it doesn't show, so the wall opens (`open_floor.py`). Nor is anything drawn that
   stands by itself inside a hall, long walls included. Walking lines are plainer too (`plainer.py`):
@@ -193,8 +219,9 @@ as they're no use without the plans.
   and the camera.
 - **Whatever hides the walker dissolves**, so navigation can pass under a bridge.
 - **Every floor is in one mesh, in runs.** `scene.bin` says which indices are each floor, stair and
-  bridge, so changing floors only changes which runs are drawn. The storeys under a floor are one
-  run too, which the shader cuts off at the right height.
+  bridge, so changing floors only changes which runs are drawn. Each building has a run of the
+  outside's mesh too. The GPU cuts its triangles at the floor's height (`clip_distance`), which
+  leaves a clean edge and, unlike throwing pixels away, lets it go on skipping whatever is hidden.
 - **Stairs rise 1.7 m past the cut**, so they read as leading somewhere.
 - **The ground is drawn without depth**, so a floor below it shows as a sunken model. Where its
   stairs go deeper still, an invisible cover beside the building hides them.

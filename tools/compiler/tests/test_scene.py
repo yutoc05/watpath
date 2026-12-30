@@ -57,13 +57,13 @@ def built(surroundings=(), corridors=(), entries=(), plans=None, rooms=(), scene
     """Two 40 m buildings, 20 m apart, with a bridge between their second floors."""
     buildings = [building("AA", square(0, 0, 40)), building("BB", square(60, 0, 40))]
     levels = [("AA", "2"), ("BB", "2")]
-    bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])]}
+    bridge = {"id": "b", "kind": "bridge", "levels": levels, "z": 4.0, "lowest": True, "paths": [lonlat([(40, 20), (60, 20)])], "widths": [3.0]}
     heights = {(code, name): z for code in ("AA", "BB") for name, z in (("1", 0.0), ("2", 4.0))}
     exteriors = {"AA": EXTERIOR, "BB": EXTERIOR}
     sources = {"looks": LOOKS, "exteriors": exteriors, "bridges": {"b": BRIDGE}, "rooms": list(rooms), "parts": [], "landscape": list(landscape), "surroundings": list(surroundings), "scenery": scenery or {"ways": {}, "structures": [], "grounds": []}, "train": [], "creek": {"streams": {}, "culverts": {"from": [], "into": []}, "beds": {}, "bridges": {}}, "beyond": {"colors": BEYOND["colors"], "tiles": AROUND, "stops": [], "features": list(beyond)}}
     ways = [(code, floor, lonlat(points)) for code, floor, points in entries]
     campus, traced = {"origin": ORIGIN, "boundary": lonlat(EDGE), "leftOut": [lonlat(ring) for ring in left_out]}, plans or Plans()
-    layout = scene.lay_out(campus, buildings, [bridge], traced, heights, sources)
+    layout = scene.lay_out(campus, buildings, [bridge], traced, heights, sources, scene.put_together(campus, buildings, sources))
     return scene.build_scene(campus, buildings, [], layout, [lonlat(c) for c in corridors], ways, traced, sources)
 
 
@@ -155,15 +155,31 @@ def test_every_traced_floor_has_its_own_part_of_the_mesh():
     # Nobody traced BB, so it only has the floor it's shown on.
     assert [f["name"] for f in bb["floors"]] == ["1"] and bb["stairs"] == []
     assert header["bridges"][0]["ends"] == [{"building": 0, "floor": 1}]
-    # Under floor 1 there's nothing, and under floor 2 the storey below, closed.
-    assert aa["floors"][0]["under"]["count"] == 0 < aa["floors"][1]["under"]["count"]
+    # Under a floor there's the outside, so each building has its own part of that mesh too.
+    assert aa["outside"]["count"] > 0 and aa["outside"]["start"] + aa["outside"]["count"] == bb["outside"]["start"]
+    assert bb["outside"]["start"] + bb["outside"]["count"] < header["meshes"]["outside"]["indexCount"]  # the bridge
     # Between them, the parts cover the whole mesh and never share any of it.
-    parts = [part for b in (aa, bb) for part in (b["floors"][-1]["under"], *(f["own"] for f in b["floors"]), *b["stairs"])] + header["bridges"]
+    parts = [part for b in (aa, bb) for part in (*(f["own"] for f in b["floors"]), *b["stairs"])] + header["bridges"]
     at = 0
     for part in sorted(parts, key=lambda p: (p["start"], p["count"])):
         assert part["start"] == at
         at += part["count"]
     assert at == header["meshes"]["inside"]["indexCount"]
+
+
+def test_a_hair_left_of_a_bridges_arm_is_no_part_of_a_building():
+    body = box(0, 0, 40, 40)
+    hair = body.union(Polygon([(40, 20), (55, 20), (55, 20.001), (40, 20.001)]))
+    assert hair.bounds[2] == 55 and scene.without_hairs(hair).bounds == pytest.approx(body.bounds, abs=0.001)
+    assert scene.without_hairs(body) is body
+
+
+def test_a_bridge_has_its_side_where_the_floor_it_meets_is_set_back():
+    outlines = {"A": box(0, 0, 40, 40), "B": box(60, 0, 100, 40)}
+    set_back = scene_inside.Storey("A", 0, 4.0, box(0, 0, 30, 40), True)
+    beside = scene.beside_crossing([("A", "2"), ("B", "2")], outlines, {"A": {"2": set_back}, "B": {}})
+    assert not beside.intersects(Point(35, 20)) and beside.contains(Point(25, 20))
+    assert beside.contains(Point(61, 20))  # nobody knows B's floor 2, so it's as wide as B
 
 
 def test_a_floor_widened_around_its_stairs_takes_that_ground_from_the_one_next_door():

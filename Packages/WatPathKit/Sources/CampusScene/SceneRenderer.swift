@@ -4,8 +4,9 @@ import Foundation
 import Metal
 import simd
 
-/// Draws the 3D campus with Metal, from the outside or cut open. Only the floors showing are
-/// drawn, and shadows only when that changes.
+/// Draws the 3D campus with Metal, from the outside or cut open. Cut open, a building is the same
+/// one as from outside, dimmed, as far up as the floor that's showing. Only the floors showing
+/// are drawn, and shadows only when that changes.
 ///
 /// Not tied to an actor: `load` builds one away from the main thread, since compiling its
 /// shaders would hold up launch, and hands it over.
@@ -58,19 +59,19 @@ public final class SceneRenderer {
         var walker = SIMD4<Float>()
     }
 
-    /// How a stretch of the inside is drawn. `Slice` in Campus.msl.
+    /// How a stretch of the inside is drawn, or of a building's outside. `Slice` in Campus.msl.
     private struct Slice: Equatable {
-        /// The height of its floor. Walls rise from there.
+        /// The height of its floor. Walls rise from there. For the outside, where it begins.
         var base: Float = 0
         /// How tall to draw the walls, against their modeled height.
         var rise: Float = 1
-        /// Nothing below the floor showing stands above this.
+        /// The outside ends here, and stairs a little higher.
         var cut: Float = .greatestFiniteMagnitude
         /// Less than 1 while it's appearing.
         var presence: Float = 1
     }
 
-    /// Part of the inside to draw.
+    /// Part of the inside to draw, or of the outside.
     private struct Piece {
         var run: SceneFile.Run
         var slice: Slice
@@ -130,6 +131,8 @@ public final class SceneRenderer {
     private static let outsideShadowSize = (width: 8192, height: 4096), insideShadowSize = (width: 6144, height: 3072)
     /// Steps of a few centimeters, across a campus.
     private static let shadowFormat = MTLPixelFormat.depth16Unorm
+    /// How far below a floor its building is cut off, in meters: scene_inside.py's `UNDER_FLOOR`.
+    private static let underFloor: Float = 0.05
     /// Meters cleared around the walker, narrowing toward the camera.
     private static let clearing: Float = 7
     /// From the south-west and high, so the sides facing a north-up map are lit.
@@ -154,18 +157,20 @@ public final class SceneRenderer {
     private let trainLine: TrainLine
     private let looks: any MTLBuffer
     private let groundPipeline, landPipeline, fadePipeline, namePipeline, surroundingsPipeline, coverPipeline, shadePipeline, trainPipeline, trainShadePipeline, gooseShadePipeline: any MTLRenderPipelineState
-    private let outsidePipeline, insidePipeline, treePipeline, neighborPipeline, goosePipeline: Pair
+    private let outsidePipeline, cutPipeline, insidePipeline, treePipeline, neighborPipeline, goosePipeline: Pair
     private let solidDepth, groundDepth, shadeDepth: any MTLDepthStencilState
     private let outsideShadow, insideShadow: any MTLTexture
     private let sunOutside, sunInside: simd_float4x4
     private let usual: Cutaway
     private let buildings: [SceneFile.Building]
-    /// What each building and bridge stays within, inside.
-    private let buildingBoxes, bridgeBoxes: [Box]
+    /// What each building and bridge stays within, inside, and each building from outside.
+    private let buildingBoxes, bridgeBoxes, outsideBoxes: [Box]
+    /// What's in the outside mesh other than buildings: bridges, and what else is overhead.
+    private let overhead: [SceneFile.Run]
     /// The order each floor's own run is in, by where it starts.
     private let layers: [Int: Layers]
     private let bridges: [SceneFile.Bridge]
-    private let campusCaster: any MTLRenderPipelineState
+    private let campusCaster, cutCaster: any MTLRenderPipelineState
     /// What the inside's shadows were last drawn for.
     private var shadowed: Cutaway?
     private var targets: (color: any MTLTexture, depth: any MTLTexture)?
@@ -210,7 +215,13 @@ public final class SceneRenderer {
         let (indices, layers) = Self.layered(scene)
         inside = GPUMesh(vertices: try buffer(scene.bytes(scene.meshes.inside.vertices)), indices: try buffer(indices), count: scene.meshes.inside.indexCount)
         self.layers = layers
-        (buildingBoxes, bridgeBoxes) = Self.boxes(scene)
+        (buildingBoxes, bridgeBoxes, outsideBoxes) = Self.boxes(scene)
+        var overhead: [SceneFile.Run] = [], end = 0
+        for run in scene.buildings.map(\.outside).sorted(by: { $0.start < $1.start }) + [SceneFile.Run(start: scene.meshes.outside.indexCount, count: 0)] {
+            if run.start > end { overhead.append(SceneFile.Run(start: end, count: run.start - end)) }
+            end = run.start + run.count
+        }
+        self.overhead = overhead
         let tree = TreeShape.build()
         treeShape = GPUMesh(vertices: try buffer(tree.vertices), indices: try buffer(tree.indices), count: tree.runs.last?.upperBound ?? 0)
         trees = try buffer(scene.treeBytes)
@@ -270,6 +281,7 @@ public final class SceneRenderer {
         coverPipeline = try pipeline("campusVertex", nil)
         shadePipeline = try pipeline("campusVertex", "insideFragment", blends: true, holes: true)
         outsidePipeline = try pair("campusVertex", "outsideFragment")
+        cutPipeline = try pair("outsideVertex", "outsideFragment")
         insidePipeline = try pair("campusVertex", "insideFragment")
         treePipeline = try pair("treeVertex", "treeFragment")
         neighborPipeline = try pair("campusVertex", "neighborFragment")
@@ -293,7 +305,7 @@ public final class SceneRenderer {
         // Shadows: the scene and the sun never move, so one map each, drawn now.
         let sunView = Self.sunMatrix(around: scene.patch.map { SIMD2<Float>($0) }, height: Float(scene.highest))
         sunOutside = sunView
-        sunInside = Self.sunMatrix(around: (buildingBoxes + bridgeBoxes).filter { !$0.isEmpty }.flatMap { box in
+        sunInside = Self.sunMatrix(around: (buildingBoxes + bridgeBoxes + outsideBoxes).filter { !$0.isEmpty }.flatMap { box in
             [box.low, box.high].flatMap { a in [box.low, box.high].map { SIMD2(a.x, $0.y) } }
         }, height: tallest)
         func shadowMap(_ size: (width: Int, height: Int)) throws -> any MTLTexture {
@@ -306,6 +318,7 @@ public final class SceneRenderer {
         outsideShadow = try shadowMap(Self.outsideShadowSize)
         insideShadow = try shadowMap(Self.insideShadowSize)
         campusCaster = try pipeline("campusVertex", nil, into: Self.shadowFormat)
+        cutCaster = try pipeline("outsideVertex", nil, into: Self.shadowFormat)
         let treeCaster = try pipeline("treeVertex", nil, into: Self.shadowFormat)
         guard let commands = queue.makeCommandBuffer() else { throw SetupError.unavailable("command buffer") }
         if let encoder = shadowEncoder(into: outsideShadow, sunView: sunView, commands) {
@@ -333,7 +346,7 @@ public final class SceneRenderer {
         return encoder
     }
 
-    /// What of the inside to draw: each building up to its cut, and the bridges that aren't over it.
+    /// What of the inside to draw: the floor each building shows, and the bridges that aren't over it.
     private func pieces(_ cutaway: Cutaway, rise: Float) -> [Piece] {
         var pieces: [Piece] = []
         for (index, building) in buildings.enumerated() where !building.floors.isEmpty {
@@ -344,21 +357,17 @@ public final class SceneRenderer {
             let own = building.floors[floor]
             /// How far through the part of the change from `start` to `end` it is.
             func share(_ start: Double, _ end: Double) -> Float { Float(min(max((change - start) / (end - start), 0), 1)) }
-            // Halfway up, the next floor closes over with the outer walls it stands on, which have no
-            // inside and so never show without it. Its own walls rise, and this floor's go.
+            // Halfway up, the next floor closes over, its own walls rise, and this floor's go.
             let whole = Slice(base: Float(own.z), rise: rise, cut: Float(cutaway.top(index, rise: Double(rise))))
-            var leaving = whole, storey = whole
+            var leaving = whole
             leaving.presence = 1 - share(0.8, 0.95)
-            storey.presence = share(0.45, 0.8)
-            add(own.under, whole)
             add(own.own, leaving)
             for stairs in building.stairs where stairs.from == floor || stairs.from == floor - 1 {
                 add(stairs.run, stairs.from == floor ? whole : leaving)
             }
             if change > 0 {
-                let next = building.floors[floor + 1], grown = own.under.start + own.under.count
-                add(SceneFile.Run(start: grown, count: next.under.start + next.under.count - grown), storey)
-                let arriving = Slice(base: Float(next.z), rise: rise * max(share(0.5, 1), 0.02), cut: whole.cut, presence: storey.presence)
+                let next = building.floors[floor + 1]
+                let arriving = Slice(base: Float(next.z), rise: rise * max(share(0.5, 1), 0.02), cut: whole.cut, presence: Self.arrival(change))
                 add(next.own, arriving)
                 for stairs in building.stairs where stairs.from == floor + 1 {
                     add(stairs.run, arriving)
@@ -370,6 +379,44 @@ public final class SceneRenderer {
             pieces.append(Piece(run: bridge.run, slice: slice, box: box))
         }
         return pieces.filter { $0.run.count > 0 && $0.slice.presence > 0 }
+    }
+
+    /// How much there is of the next floor up, that far through the change to it. The storey under
+    /// it comes with it: walls have no inside, and so never show without a floor over them.
+    private static func arrival(_ change: Double) -> Float {
+        Float(min(max((change - 0.45) / 0.35, 0), 1))
+    }
+
+    /// What there is of the outside while nothing stands above `cut`, but whole up to the floors showing.
+    private func shells(_ cutaway: Cutaway, cut: Float) -> [Piece] {
+        var pieces: [Piece] = []
+        for (index, building) in buildings.enumerated() where !building.floors.isEmpty {
+            func add(from low: Float, to high: Float, presence: Float = 1) {
+                guard high > max(low, 0) else { return }
+                var box = outsideBoxes[index]
+                box.high.z = min(box.high.z, high)
+                pieces.append(Piece(run: building.outside, slice: Slice(base: low, cut: high, presence: presence), box: box))
+            }
+            let (floor, change) = cutaway.position(index)
+            let ends = building.floors[floor...].prefix(2).map { Float($0.z) - Self.underFloor }
+            let whole = max(ends[0], cut)
+            add(from: -.greatestFiniteMagnitude, to: whole)
+            if change > 0, ends[1] > whole, Self.arrival(change) > 0 { add(from: whole, to: ends[1], presence: Self.arrival(change)) }
+        }
+        if cut > 0 {
+            pieces += overhead.map { Piece(run: $0, slice: Slice(base: -.greatestFiniteMagnitude, cut: cut), box: Box()) }
+        }
+        return pieces
+    }
+
+    private func drawOutside(_ pieces: [Piece], with encoder: any MTLRenderCommandEncoder) {
+        encoder.setVertexBuffer(outside.vertices, offset: 0, index: 0)
+        for piece in pieces {
+            var slice = piece.slice
+            encoder.setVertexBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
+            encoder.setFragmentBytes(&slice, length: MemoryLayout<Slice>.stride, index: 2)
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: piece.run.count, indexType: .uint32, indexBuffer: outside.indices, indexBufferOffset: 4 * piece.run.start)
+        }
     }
 
     private func drawInside(_ layer: Layer, of pieces: [Piece], with encoder: any MTLRenderCommandEncoder) {
@@ -399,6 +446,8 @@ public final class SceneRenderer {
         if reveal > 0, shadowed != cutaway, let encoder = shadowEncoder(into: insideShadow, sunView: sunInside, commands) {
             encoder.setRenderPipelineState(campusCaster)
             drawInside(.solid, of: pieces(cutaway, rise: 1), with: encoder)
+            encoder.setRenderPipelineState(cutCaster)
+            drawOutside(shells(cutaway, cut: 0), with: encoder)
             encoder.endEncoding()
             shadowed = cutaway
         }
@@ -427,10 +476,6 @@ public final class SceneRenderer {
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
         encoder.setFragmentBuffer(looks, offset: 0, index: 3)
-        // Where the outside of each building comes down to: the top of what shows inside.
-        var tops = [Float](repeating: 0, count: 256)
-        for index in buildings.indices { tops[index] = Float(cutaway.top(index, rise: Double(frame.camera.wallScale))) }
-        encoder.setFragmentBytes(&tops, length: 4 * tops.count, index: 4)
         encoder.setFragmentTexture(outsideShadow, index: 0)
         encoder.setFragmentTexture(insideShadow, index: 1)
         encoder.setCullMode(.back)
@@ -451,6 +496,9 @@ public final class SceneRenderer {
         Self.draw(ground, with: encoder)
 
         encoder.setDepthStencilState(solidDepth)
+        // What stands between the camera and the walker dissolves, as does a floor arriving.
+        let sight = frame.walker.map { Box(around: [frame.camera.eye, SIMD3<Float>($0)], margin: Self.clearing) }
+        func hasHoles(_ piece: Piece) -> Bool { piece.slice.presence < 1 || sight?.touches(piece.box) == true }
         if reveal > 0 {
             let seen = pieces(cutaway, rise: frame.camera.wallScale).filter { frame.camera.canSee($0.box) }
             // The two sides of an outer wall are in the same place: the outside wins. (Pulling the
@@ -458,9 +506,6 @@ public final class SceneRenderer {
             encoder.setDepthBias(2, slopeScale: 1, clamp: 0)
             encoder.setRenderPipelineState(coverPipeline)
             drawInside(.cover, of: seen, with: encoder)
-            // What stands between the camera and the walker dissolves, as does a floor arriving.
-            let sight = frame.walker.map { Box(around: [frame.camera.eye, SIMD3<Float>($0)], margin: Self.clearing) }
-            func hasHoles(_ piece: Piece) -> Bool { piece.slice.presence < 1 || sight?.touches(piece.box) == true }
             encoder.setRenderPipelineState(insidePipeline.solid)
             drawInside(.solid, of: seen.filter { !hasHoles($0) }, with: encoder)
             encoder.setRenderPipelineState(insidePipeline.holed)
@@ -468,10 +513,17 @@ public final class SceneRenderer {
             encoder.setRenderPipelineState(shadePipeline)
             drawInside(.shade, of: seen, with: encoder)
             encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+            let shells = shells(cutaway, cut: uniforms.options.y).filter { $0.box.isEmpty || frame.camera.canSee($0.box) }
+            encoder.setRenderPipelineState(cutPipeline.solid)
+            drawOutside(shells.filter { !hasHoles($0) }, with: encoder)
+            encoder.setRenderPipelineState(cutPipeline.holed)
+            drawOutside(shells.filter(hasHoles), with: encoder)
         }
         if reveal < 1 {
-            encoder.setRenderPipelineState(reveal > 0 || frame.walker != nil ? outsidePipeline.holed : outsidePipeline.solid)
-            Self.draw(outside, with: encoder)
+            if reveal == 0 {
+                encoder.setRenderPipelineState(frame.walker != nil ? outsidePipeline.holed : outsidePipeline.solid)
+                drawOutside([Piece(run: SceneFile.Run(start: 0, count: outside.count), slice: Slice(), box: Box())], with: encoder)
+            }
             encoder.setRenderPipelineState(frame.walker != nil ? treePipeline.holed : treePipeline.solid)
             drawTrees(rise: 1 - reveal, with: encoder)
             drawGeese(frame.geese, slice: Slice(rise: 1 - reveal, cut: uniforms.options.y), pipeline: frame.walker != nil ? goosePipeline.holed : goosePipeline.solid, seenBy: frame.camera, with: encoder)
@@ -631,27 +683,33 @@ public final class SceneRenderer {
         return (indices, layers)
     }
 
-    private static func boxes(_ scene: SceneFile) -> (buildings: [Box], bridges: [Box]) {
-        scene.bytes(scene.meshes.inside.vertices).withUnsafeBytes { vertices in
-            scene.bytes(scene.meshes.inside.indices).withUnsafeBytes { indices in
-                func box(_ runs: [SceneFile.Run]) -> Box {
-                    var box = Box()
-                    for run in runs {
-                        for place in run.start..<run.start + run.count {
+    private static func boxes(_ scene: SceneFile) -> (buildings: [Box], bridges: [Box], outsides: [Box]) {
+        func boxes(_ mesh: SceneFile.Mesh, _ parts: [[SceneFile.Run]]) -> [Box] {
+            scene.bytes(mesh.vertices).withUnsafeBytes { vertices in
+                scene.bytes(mesh.indices).withUnsafeBytes { indices in
+                    parts.map { runs in
+                        var box = Box()
+                        for place in runs.flatMap({ $0.start..<$0.start + $0.count }) {
                             let vertex = Int(indices.loadUnaligned(fromByteOffset: 4 * place, as: UInt32.self)) * SceneFile.vertexStride
                             func value(_ axis: Int) -> Float { vertices.loadUnaligned(fromByteOffset: vertex + 4 * axis, as: Float.self) }
                             box.include(SIMD3(value(0), value(1), value(2)))
                         }
+                        return box
                     }
-                    box.high.z += Float(Cutaway.wall)  // walls can be drawn taller than they're modeled
-                    return box
                 }
-                return (
-                    scene.buildings.map { b in box(b.floors.flatMap { [$0.own, $0.under] } + b.stairs.map(\.run)) },
-                    scene.bridges.map { box([$0.run]) }
-                )
             }
         }
+        /// Walls can be drawn taller than they're modeled.
+        func grown(_ box: Box) -> Box {
+            var box = box
+            box.high.z += Float(Cutaway.wall)
+            return box
+        }
+        return (
+            boxes(scene.meshes.inside, scene.buildings.map { $0.floors.map(\.own) + $0.stairs.map(\.run) }).map(grown),
+            boxes(scene.meshes.inside, scene.bridges.map { [$0.run] }).map(grown),
+            boxes(scene.meshes.outside, scene.buildings.map { [$0.outside] })
+        )
     }
 
     private static func linear(_ color: [Float]) -> SIMD4<Float> {

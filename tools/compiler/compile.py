@@ -24,14 +24,16 @@ import plans as plans_module
 import scene_bridges
 import scene_creek
 import scene_inside
+import scene_shell
 import surroundings
 from arms import LocalFrame, remove_bridge_arms
 from dividers import dividers
 from doors import apply_overrides, assign_names, attach_photos, base_doors, named_parts
 from graph import build_graph, crossings
 from issues import Issue
-from scene import build_scene, lay_out, toned_looks
+from scene import build_scene, lay_out, put_together, roofs_over, toned_looks
 from scene import validate as validate_looks
+from scene_mesh import MapFrame
 from shapely.geometry import Point, Polygon
 
 REPO = Path(__file__).resolve().parents[2]
@@ -348,9 +350,12 @@ def main() -> int:
         return 1
 
     remove_bridge_arms(buildings, connections, frame)
-    heights = heights_module.solve(buildings, connections)
+    outsides = put_together(campus, buildings, scene_sources)
+    heights = heights_module.solve(buildings, connections, roofs_over(outsides, traced, campus["origin"]))
+    for stairs in scene_shell.bring_in_stairs(traced, heights, outsides, MapFrame(campus["origin"])):
+        print(f"warning: {stairs} come out through its walls: exteriors.json has nothing around them")
     bridges = crossings(connections, heights, {b["code"]: b["shown"] for b in buildings}, traced)
-    layout = lay_out(campus, buildings, bridges, traced, heights, scene_sources)
+    layout = lay_out(campus, buildings, bridges, traced, heights, scene_sources, outsides)
     walking_graph, routing = build_graph(
         buildings, doors, connections, bridges, corridors, traced, heights, footpaths, frame, campus["origin"]["latitude"], issues, layout.way_in
     )

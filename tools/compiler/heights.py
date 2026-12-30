@@ -1,7 +1,8 @@
 """How high every floor is, in meters above the ground, so the campus can be drawn standing up.
 
 Nobody publishes this, but it's nearly settled by what is known: storeys are about as tall as
-each other, a bridge is level from one end to the other, and people walk in at ground level.
+each other, a bridge is level from one end to the other, and people walk in at ground level. That
+settles the floors that bridges join. A building's other floors then make room under its roofs.
 """
 
 from __future__ import annotations
@@ -15,6 +16,9 @@ STOREY = 4.2  # meters from one floor to the next, unless something says otherwi
 SHORTEST = 3.0  # what a storey may be squeezed to
 MEZZANINE = 2.6  # a half floor may be this close to its neighbors
 ON_THE_GROUND = 0.35  # how firmly a ground floor sits at 0, against a storey's height
+HEADROOM = 2.4  # meters from a floor to the roof over it, at the least
+UNDER_ROOF = 3.0  # how firmly a roof holds a floor down
+FIRMLY = 50  # how firmly what's settled stays
 
 Level = tuple[str, str]  # a building and one of its floors
 
@@ -30,8 +34,8 @@ def ground_floors(buildings: list[dict], connections: list[dict]) -> dict[str, s
     return found
 
 
-def solve(buildings: list[dict], connections: list[dict]) -> dict[Level, float]:
-    """A height for every floor of every building."""
+def solve(buildings: list[dict], connections: list[dict], roofs: dict[Level, float] | None = None) -> dict[Level, float]:
+    """A height for every floor of every building. `roofs` are how high the roof over a floor is, by floor."""
     storeys = {b["code"]: [f["name"] for f in b["floors"]] for b in buildings}
     group: dict[Level, Level] = {(code, name): (code, name) for code, names in storeys.items() for name in names}
 
@@ -49,12 +53,13 @@ def solve(buildings: list[dict], connections: list[dict]) -> dict[Level, float]:
                 group[root(other)] = root(joined[0])
 
     slots = {level: i for i, level in enumerate(sorted({root(level) for level in group}))}
+    slot = {level: slots[root(level)] for level in group}
     rows, values = [], []
 
     def equation(terms: list[tuple[Level, float]], value: float, weight: float) -> None:
         row = np.zeros(len(slots))
         for level, factor in terms:
-            row[slots[root(level)]] += factor * weight
+            row[slot[level]] += factor * weight
         rows.append(row)
         values.append(value * weight)
 
@@ -64,16 +69,31 @@ def solve(buildings: list[dict], connections: list[dict]) -> dict[Level, float]:
             rise = rises(below, above)
             steps.append(((code, below), (code, above), rise))
             equation([((code, above), 1), ((code, below), -1)], rise, 1)
-    for code, name in ground_floors(buildings, connections).items():
-        equation([((code, name), 1)], 0, ON_THE_GROUND)
+    grounds = ground_floors(buildings, connections)
+    for level in grounds.items():
+        equation([(level, 1)], 0, ON_THE_GROUND)
 
-    # Least squares may still squeeze a storey flat, so any that are too short are held at the least.
+    height = settled(slot, rows, values, steps)
+    joined = {(e["building"], f) for c in connections for e in c["ends"] for f in e["floors"]}
+    tied = {code for code, _ in joined}
+    for level in joined | {level for level in grounds.items() if level[0] not in tied}:
+        equation([(level, 1)], height[level], FIRMLY)
+    # A floor that ends up too close to its roof, or over it, comes down.
+    for level, roof in (roofs or {}).items():
+        if level not in joined and height[level] > roof - HEADROOM + 0.01:
+            equation([(level, 1)], roof - HEADROOM, UNDER_ROOF)
+    return {level: round(z, 2) for level, z in settled(slot, rows, values, steps).items()}
+
+
+def settled(slot: dict[Level, int], rows: list, values: list, steps: list) -> dict[Level, float]:
+    """The heights that come closest to all the equations. Least squares may still squeeze a storey
+    flat, so any that are too short are held at the least."""
     held: dict[tuple, float] = {}
+    each = np.eye(len(rows[0]))
     for _ in range(len(steps) + 1):
-        extra = [(slots[root(above)], slots[root(below)], least) for (below, above), least in held.items()]
-        matrix = np.vstack([*rows, *([50 * (np.eye(len(slots))[a] - np.eye(len(slots))[b]) for a, b, _ in extra])])
-        solved = np.linalg.lstsq(matrix, np.array([*values, *(50 * least for *_, least in extra)]), rcond=None)[0]
-        height = {level: float(solved[slots[root(level)]]) for level in group}
+        least_rises = [FIRMLY * (each[slot[above]] - each[slot[below]]) for below, above in held]
+        solved = np.linalg.lstsq(np.vstack([*rows, *least_rises]), np.array([*values, *(FIRMLY * least for least in held.values())]), rcond=None)[0]
+        height = {level: float(solved[i]) for level, i in slot.items()}
         short = [
             (below, above, least)
             for below, above, rise in steps
@@ -82,7 +102,7 @@ def solve(buildings: list[dict], connections: list[dict]) -> dict[Level, float]:
         if not short:
             break
         held.update({(below, above): least for below, above, least in short})
-    return {level: round(z, 2) for level, z in height.items()}
+    return height
 
 
 def rises(below: str, above: str) -> float:

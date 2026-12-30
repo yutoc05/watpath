@@ -277,6 +277,7 @@ def crossings(connections: list[dict], heights: dict[Level, float], shown: dict[
                 "id": connection["id"], "kind": connection["kind"], "closed": connection["closed"], "levels": levels,
                 "z": round(max(heights[level] for level in levels), 2), "ends": [(p["from"], p["to"]) for p in connection["paths"]],
                 "paths": [[tuple(point) for point in p["points"]] for p in connection["paths"]],
+                "widths": [p["width"] for p in connection["paths"]],
             })
         for crossing in own:
             crossing["lowest"] = crossing["z"] == min(c["z"] for c in own)
