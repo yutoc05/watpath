@@ -366,7 +366,7 @@ def main() -> int:
     OUTPUT_DIR.mkdir(parents=True)
     for b in buildings:
         b.pop("ground", None)
-        if color := scene_inside.colors(b["code"], scene_sources["looks"])[1].get("color"):
+        if color := scene_inside.mark(b["code"], scene_sources["looks"]):
             b["color"] = color
         for floor in b["floors"]:
             floor["height"] = heights[b["code"], floor["name"]]

@@ -451,3 +451,11 @@ def test_a_cut_wall_top_covers_the_wall_under_it():
     heights = {round(float(position[2]), 4) for position, normal, *_ in mesh.vertices if abs(normal[2]) < 64}
     tops = triangles(mesh, lambda position, *_: abs(position[2] - scene_inside.WALL) < 1e-6)
     assert max(heights) < scene_inside.WALL and tops.contains(box(0, 0, 40, 40).difference(unary_union(HALLS)).buffer(scene_inside.EAVE / 2, join_style="mitre"))
+
+
+def test_the_app_marks_a_building_with_the_color_of_its_rooms():
+    looks = {**LOOKS, "buildings": {"EIT": {"interior": "science"}, "SLC": {"interior": "university"}}}
+    mesh = Mesh()
+    scene_inside.add_storey(mesh, storey(halls=HALLS), {**looks, "buildings": {"AA": looks["buildings"]["EIT"]}}, {"floor:science": 0})
+    assert rgb(scene_inside.mark("EIT", looks)) in {tuple(color[:3]) for _, normal, color, *_ in mesh.vertices if normal[2] > 0}
+    assert scene_inside.mark("SLC", looks) is None and scene_inside.mark("ZZ", looks) is None

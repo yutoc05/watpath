@@ -69,6 +69,7 @@ SHORT_RAIL = 0.5
 STAIR_STEPS = 9
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
+SHARED = {"default", "university"}  # interiors that aren't any one faculty's or college's
 CLOSED_KINDS = {"room", "toilet", "lecture", "conference", "equipment", "common"}
 
 
@@ -347,6 +348,13 @@ def add_flight(mesh: Mesh, shape: Polygon, z: float, color) -> None:
 def colors(code: str, looks: dict) -> tuple[str, dict]:
     name = looks["buildings"].get(code, {}).get("interior", "default")
     return name, looks["interiors"].get(name, looks["interiors"]["default"])
+
+
+def mark(code: str, looks: dict) -> str | None:
+    """What the app marks a building with: the color its rooms have on the map, or nothing if the
+    whole university shares it."""
+    name, inside = colors(code, looks)
+    return None if name in SHARED else inside["room"]
 
 
 def add_stair(mesh: Mesh, stair: Stair, index: int, looks: dict, up: bool = False) -> None:

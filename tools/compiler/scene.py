@@ -37,8 +37,6 @@ MAGIC = b"WPSC"
 VERSION = 9
 STYLES = ("plain", "punched", "ribbon", "curtain", "slits", "waves", "honeycomb", "fins", "seams", "sills", "patchwork", "strips", "piers", "scattered", "reveals")
 PATTERNS = ("plain", "checker", "tiles", "planks", "terrazzo", "stripes")
-# The interiors that aren't any one faculty's or college's, so the app marks them in gold.
-SHARED = ("default", "university")
 # Floor patterns follow the wall styles in the shader's numbering.
 FLOOR_BASE = 16
 # A path under anything lower than this, and higher than that, is blocked by it, unless it only
@@ -59,8 +57,6 @@ def validate(looks: dict, exteriors: dict, parts: list[dict], codes: set[str]) -
     for name, inside in looks["interiors"].items():
         if inside["pattern"] not in PATTERNS:
             issues.append(Issue("error", f"looks.json: interior {name} has unknown pattern {inside['pattern']!r}"))
-        if "color" not in inside and name not in SHARED:
-            issues.append(Issue("error", f"looks.json: interior {name} has no color for the app to mark its buildings with"))
     for code, dress in looks["buildings"].items():
         if code not in codes:
             issues.append(Issue("error", f"looks.json: unknown building {code}"))

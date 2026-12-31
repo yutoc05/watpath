@@ -199,12 +199,3 @@ def test_interiors_keep_their_hue_and_lightness_when_toned_down():
     assert toned["interiors"]["default"]["pattern"] == "tiles"
     assert toned["stairs"] == looks["stairs"]
     assert scene.toned_looks({**looks, "vibrancy": 1})["interiors"] == looks["interiors"]
-
-
-def test_only_what_the_whole_university_shares_goes_without_a_color():
-    looks = json.loads(LOOKS_PATH.read_text())
-    assert not [i.message for i in scene.validate(looks, {}, [], set(looks["buildings"])) if "no color" in i.message]
-    del looks["interiors"]["scienceEngineering"]["color"]
-    assert [i.message for i in scene.validate(looks, {}, [], set(looks["buildings"])) if "no color" in i.message] == [
-        "looks.json: interior scienceEngineering has no color for the app to mark its buildings with"
-    ]
