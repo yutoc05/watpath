@@ -51,15 +51,15 @@ A pin joins the nearest edge through temporary attachments to that edge's two en
 
 ## Measured
 
-On an iPhone 12, in a Debug build, off the main thread, with the smaller graph from before floors had their own nodes (about 3,400 nodes; with the floor plans there are now 6,400):
+On an iPhone 12, off the main thread, on the whole graph (6,227 nodes and 8,004 edges). The Release times for route lists cover three passes over every pair of the 64 places, both ways, and the Debug ones a single pass:
 
-| Step | Time |
-|---|---|
-| Load the graph | 42 ms |
-| Prepare the router | 8 ms |
-| Join a pin to the graph | 4 ms |
-| Find a route list, mean of all 1,406 building pairs | 22 ms |
-| Find a route list, slowest pair | 108 ms |
+| Step | Release | Debug |
+|---|---|---|
+| Load the graph | 39 ms | 43 ms |
+| Prepare the router | 3 ms | 15 ms |
+| Find a route list, mean of all 4,032 pairs | 3.5 ms | 42 ms |
+| Find a route list, 95th percentile | 6.6 ms | 80 ms |
+| Find a route list, slowest pair | 7.8 ms | 94 ms |
 
 ## Consequences
 
