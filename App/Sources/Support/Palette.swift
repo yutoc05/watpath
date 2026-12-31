@@ -22,7 +22,7 @@ struct Swatch {
 }
 
 extension Building {
-    /// Its faculty's or college's color, or gold if it isn't one faculty's.
+    /// Its faculty's or college's color, or gold if the whole university shares it.
     var swatch: Swatch {
         guard let color, let rgb = UInt32(color.dropFirst(), radix: 16) else { return .gold }
         return Swatch(fill: Color(UIColor(rgb: rgb)), ink: UIColor.luminance(of: rgb) > 0.3 ? .black : .white)

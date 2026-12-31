@@ -146,7 +146,7 @@ public struct Building: Sendable, Decodable, Identifiable {
     /// Where the Path Map puts the building's label, when the data places it by
     /// hand; otherwise the app picks the widest point inside.
     public var label: GeoCoordinate?
-    /// Its faculty's or college's color, like "#5D0096". Nil if it isn't one faculty's.
+    /// Its faculty's or college's color, like "#5D0096". Nil if the whole university shares it.
     public var color: String?
     /// Things about it that someone who walks through it every day may not know. Often none.
     public var facts: [Fact]
