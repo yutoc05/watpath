@@ -47,12 +47,12 @@ GPS can't tell one floor from another, so navigation doesn't rely on it: you mov
 <table>
 <tr>
 <td width="33%"><img src="docs/media/readme/lookout.webp" alt="A Canada goose on the corner of Dana Porter Library's roof, looking out over the Biology greenhouses."></td>
-<td width="33%"><img src="docs/media/readme/flock.webp" alt="Six geese on a lawn. The one on the right has one leg."></td>
+<td width="33%"><img src="docs/media/readme/flock.webp" alt="Six geese on a lawn."></td>
 <td width="33%"><img src="docs/media/readme/train.webp" alt="An ION train comes out from under the bridge to Engineering 5 and pulls into the station."></td>
 </tr>
 <tr>
 <td valign="top">One goose keeps watch from a different roof each time you open the app.</td>
-<td valign="top">The rest are down on the grass, and one of them is the infamous one-legged goose.</td>
+<td valign="top">The rest gather in small flocks around campus, in new spots each time.</td>
 <td valign="top">The ION runs on its own tracks, and stops at its station.</td>
 </tr>
 </table>
